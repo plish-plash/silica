@@ -28,9 +28,9 @@ Silica's distinguishing trait is that it **enforces good UI practice**. Where th
 Each principle says what is enforced and why. The rest of this document describes how.
 
 ### 1. Meaning over appearance
-Code that builds the UI says what things *are*, never what they look like. Colours, visuals, fonts and sizes are named by their role (`background`, `accent`, `button.delete`, `status.warning`), and the theme decides how each role looks.
+Code that builds the UI says what things *are*, never what they look like. Colors, visuals, fonts and sizes are named by their role (`background`, `accent`, `button.delete`, `status.warning`), and the theme decides how each role looks.
 
-**Chrome is semantic; content is data.** The interface itself (panels, buttons, text, borders) uses roles only. A literal colour may appear in the API only where the colour *is* the content: an image, a swatch showing a colour the user picked, a series in a chart of user data.
+**Chrome is semantic; content is data.** The interface itself (panels, buttons, text, borders) uses roles only. A literal color may appear in the API only where the color *is* the content: an image, a swatch showing a color the user picked, a series in a chart of user data.
 
 *Why:* apps look consistent, every theme (light, dark, high contrast) works everywhere, and the interface communicates intent rather than decoration.
 
@@ -44,7 +44,7 @@ A mistake should be caught at the earliest possible point, in this order of pref
 
 1. **At compile time.** This is the default. Typed handles, typed events, typed roles, and builders whose required inputs are parameters of `build`.
 2. **At load time**, for things that are data and so can't be checked by the compiler, such as theme files. Loading fails with a clear error naming what is missing.
-3. **Never during interaction or drawing.** No user mistake should cause a panic or silent misbehaviour while the UI is running.
+3. **Never during interaction or drawing.** No user mistake should cause a panic or silent misbehavior while the UI is running.
 
 The limit is ergonomics: compile-time checking must not make the API cumbersome or prevent apps from using their own types. Where silica accepts a run-time check for this reason, it is listed in the decision log.
 
@@ -70,7 +70,7 @@ Every interactive widget can be focused and operated without a pointer. Tab orde
 Every widget exposes its role, name, state and actions to assistive technology (through AccessKit). Where a widget would otherwise have no accessible name (an icon-only button, for example), the builder requires one.
 
 ### 9. Platform conventions win
-Silica follows established desktop behaviour rather than inventing its own:
+Silica follows established desktop behavior rather than inventing its own:
 
 - Buttons activate on pointer **release** inside the widget, so dragging off cancels.
 - Escape closes popups and dialogs. Enter triggers the default action.
@@ -78,7 +78,7 @@ Silica follows established desktop behaviour rather than inventing its own:
 - Interactive widgets have a theme-defined minimum size, so they are easy to hit.
 
 ### 10. Resolution independence
-All sizes in the API and in themes are logical units. Silica applies the display scale factor.
+All sizes that apps and themes write (styles, metrics, font sizes) are in logical units. Silica applies the display scale factor, and lays out and draws in whole physical pixels, so edges stay sharp at every scale. See [Units and scaling](#units-and-scaling).
 
 ### 11. Platform-agnostic core
 `silica-gui` doesn't depend on a windowing library. Input arrives through small traits, rendering uses wgpu, and `silica-window` is just one possible host.
@@ -94,14 +94,14 @@ It's better to have fewer widgets that are complete (keyboard, accessibility, di
 
 | Crate | Responsibility | Depends on | Builds for wasm |
 |---|---|---|---|
-| `silica-color` | Linear `Rgba` and gamma-encoded `Rgba32Gamma` colours. | – | yes |
-| `silica-layout` | Generic layout engine: layout `Style`, `Area`, box/stack/grid layouts. Knows nothing about colours or drawing. | – | yes |
+| `silica-color` | Linear `Rgba` and gamma-encoded `Rgba32Gamma` colors. | – | yes |
+| `silica-layout` | Generic layout engine: layout `Style`, `Area`, box/stack/grid layouts. Knows nothing about colors or drawing. | – | yes |
 | `silica-wgpu` | Typed buffers, quad batchers, nine-slice drawing, textures. | color | yes |
 | `silica-asset` | Asset sources (directory, zip, subdirectory, memory); YAML, PNG and texture loading. | wgpu, color | memory source only |
 | `silica-gui` | Widget tree, theme and roles, input routing, focus, events, renderer, built-in widgets. | all of the above | yes |
 | `silica-window` | Desktop host built on winit: event loop, windows, `run_gui_app`. | gui, wgpu, asset | no |
 
-> **Current state:** `silica-layout` depends on `silica-color` because the semantic `Color` enum and the visual fields (`background_color`, `border_color`) live in its `Style`. These move to `silica-gui` in Phase 5. There is no memory asset source yet, and wasm compatibility isn't checked (Phase 0).
+> **Current state:** `silica-layout` depends on `silica-color` because the semantic `Color` enum and the visual fields (`background_color`, `border_color`) live in its `Style`. These move to `silica-gui` in Phase 5. There is no memory asset source yet (Phase 4.7). CI checks that the core crates build for wasm.
 
 ---
 
@@ -146,9 +146,20 @@ A widget also declares whether it can take focus and what it exposes to accessib
   - `None`: the node and its children are hidden.
 - **Overflow:** when `overflow` is set on an axis, children are measured unbounded on that axis and don't contribute to the parent's size on it. Scroll areas use this.
 - **Hidden nodes:** a node is hidden if it is marked hidden, its layout is `None`, or it receives less space than its box offsets.
-- **Surfaces:** a container's background and border come from a **surface role** (`panel`, `group`, `popup`, `field`, …), not from colours set in code. The theme defines each surface's background, border colour and border width. `Gui` feeds the border width into layout.
+- **Surfaces:** a container's background and border come from a **surface role** (`panel`, `group`, `popup`, `field`, …), not from colors set in code. The theme defines each surface's background, border color and border width. `Gui` feeds the border width into layout.
 
 > **Current state:** `Style` has raw `background_color`, `border_color` and `border` fields (Phase 5). Leftover pixels from `grow` are lost, grid rows take their height from the first child, and tabs use a negative gap as a workaround (Phases 2 and 3).
+
+### Units and scaling
+Layout runs in **integer physical pixels**.
+
+- Style values and theme metrics are written in integer logical units, and font sizes in logical units that may be fractional. Before measuring, each value is converted once to `round(value × scale)` physical pixels. A non-zero value is at least 1 pixel, so a 1-unit border never disappears.
+- Measuring, layout, `Area`, hit-testing and drawing all use the converted values. Pointer positions from the host are already in physical pixels. Text is shaped at its physical size, so the text that is measured is the text that is drawn.
+- Each value is rounded on its own, so sizes don't scale exactly: at 150%, a 1-unit gap is 2 pixels, not 1.5. This is deliberate. Sharp, consistent edges matter more than exact proportions.
+- Logical and physical sizes have different types (euclid unit parameters), so mixing them up is a compile-time error.
+- A change of scale factor converts every value again and lays out the whole tree, including reshaping text.
+
+> **Current state:** there is no scaling yet. Style values are used as physical pixels directly (Phase 4.3).
 
 ### Invalidation
 There are two kinds of invalidation:
@@ -156,13 +167,13 @@ There are two kinds of invalidation:
 - **Redraw:** the appearance changed, but sizes didn't.
 - **Layout:** a measured size may have changed. Layout implies redraw.
 
-How a change is signalled:
+How a change is signaled:
 
 - **During input,** a widget signals through its context.
 - **Outside input** (in callbacks, timers, or app code), every change goes through `Gui`, because the `WidgetId<T>` methods take `&mut Gui`. Getting a widget mutably marks a redraw. Widget methods that can change a size (`set_text`, for example) also request layout for that node.
 - **The host asks `Gui`** whether a frame is needed, after input, after running events, or at any other time. The host never has to guess.
 
-Layout currently covers the whole tree. A later optimisation can limit it to the changed node and its ancestors, up to the first ancestor whose size can't change.
+Layout currently covers the whole tree. A later optimization can limit it to the changed node and its ancestors, up to the first ancestor whose size can't change.
 
 > **Current state:** redraw requests made inside callbacks are lost, and `Label::set_text` doesn't request layout (Phase 3). The general model arrives in Phase 4.1.
 
@@ -220,12 +231,12 @@ A theme is data: a configuration file, a texture atlas and fonts, loaded from an
 
 | Kind | Examples | Value |
 |---|---|---|
-| Colour | `background`, `foreground`, `accent`, `border` | an `Rgba` |
-| Surface | `panel`, `group`, `popup`, `field` | background, border colour, border width |
+| Color | `background`, `foreground`, `accent`, `border` | an `Rgba` |
+| Surface | `panel`, `group`, `popup`, `field` | background, border color, border width |
 | Visual | `button`, `button.confirm`, `button.delete`, `tab`, `checkmark` | a nine-slice or image, for each state |
 | Metric | `button.min_size`, `font.body`, `spacing.gap` | a size or number in logical units |
 
-**Roles in code are typed constants**, such as `ColorRole::ACCENT` or `VisualRole::BUTTON_DELETE`. Each kind has its own type, so a colour role can't be passed where a visual is expected.
+**Roles in code are typed constants**, such as `ColorRole::ACCENT` or `VisualRole::BUTTON_DELETE`. Each kind has its own type, so a color role can't be passed where a visual is expected.
 
 **States.** A visual role defines its look for normal, hover, press, disabled and focused, with toggled as a modifier. A missing state is derived from the normal look by rules the theme sets (tint, fade).
 
@@ -248,14 +259,14 @@ colors:
   status.warning:
     light: "#9a6700"
     dark: "#d29922"
-  status.ok: accent            # follows the base theme's accent colour
+  status.ok: accent            # follows the base theme's accent color
 visuals:
   button.publish: button.confirm
 ```
 
 **Validation.** The app declares the roles it uses as a role set in code, and passes the role set when the theme loads. Loading fails, naming each missing role, if the base theme and its extensions don't define (or fall back to a definition of) every role in the set. A role can therefore never be missing while the UI is running.
 
-> **Current state:** a `Theme` trait with methods for specific widgets (`draw_button`); a fixed palette of five colours plus `Color::Custom` for anything else; metrics hard-coded in widgets; no extensions or validation (Phase 5). The current `config.yaml` format will be replaced, so it isn't documented here.
+> **Current state:** a `Theme` trait with methods for specific widgets (`draw_button`); a fixed palette of five colors plus `Color::Custom` for anything else; metrics hard-coded in widgets; no extensions or validation (Phase 5). The current `config.yaml` format will be replaced; until then it is documented in [theme/README.md](theme/README.md).
 
 ### Embedding
 Silica can run inside a host that owns the window, such as a game engine. The responsibilities are split as follows.
@@ -284,7 +295,7 @@ Silica can run inside a host that owns the window, such as a game engine. The re
 
 Custom widgets follow the same rules as the built-in ones:
 
-- **Appearance:** draw with theme roles only. App-specific roles come from the app's theme extension. Literal colours only for content.
+- **Appearance:** draw with theme roles only. App-specific roles come from the app's theme extension. Literal colors only for content.
 - **Size:** follow the `measure` contract. Take sizes from theme metrics rather than constants.
 - **Invalidation:** request layout when the measured size may change, and redraw when the appearance changes.
 - **Mutation:** expose changes as methods on `WidgetId<YourWidget>` that take `&mut Gui`, so invalidation and stale handles are handled consistently.
@@ -301,7 +312,7 @@ A step-by-step guide will be written once the `Widget` trait and theme API are s
 | Decision | Reason |
 |---|---|
 | Themes are extended by apps; there are no ways around the theme in UI code. | Themes can't predict every role an app needs. Extensions keep UI code semantic and still give apps control over their own appearance. |
-| Literal colours are allowed only for content. | A colour that *is* the data (a user's chosen colour, an image) has no meaningful role. |
+| Literal colors are allowed only for content. | A color that *is* the data (a user's chosen color, an image) has no meaningful role. |
 | Roles are typed constants; theme data is checked when it loads. | Theme files are data, so the compiler can't check them. Load time is the earliest possible point. |
 | Event parameters are typed (`EventFn<P>`). | Removes the run-time downcast with no cost to ergonomics, and apps can still use their own parameter types. |
 | App state is reached with one run-time type check (`ctx.app::<A>()`). | A compile-time check would put a type parameter on `Gui`, every widget and every handle. The check is in one place and fails on first use with a clear message. |
@@ -311,6 +322,7 @@ A step-by-step guide will be written once the `Widget` trait and theme API are s
 | Tab order is tree order; there are no manual tab indices. | Keeps keyboard order consistent with the visual layout. |
 | Shortcuts without a modifier are suppressed while a text input has focus. | Typing must never trigger commands. |
 | Buttons activate on release. | Platform convention; dragging off cancels. |
-| The semantic colour type moves from `silica-layout` to `silica-gui`; container appearance becomes surface roles. | Layout shouldn't know about appearance, and containers should be semantic too. |
+| The semantic color type moves from `silica-layout` to `silica-gui`; container appearance becomes surface roles. | Layout shouldn't know about appearance, and containers should be semantic too. |
+| Layout runs in integer physical pixels. Logical values from styles and themes are rounded to whole pixels once, before layout. | Integer layout has no floating-point error, and keeps every edge on a pixel, so borders and text are sharp at any scale. Laying out in logical units would put edges between pixels at fractional scales (1 unit is 1.5 pixels at 150%), so it would need floating-point layout plus pixel snapping. The cost is that sizes don't scale exactly proportionally. |
 | Rendering borrows the host's device and is split into prepare and render. | Hosts (games especially) own the device and the frame. This is the usual wgpu integration pattern. |
-| The web isn't a supported target, but the core crates stay wasm-compatible. | Judging by their dependencies, the core crates look close to compatible already (not yet verified by building). Keeping them that way should cost only a CI check and a memory asset source. Supporting the web would also need a web host (canvas, async startup) and fetch-based asset loading, which are out of scope for now. |
+| The web isn't a supported target, but the core crates stay wasm-compatible. | The core crates already build for `wasm32-unknown-unknown`, and CI checks that they keep doing so. Keeping them that way should cost only that check and a memory asset source. Supporting the web would also need a web host (canvas, async startup) and fetch-based asset loading, which are out of scope for now. |

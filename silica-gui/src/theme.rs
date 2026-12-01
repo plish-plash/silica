@@ -10,12 +10,22 @@ use crate::{
     widget::{ButtonState, ButtonStyle},
 };
 
+/// Draws widgets and resolves semantic colors. A [`Gui`](crate::Gui) has one theme, shared by every widget.
+///
+/// Silica provides [`StandardTheme`], which is loaded from files. DESIGN.md plans to replace the widget-specific
+/// methods here with typed roles, so that new widgets don't need new methods (ROADMAP Phase 5).
 pub trait Theme {
+    /// The fonts that labels are measured and drawn with.
     fn font_system(&self) -> &FontSystem;
+    /// The texture atlas that [`GuiRenderer::draw_theme_quad`] draws from.
     fn texture(&self) -> &Texture;
+    /// The color for a semantic color. [`Color::Custom`] returns its own value.
     fn color(&self, color: Color) -> Rgba;
+    /// The color of a button's text and icons in `state`. Not used by the built-in widgets yet.
     fn button_foreground_color(&self, state: ButtonState) -> Rgba;
+    /// Draws a recessed track, such as behind a slider. Not used by the built-in widgets yet.
     fn draw_gutter(&self, renderer: &mut GuiRenderer, rect: Rect);
+    /// Draws a button-like widget filling `rect`, for its style, toggled state and interaction state.
     fn draw_button(
         &self,
         renderer: &mut GuiRenderer,
@@ -79,6 +89,7 @@ impl ButtonThemeConfig {
     }
 }
 
+/// The contents of `config.yaml`. theme/README.md documents this format: keep it in sync.
 #[derive(Deserialize)]
 struct StandardThemeConfig {
     fonts: Vec<String>,
@@ -123,6 +134,11 @@ impl ButtonTheme {
     }
 }
 
+/// The theme silica provides: a palette, nine-slice images from a texture atlas, and fonts, loaded from a theme
+/// directory with [`load`](Self::load).
+///
+/// The format of the theme directory is described below, and in `theme/README.md` in the repository.
+#[doc = include_str!("../../theme/README.md")]
 pub struct StandardTheme {
     font_system: FontSystem,
     texture: Texture,
@@ -138,6 +154,14 @@ pub struct StandardTheme {
 }
 
 impl StandardTheme {
+    /// Loads a theme from `asset_source`, whose root holds `config.yaml`.
+    ///
+    /// The texture is created with `texture_config`, which must be the one the [`GuiResources`](crate::render::GuiResources)
+    /// were created with.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a file is missing or `config.yaml` is invalid. The error names the file.
     pub fn load<S: AssetSource>(
         context: &Context,
         texture_config: &TextureConfig,

@@ -2,15 +2,22 @@ use wgpu::util::DeviceExt;
 
 use crate::Context;
 
+/// A size in texels.
 pub type TextureSize = euclid::Size2D<u32, Texture>;
+/// A rectangle in texels.
 pub type TextureRect = euclid::Box2D<u32, Texture>;
 
+/// The bind group layout and sampler shared by every [`Texture`] that a pipeline samples.
+///
+/// Create one per filter mode. Pipelines use [`bind_group_layout`](Self::bind_group_layout) as the layout of their
+/// texture bind group.
 pub struct TextureConfig {
     bind_group_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
 }
 
 impl TextureConfig {
+    /// Creates the layout and a sampler with the given filter (`Linear` for smooth scaling, `Nearest` for pixel art).
     pub fn new(context: &Context, filter: wgpu::FilterMode) -> Self {
         use wgpu::*;
         let bind_group_layout = context.device.create_bind_group_layout(&BindGroupLayoutDescriptor {
@@ -46,11 +53,15 @@ impl TextureConfig {
             sampler,
         }
     }
+    /// The layout of a texture bind group: the texture at binding 0, and the sampler at binding 1.
     pub fn bind_group_layout(&self) -> &wgpu::BindGroupLayout {
         &self.bind_group_layout
     }
 }
 
+/// A 2D texture together with the bind group used to sample it.
+///
+/// Cloning is cheap: wgpu resources are reference-counted.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Texture {
     texture: wgpu::Texture,
@@ -117,11 +128,13 @@ impl Texture {
             ],
         })
     }
+    /// Creates an uninitialized texture.
     pub fn new(context: &Context, config: &TextureConfig, size: TextureSize, format: wgpu::TextureFormat) -> Self {
         let texture = Self::create_texture(&context.device, size, format);
         let bind_group = Self::create_bind_group(context, config, &texture);
         Texture { texture, bind_group }
     }
+    /// Creates a texture filled with `data`, which must hold exactly `size` texels in `format`, row by row.
     pub fn new_with_data(
         context: &Context,
         config: &TextureConfig,
@@ -133,18 +146,24 @@ impl Texture {
         let bind_group = Self::create_bind_group(context, config, &texture);
         Texture { texture, bind_group }
     }
+    /// The width in texels.
     pub fn width(&self) -> u32 {
         self.texture.width()
     }
+    /// The height in texels.
     pub fn height(&self) -> u32 {
         self.texture.height()
     }
+    /// The size in texels.
     pub fn size(&self) -> TextureSize {
         TextureSize::new(self.width(), self.height())
     }
+    /// The texel format.
     pub fn format(&self) -> wgpu::TextureFormat {
         self.texture.format()
     }
+    /// Writes texels into `rect` from `data`, starting `offset` bytes in, with `stride` bytes between the starts of
+    /// rows.
     pub fn write_data(&self, context: &Context, rect: TextureRect, data: &[u8], offset: u64, stride: u32) {
         let mut texture_copy_info = self.texture.as_image_copy();
         texture_copy_info.origin = wgpu::Origin3d {
@@ -163,6 +182,7 @@ impl Texture {
             Self::convert_size(rect.size()),
         );
     }
+    /// The bind group for sampling this texture, laid out by [`TextureConfig::bind_group_layout`].
     pub fn bind_group(&self) -> &wgpu::BindGroup {
         &self.bind_group
     }

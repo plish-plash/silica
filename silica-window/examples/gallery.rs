@@ -1,6 +1,18 @@
+//! A showcase of every built-in widget: push, toggle, confirm and delete buttons, a dropdown, tabs, a check box and
+//! a slider. Each one reports what happened in the label at the top.
+//!
+//! Run it from the workspace root, because it loads the theme by a relative path:
+//!
+//! ```sh
+//! cargo run -p silica-window --example gallery
+//! ```
+//!
+//! For a more realistic app, see the `settings` example.
+
 use silica_gui::*;
 use silica_window::{Window, run_gui_app};
 
+/// The dropdown's options. A dropdown can hold any `Clone` type, and its handler receives the selected value.
 #[derive(Clone)]
 enum DropdownOptions {
     One,
@@ -9,7 +21,9 @@ enum DropdownOptions {
     Four,
 }
 
+/// Builds the tree bottom-up: each builder returns the id of its node, which is passed to its parent's `child`.
 fn build_gui(gui: &mut Gui) -> NodeId {
+    // Handlers capture this `WidgetId` (it is `Copy`) and change the label through the `Gui` they are given.
     let label = LabelBuilder::new("Hello, World!").font_size(24.0).build(gui);
     NodeBuilder::new()
         .modify_style(|style| {
@@ -18,6 +32,7 @@ fn build_gui(gui: &mut Gui) -> NodeId {
             style.gap = 16;
         })
         .child(label)
+        // A row of buttons that share its width equally, because each one grows.
         .child(
             NodeBuilder::new()
                 .modify_style(|style| style.gap = 16)
@@ -60,6 +75,7 @@ fn build_gui(gui: &mut Gui) -> NodeId {
                 )
                 .build(gui),
         )
+        // Options and their labels are separate, so the app's own type doesn't need to be displayable.
         .child(DropdownButton::create(
             gui,
             vec![
@@ -77,6 +93,8 @@ fn build_gui(gui: &mut Gui) -> NodeId {
             0,
             |_, _| {},
         ))
+        // Tabs are buttons in an exclusive group: selecting one deselects the others. The tab bar doesn't switch
+        // content yet, so all four tabs share the same content here. The `settings` example switches pages.
         .child({
             let group = ExclusiveGroup::new(false, move |mut context, index| {
                 label.set_text(

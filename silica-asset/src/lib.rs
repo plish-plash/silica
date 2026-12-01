@@ -1,3 +1,34 @@
+//! Loading assets (themes, fonts, images, YAML) from directories and zip archives.
+//!
+//! An [`AssetSource`] opens files by a `/`-separated path relative to its root. The `load_*` functions read a file
+//! from any source and convert it, and every error is an [`AssetError`] naming the source and the path.
+//!
+//! This crate is built on `silica-wgpu` (to create [`Texture`]s) and `silica-color`. `silica-gui` uses it to load
+//! themes (see `silica_gui::theme::StandardTheme::load`).
+//!
+//! # Example
+//!
+//! ```no_run
+//! use serde::Deserialize;
+//! use silica_asset::{DirectorySource, SubdirectorySource, load_bytes, load_yaml};
+//!
+//! #[derive(Deserialize)]
+//! struct Settings {
+//!     fonts: Vec<String>,
+//! }
+//!
+//! let mut assets = DirectorySource::new("assets".into());
+//! let mut theme = SubdirectorySource::new(&mut assets, "theme".to_string());
+//! let settings: Settings = load_yaml(&mut theme, "config.yaml")?;
+//! for font in &settings.fonts {
+//!     let bytes = load_bytes(&mut theme, font)?;
+//!     println!("{font}: {} bytes", bytes.len());
+//! }
+//! # Ok::<(), silica_asset::AssetError>(())
+//! ```
+
+#![warn(missing_docs)]
+
 mod image;
 mod texture;
 
@@ -17,6 +48,9 @@ pub use crate::{image::*, texture::*};
 
 type AssetPath = str;
 
+/// An error loading an asset: which source, which path (if known), and the underlying I/O error.
+///
+/// Decoding errors (bad YAML, a corrupt PNG) are reported as I/O errors of kind `InvalidData` or similar.
 #[derive(Debug)]
 pub struct AssetError {
     source: String,
@@ -25,6 +59,7 @@ pub struct AssetError {
 }
 
 impl AssetError {
+    /// An error that concerns a whole source, such as an archive that can't be opened.
     pub fn new<S: Display, E: Into<IoError>>(source: S, error: E) -> Self {
         AssetError {
             source: source.to_string(),
@@ -32,6 +67,7 @@ impl AssetError {
             error: error.into(),
         }
     }
+    /// An error loading the file at `path` from `source`.
     pub fn with_path<S: Display, E: Into<IoError>>(source: S, path: &AssetPath, error: E) -> Self {
         AssetError {
             source: source.to_string(),
@@ -55,23 +91,37 @@ impl Error for AssetError {
     }
 }
 
+/// The result of loading an asset.
 pub type Result<T> = std::result::Result<T, AssetError>;
 
+/// Somewhere assets can be loaded from: a directory, a zip archive, or part of another source.
+///
+/// Paths are relative to the source's root and separated by `/`. The `Display` implementation names the source in
+/// error messages.
 pub trait AssetSource: Display {
+    /// The reader returned by [`load`](Self::load).
     type Reader<'a>: Read + Seek
     where
         Self: 'a;
+    /// Opens the file at `path` for reading.
     fn load(&mut self, path: &AssetPath) -> Result<BufReader<Self::Reader<'_>>>;
+    /// Lists the files under `path`, sorted, as paths relative to the source's root.
+    ///
+    /// A [`DirectorySource`] lists only the files directly in the directory. An [`ArchiveSource`] lists every entry
+    /// whose name starts with `path`, including those in subdirectories.
     fn read_directory(&self, path: &AssetPath) -> Result<Vec<String>>;
 }
 
+/// Loads assets from a directory on disk.
 #[derive(Debug)]
 pub struct DirectorySource(PathBuf);
 
 impl DirectorySource {
+    /// A source rooted at the directory `path`. Relative paths are relative to the current directory.
     pub fn new(path: PathBuf) -> Self {
         DirectorySource(path)
     }
+    /// The root directory.
     pub fn path(&self) -> &Path {
         &self.0
     }
@@ -109,6 +159,7 @@ impl AssetSource for DirectorySource {
     }
 }
 
+/// Loads assets from a zip archive on disk.
 #[derive(Debug)]
 pub struct ArchiveSource {
     path: PathBuf,
@@ -116,6 +167,7 @@ pub struct ArchiveSource {
 }
 
 impl ArchiveSource {
+    /// Opens the zip archive at `path` and reads its index.
     pub fn new(path: PathBuf) -> Result<Self> {
         let reader = BufReader::new(File::open(&path).map_err(|e| AssetError::new(path.display(), e))?);
         let archive = ZipArchive::new(reader).map_err(|e| AssetError::new(path.display(), e))?;
@@ -150,6 +202,7 @@ impl AssetSource for ArchiveSource {
     }
 }
 
+/// A view of a directory inside another source, so that code can load `config.yaml` without knowing where it lives.
 #[derive(Debug)]
 pub struct SubdirectorySource<'a, S> {
     base: &'a mut S,
@@ -157,6 +210,7 @@ pub struct SubdirectorySource<'a, S> {
 }
 
 impl<'a, S> SubdirectorySource<'a, S> {
+    /// A source rooted at `path` inside `base`.
     pub fn new(base: &'a mut S, path: String) -> Self {
         SubdirectorySource { base, path }
     }
@@ -187,23 +241,27 @@ where
     }
 }
 
+/// Reads the whole file at `path`.
 pub fn load_bytes<S: AssetSource>(asset_source: &mut S, path: &AssetPath) -> Result<Vec<u8>> {
     let mut buf = Vec::new();
     let result = asset_source.load(path)?.read_to_end(&mut buf);
     result.map_err(|e| AssetError::with_path(asset_source, path, e))?;
     Ok(buf)
 }
+/// Reads the whole file at `path` as UTF-8 text.
 pub fn load_string<S: AssetSource>(asset_source: &mut S, path: &AssetPath) -> Result<String> {
     let mut buf = String::new();
     let result = asset_source.load(path)?.read_to_string(&mut buf);
     result.map_err(|e| AssetError::with_path(asset_source, path, e))?;
     Ok(buf)
 }
+/// Reads the file at `path` and deserializes it from YAML.
 pub fn load_yaml<S: AssetSource, T: DeserializeOwned + 'static>(asset_source: &mut S, path: &AssetPath) -> Result<T> {
     let reader = asset_source.load(path)?;
     serde_saphyr::from_reader(reader)
         .map_err(|e| AssetError::with_path(asset_source, path, IoError::new(ErrorKind::InvalidData, e)))
 }
+/// Reads and decodes the PNG at `path`. See [`Image::read`] for the supported formats.
 pub fn load_image<S: AssetSource>(asset_source: &mut S, path: &AssetPath) -> Result<Image> {
     let reader = asset_source.load(path)?;
     Image::read(reader).map_err(|e| {
@@ -216,6 +274,7 @@ pub fn load_image<S: AssetSource>(asset_source: &mut S, path: &AssetPath) -> Res
         AssetError::with_path(asset_source, path, error)
     })
 }
+/// Reads and decodes the PNG at `path` and uploads it to a new texture.
 pub fn load_texture<S: AssetSource>(
     context: &Context,
     config: &TextureConfig,

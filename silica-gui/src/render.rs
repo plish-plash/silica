@@ -10,15 +10,22 @@ use silica_wgpu::{
 
 use crate::{Pixel, Rgba, theme::Theme};
 
+/// A rectangle drawn by the GUI pipeline: a region of a texture, multiplied by a color.
+///
+/// Use [`GuiRenderer::UV_WHITE`] as the texture coordinates for a solid color.
 #[derive(Clone, Copy, Pod, Zeroable)]
 #[repr(C)]
 pub struct Quad {
+    /// The rectangle to fill, in layout coordinates.
     pub rect: Box2D<i32, Pixel>,
+    /// The region of the texture to draw, or [`GuiRenderer::UV_WHITE`] for none.
     pub uv: UvRect,
+    /// The color the texture is multiplied by (or the solid color).
     pub color: Rgba,
 }
 
 impl Quad {
+    /// The same quad moved by `offset`.
     pub fn offset(mut self, offset: Vector) -> Self {
         self.rect = self.rect.translate(offset);
         self
@@ -163,9 +170,13 @@ impl BatcherPipeline for QuadPipeline {
     }
 }
 
+/// The glyphon resources shared by every label.
 pub struct TextResources {
+    /// The cache of rasterized glyphs.
     pub swash_cache: glyphon::SwashCache,
+    /// The texture atlas the glyphs are packed into. It is never trimmed yet (ROADMAP Phase 3).
     pub atlas: glyphon::TextAtlas,
+    /// The size of the render target, in physical pixels.
     pub viewport: glyphon::Viewport,
 }
 
@@ -192,12 +203,18 @@ impl TextResources {
     }
 }
 
+/// The GPU resources the GUI renders with: the quad pipeline and the text resources.
+///
+/// Create one per render target format, and call [`surface_resize`](Self::surface_resize) whenever the target's size
+/// changes, including once before the first frame.
 pub struct GuiResources {
     quad_pipeline: QuadPipeline,
     text_resources: TextResources,
 }
 
 impl GuiResources {
+    /// Creates the resources for the context's surface format. Textures drawn with them must be created with
+    /// `texture_config`.
     pub fn new(context: &Context, texture_config: &TextureConfig) -> Self {
         let quad_pipeline = QuadPipeline::new(context, texture_config);
         let text_resources = TextResources::new(context);
@@ -207,11 +224,13 @@ impl GuiResources {
         }
     }
 
+    /// Updates the resources for a new render target size, in physical pixels.
     pub fn surface_resize(&mut self, context: &Context, size: SurfaceSize) {
         self.quad_pipeline.surface_resize(context, size);
         self.text_resources.surface_resize(context, size);
     }
 
+    /// The text resources.
     pub fn text_resources(&mut self) -> &mut TextResources {
         &mut self.text_resources
     }
@@ -222,6 +241,11 @@ pub(crate) struct ScrollArea {
     offset: Vector,
 }
 
+/// Draws the GUI into a render pass. [`Gui::render`](crate::Gui::render) creates one and passes it to each widget's
+/// [`Widget::draw`](crate::Widget::draw).
+///
+/// Quads are batched, and drawn whenever the texture changes or something else (text, a change of clip rectangle)
+/// needs to be drawn in order. Everything drawn is offset by the innermost scroll area.
 pub struct GuiRenderer<'a, 'b> {
     pub(crate) theme: Rc<dyn Theme>,
     pub(crate) resources: &'a mut GuiResources,
@@ -232,14 +256,17 @@ pub struct GuiRenderer<'a, 'b> {
 }
 
 impl GuiRenderer<'_, '_> {
+    /// Texture coordinates that tell the shader to skip the texture and draw a solid color.
     pub const UV_WHITE: UvRect = UvRect::new(point2(-2.0, 0.0), point2(-2.0, 0.0));
     pub(crate) fn finish(&mut self) {
         self.batcher.draw(self.pass, &self.resources.quad_pipeline);
         self.batcher.finish(self.context);
     }
+    /// The theme, for drawing with.
     pub fn theme(&self) -> Rc<dyn Theme> {
         self.theme.clone()
     }
+    /// Draws a quad from the theme's texture, or a solid color.
     pub fn draw_theme_quad(&mut self, quad: Quad) {
         self.batcher
             .set_texture(self.pass, &self.resources.quad_pipeline, self.theme.texture());
@@ -250,6 +277,8 @@ impl GuiRenderer<'_, '_> {
             quad.offset(self.scroll_offset()),
         );
     }
+    /// Draws a quad from another texture, such as an image that is content. The texture must have been created with
+    /// the same [`TextureConfig`] as the theme's.
     pub fn draw_quad(&mut self, texture: &Texture, quad: Quad) {
         self.batcher
             .set_texture(self.pass, &self.resources.quad_pipeline, texture);
@@ -260,6 +289,7 @@ impl GuiRenderer<'_, '_> {
             quad.offset(self.scroll_offset()),
         );
     }
+    /// Creates a glyphon text renderer for this target. Widgets that draw text keep one each.
     pub fn create_text_renderer(&mut self) -> TextRenderer {
         TextRenderer::new(
             &mut self.resources.text_resources.atlas,
@@ -268,6 +298,12 @@ impl GuiRenderer<'_, '_> {
             None,
         )
     }
+    /// Shapes and uploads text for `text_renderer`, offset by the current scroll area. Call
+    /// [`draw_text`](Self::draw_text) afterwards to draw it.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the glyph atlas is full.
     pub fn prepare_text<'a>(
         &mut self,
         text_renderer: &mut TextRenderer,
@@ -290,6 +326,11 @@ impl GuiRenderer<'_, '_> {
             )
             .unwrap();
     }
+    /// Draws the quads queued so far, then the text prepared in `text_renderer`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if glyphon fails to render.
     pub fn draw_text(&mut self, text_renderer: &TextRenderer) {
         self.batcher.draw(self.pass, &self.resources.quad_pipeline);
         text_renderer
@@ -312,11 +353,18 @@ impl GuiRenderer<'_, '_> {
         self.pass
             .set_scissor_rect(rect.origin.x, rect.origin.y, rect.size.width, rect.size.height);
     }
+    /// Clips everything drawn after this to `clip`, and offsets it by `offset`, until the matching
+    /// [`pop_scroll_area`](Self::pop_scroll_area). [`Gui`](crate::Gui) pops any scroll areas a widget pushed after drawing
+    /// its children.
+    ///
+    /// Nested scroll areas don't combine their clips or offsets yet: the innermost replaces the others (ROADMAP Phase
+    /// 3).
     pub fn push_scroll_area(&mut self, clip: Rect, offset: Vector) {
         self.batcher.draw(self.pass, &self.resources.quad_pipeline);
         self.scroll.push(ScrollArea { clip, offset });
         self.set_scissor_rect();
     }
+    /// Ends the innermost scroll area, restoring the previous clip and offset.
     pub fn pop_scroll_area(&mut self) {
         self.batcher.draw(self.pass, &self.resources.quad_pipeline);
         self.scroll.pop();

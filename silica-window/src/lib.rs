@@ -1,3 +1,33 @@
+//! A desktop host for silica, built on winit: it opens a window, runs the event loop, and drives an [`App`].
+//!
+//! - [`run_gui_app`] is all a GUI-only app needs: it loads a theme, builds the tree with a function you give it, and
+//!   handles input, events and redraws.
+//! - [`run_app`] runs any [`App`], for apps that render more than the GUI or keep their own state.
+//!
+//! This crate converts winit's events into `silica_gui` input events, and is the only silica crate that depends on
+//! a windowing library. It owns the window and the wgpu [`Context`] for it.
+//!
+//! # Example
+//!
+//! ```no_run
+//! use silica_gui::*;
+//! use silica_window::{Window, run_gui_app};
+//!
+//! fn main() {
+//!     let window_attributes = Window::default_attributes().with_title("Hello");
+//!     // The theme directory is relative to the current directory.
+//!     run_gui_app(window_attributes, "theme/light_theme", |gui| {
+//!         let label = Label::create(gui, "Hello, world!");
+//!         NodeBuilder::new()
+//!             .modify_style(|style| style.padding = SideOffsets::new_all_same(16))
+//!             .child(label)
+//!             .build(gui)
+//!     });
+//! }
+//! ```
+
+#![warn(missing_docs)]
+
 mod gui;
 
 use std::sync::Arc;
@@ -20,6 +50,7 @@ pub use winit::{
 
 pub use crate::gui::*;
 
+/// A winit key event, as passed to [`App::input`]. Key repeats and synthetic events are not passed on.
 pub struct KeyboardEvent {
     state: ElementState,
     physical_key: KeyCode,
@@ -28,9 +59,11 @@ pub struct KeyboardEvent {
 }
 
 impl KeyboardEvent {
+    /// Whether the key went down (`true`) or up (`false`).
     pub fn is_pressed(&self) -> bool {
         self.state == ElementState::Pressed
     }
+    /// The physical key, independent of the keyboard layout.
     pub fn physical_key(&self) -> KeyCode {
         self.physical_key
     }
@@ -49,9 +82,11 @@ impl silica_gui::KeyboardEvent for KeyboardEvent {
     }
 }
 
+/// A winit mouse button event, as passed to [`App::input`].
 pub struct MouseButtonEvent(MouseButton, ElementState);
 
 impl MouseButtonEvent {
+    /// Which button changed.
     pub fn button(&self) -> MouseButton {
         self.0
     }
@@ -65,24 +100,41 @@ impl silica_gui::MouseButtonEvent for MouseButtonEvent {
     }
 }
 
+/// The input events `silica-window` passes to [`App::input`].
 pub type InputEvent = silica_gui::InputEvent<KeyboardEvent, MouseButtonEvent>;
 
+/// What an [`App`] asks the host to do after handling an event.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum AppRequest {
+    /// Nothing.
     #[default]
     None,
+    /// Draw a new frame.
     Redraw,
+    /// Close the window and end the event loop.
     Exit,
 }
 
+/// An application run by [`run_app`]. The host calls it for each window event, and asks it to render when a
+/// frame is needed.
+///
+/// Frames are only drawn on request (when the window is resized or exposed, or when the app returns
+/// [`AppRequest::Redraw`]), not continuously.
 pub trait App {
+    /// The value passed from [`run_app`] to [`start`](Self::start).
     type Param;
+    /// Creates the app once the window and its wgpu context exist. Called once, when the event loop starts.
     fn start(window: Arc<Window>, context: &Context, param: Self::Param) -> Self;
+    /// The user asked to close the window. Return `false` to keep it open. The default closes it.
     fn close_window(&mut self) -> bool {
         true
     }
+    /// The window was resized to `size` in physical pixels. winit normally also reports the initial size this way,
+    /// before the first frame. A redraw follows.
     fn resize_window(&mut self, context: &Context, size: SurfaceSize);
+    /// Handles an input event. Pointer positions are in physical pixels from the window's top left.
     fn input(&mut self, event: InputEvent) -> AppRequest;
+    /// Draws a frame into `view` by recording into `encoder`. The host submits the encoder and presents the frame.
     fn render(&mut self, context: &Context, view: &wgpu::TextureView, encoder: &mut wgpu::CommandEncoder)
     -> AppRequest;
 }
@@ -203,6 +255,12 @@ impl<T: App> ApplicationHandler for AppContainer<T> {
     }
 }
 
+/// Opens a window with `window_attributes`, then runs the event loop until the app exits or the window is closed.
+/// `param` is passed to [`App::start`].
+///
+/// # Panics
+///
+/// Panics if the event loop, the window or the wgpu context can't be created.
 pub fn run_app<T: App>(window_attributes: WindowAttributes, param: T::Param) {
     let event_loop = EventLoop::new().unwrap();
     let mut app: AppContainer<T> = AppContainer::new(window_attributes, param);

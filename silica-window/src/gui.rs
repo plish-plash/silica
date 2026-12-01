@@ -7,6 +7,9 @@ use winit::window::{Window, WindowAttributes};
 
 use crate::{App, AppRequest, InputEvent};
 
+/// An [`App`] whose window shows only a GUI. Run it with [`run_gui_app`].
+///
+/// Its [`Param`](App::Param) is the theme directory and a function that builds the GUI and returns the root node.
 pub struct GuiApp {
     gui: Gui,
     resources: GuiResources,
@@ -72,6 +75,15 @@ impl App for GuiApp {
     }
 }
 
+/// Opens a window that shows a GUI, and runs until the window is closed or a handler calls
+/// [`Gui::request_exit`].
+///
+/// The theme is loaded from the directory `theme`, relative to the current directory. `f` builds the tree and returns
+/// the root node.
+///
+/// # Panics
+///
+/// Panics if the theme can't be loaded, or if [`run_app`](crate::run_app) panics.
 pub fn run_gui_app<F>(window_attributes: WindowAttributes, theme: &str, f: F)
 where
     F: FnOnce(&mut Gui) -> NodeId + 'static,

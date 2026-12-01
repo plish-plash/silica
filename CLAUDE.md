@@ -16,17 +16,19 @@ Run everything from the workspace root.
 cargo build --workspace --all-targets
 cargo clippy --workspace --all-targets -- -D warnings
 cargo +nightly fmt            # must be nightly: stable rustfmt errors on the unstable options in rustfmt.toml
-cargo test --workspace        # there are no tests yet
+cargo test --workspace        # only doctests so far
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps   # broken doc links fail CI
 cargo check --target wasm32-unknown-unknown -p silica-color -p silica-layout -p silica-wgpu -p silica-gui   # core crates must keep building for the web
 cargo test -p silica-layout <test_name>   # a single test in one crate
 
 cargo run -p silica-window --example gallery   # widget showcase
 cargo run -p silica-window --example text      # scroll area with long text
+cargo run -p silica-window --example settings  # a small preferences window
 ```
 
 The `silica-window` examples load `theme/light_theme` by a path relative to the current directory, so they must run from the workspace root.
 
-CI (`.github/workflows/ci.yml`) runs `cargo +nightly fmt --check`, then clippy with `-D warnings` and the tests on Linux, Windows and macOS, and the wasm check above. Run the same commands locally before pushing; in particular, format with nightly, because stable `cargo fmt` errors on the unstable options in `rustfmt.toml`.
+CI (`.github/workflows/ci.yml`) runs `cargo +nightly fmt --check`, then clippy with `-D warnings` and the tests on Linux, Windows and macOS, the wasm check above, and `cargo doc` with `-D warnings`. Run the same commands locally before pushing; in particular, format with nightly, because stable `cargo fmt` errors on the unstable options in `rustfmt.toml`.
 
 ## Architecture
 
@@ -41,15 +43,17 @@ How the crates depend on each other:
 Key ideas that span several files:
 
 - **Tree storage.** `Gui` (`silica-gui/src/lib.rs`) stores nodes in a `SlotMap<NodeId, Node>`, with parent and child links in separate `SecondaryMap`s. `silica_layout::Node<Id, W>` is generic, and `silica-gui` instantiates it with `Box<dyn Widget>`. `WidgetId<T>` is a typed `NodeId` that is downcast through `Any`. Typed widget APIs are written as `impl WidgetId<Button> { fn set_enabled(&self, gui: &mut Gui, …) }`.
-- **Layout** (`silica-layout`) runs in two passes: `measure` bottom-up, then `layout` top-down, over integer pixels. Any tree or style change sets `needs_layout`, and the whole tree is re-laid-out before rendering. `i32::MAX` means an unbounded axis. `Area.content_rect` is the content box, and `Area.background_rect` is the padding box.
+- **Layout** (`silica-layout`) runs in two passes: `measure` bottom-up, then `layout` top-down, over integer pixels. The design is integer *physical* pixels, with logical style values rounded before layout (DESIGN.md, Units and scaling); scaling isn't implemented yet. Any tree or style change sets `needs_layout`, and the whole tree is re-laid-out before rendering. `i32::MAX` means an unbounded axis. `Area.content_rect` is the content box, and `Area.background_rect` is the padding box.
 - **Input.** `Gui::handle_input` folds each event into a `GuiInput` snapshot and dispatches it depth-first, children first and in reverse order, so the topmost widget sees it first. Each widget returns `InputAction::{Pass, Block, Grab}`. Widgets after a `Block` still see the event, with `input.blocked = true`, so they can clear hover. `Grab` routes the next event only to that node. Events nobody consumed are returned to the caller (this is the hook for embedding in a game). Input is generic over the `KeyboardEvent` and `MouseButtonEvent` traits; `silica-window` implements them for winit.
 - **Deferred events.** Widgets never call app code during dispatch. They queue `EventFn`s on the `EventExecutor`, and the host then calls `executor.execute(&mut gui)`. Callbacks get an `EventContext` with `gui()`, `widget::<T>()` and `container::<C>()`. Parameters are currently `Box<dyn Any>`; DESIGN.md plans typed `EventFn<P>`.
 - **Rendering.** `Gui::render` walks the tree inside a render pass that the host provides. Quads go through `silica_wgpu::ImmediateBatcher`, which flushes whenever the texture changes. Each `Label` owns a glyphon `TextRenderer`, and drawing it flushes the quad batch. Scroll areas push a scissor and offset on `GuiRenderer.scroll`.
-- **Theming.** The `Theme` trait (`silica-gui/src/theme.rs`) draws widgets itself (`draw_button(style, state)`). `StandardTheme::load` reads `config.yaml`, an atlas PNG and fonts from an `AssetSource`. The theme directories are in `theme/`. Colours are semantic (`Color::Background`, …). DESIGN.md plans to replace this with typed roles and app theme extensions, so avoid adding new literal colours or appearance constants.
+- **Theming.** The `Theme` trait (`silica-gui/src/theme.rs`) draws widgets itself (`draw_button(style, state)`). `StandardTheme::load` reads `config.yaml` (format in `theme/README.md`), an atlas PNG and fonts from an `AssetSource`. The theme directories are in `theme/`. Colors are semantic (`Color::Background`, …). DESIGN.md plans to replace this with typed roles and app theme extensions, so avoid adding new literal colors or appearance constants.
 - **Hosting.** `silica-window` provides the `App` trait and `run_app`, with `GuiApp`/`run_gui_app` for a GUI-only window. `silica_wgpu::Context` currently owns the device, the queue *and* the window surface.
 
 ## Conventions
 
+- Every crate has `#![warn(missing_docs)]`, and CI denies warnings, so every new public item needs a doc comment. Doc comments say what an item means and its contract (panics, units, what `None` means), and point to the ROADMAP phase where behavior is known to be wrong or temporary.
+- The theme format is documented in `theme/README.md`. Update it whenever the config structs in `silica-gui/src/theme.rs` change.
 - Rust edition 2024, maximum line width 120. Imports are grouped as std, external, then crate, and merged per crate (enforced by `cargo +nightly fmt`).
 - Widgets come with builders (`ButtonBuilder`, `LabelBuilder`, `NodeBuilder`) that repeat the `style` / `modify_style` / `parent` / `child` methods. Follow that pattern for new widgets.
-- Colours are linear `Rgba`, and the surface format is forced to sRGB. Gamma-encoded `Rgba32Gamma` is used only for image and hex input (see the `silica-color` crate docs).
+- Colors are linear `Rgba`, and the surface format is forced to sRGB. Gamma-encoded `Rgba32Gamma` is used only for image and hex input (see the `silica-color` crate docs).

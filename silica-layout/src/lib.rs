@@ -1,3 +1,69 @@
+//! The layout engine behind silica: constraint-based box, stack and grid layouts over a tree of nodes.
+//!
+//! This crate knows nothing about widgets, drawing or input. It lays out a tree of [`Node`]s stored in a
+//! [`SlotMap`], whose child lists live in a separate [`SecondaryMap`]. Each node has a [`Style`] (the inputs) and an
+//! [`Area`] (the outputs), and may hold a widget that implements [`LayoutWidget`] to report its own size.
+//! `silica-gui` uses it with `Box<dyn Widget>` as the widget type and re-exports everything here.
+//!
+//! # How layout works
+//!
+//! Layout runs in two passes over integer pixels:
+//!
+//! 1. [`measure`] runs bottom-up. Each node's size is the larger of its children's combined size and its widget's
+//!    intrinsic size, clamped to [`Style::min_size`] and [`Style::max_size`], plus its margin, border and padding. It
+//!    is stored in [`Area::measured_size`].
+//! 2. [`layout`] runs top-down. Each container gives its children rectangles according to its [`Layout`], and each node
+//!    stores its final rectangles in its [`Area`].
+//!
+//! There is no absolute positioning: a node's position always comes from its parent's layout. An axis equal to
+//! `i32::MAX` means "unbounded".
+//!
+//! # Box model
+//!
+//! From the outside in: [`Style::margin`], then [`Style::border`], then [`Style::padding`], then the content.
+//! [`Area::background_rect`] is the padding box (inside the border), where the background is drawn, and
+//! [`Area::content_rect`] is the content box. The border is drawn just outside `background_rect`.
+//!
+//! # Example
+//!
+//! ```
+//! use silica_layout::*;
+//! use slotmap::{DefaultKey, SecondaryMap, SlotMap};
+//!
+//! struct Fixed(Size);
+//! impl LayoutWidget for Fixed {
+//!     fn measure(&mut self, _available_space: Size) -> Size {
+//!         self.0
+//!     }
+//!     fn layout(&mut self, _area: &Area) {}
+//! }
+//!
+//! let mut nodes: SlotMap<DefaultKey, Node<DefaultKey, Fixed>> = SlotMap::new();
+//! let mut children = SecondaryMap::new();
+//! let root = nodes.insert(Node::new(
+//!     Style {
+//!         direction: Direction::Column,
+//!         gap: 4,
+//!         padding: SideOffsets::new_all_same(8),
+//!         ..Default::default()
+//!     },
+//!     None,
+//! ));
+//! let a = nodes.insert(Node::new(Style::default(), Some(Fixed(Size::new(100, 20)))));
+//! let b = nodes.insert(Node::new(Style::default(), Some(Fixed(Size::new(60, 20)))));
+//! children.insert(root, vec![a, b]);
+//!
+//! measure_and_layout(&mut nodes, &children, root, Rect::new(Point::zero(), Size::new(400, 300)), false);
+//!
+//! // The children are stacked vertically inside the padding, 4 pixels apart. The default cross alignment is
+//! // `Stretch`, so both are as wide as the content box.
+//! assert_eq!(nodes[a].area.content_rect, Rect::new(Point::new(8, 8), Size::new(384, 20)));
+//! assert_eq!(nodes[b].area.content_rect, Rect::new(Point::new(8, 32), Size::new(384, 20)));
+//! assert_eq!(nodes[root].area.measured_size, Size::new(116, 60));
+//! ```
+
+#![warn(missing_docs)]
+
 mod layout;
 
 use std::marker::PhantomData;
@@ -8,31 +74,69 @@ use slotmap::{Key, SecondaryMap, SlotMap};
 
 use crate::layout::*;
 
+/// The unit of layout coordinates: whole pixels, with the origin at the top left and y pointing down.
 #[derive(Clone, Copy)]
 pub struct Pixel;
 
+/// A position in layout coordinates.
 pub type Point = euclid::Point2D<i32, Pixel>;
+/// An offset in layout coordinates.
 pub type Vector = euclid::Vector2D<i32, Pixel>;
+/// A size in pixels. An axis equal to `i32::MAX` means "unbounded".
 pub type Size = euclid::Size2D<i32, Pixel>;
+/// A rectangle in layout coordinates.
 pub type Rect = euclid::Rect<i32, Pixel>;
+/// Per-side widths (top, right, bottom, left), used for margin, border and padding.
 pub type SideOffsets = euclid::SideOffsets2D<i32, Pixel>;
 
+/// A semantic color, resolved to an actual color by the theme when drawing.
+///
+/// UI code should name what a color is for, not what it looks like, so that every theme works everywhere.
+///
+/// This type lives here only because [`Style`] has color fields. DESIGN.md plans to move it to `silica-gui` and
+/// replace it with typed color and surface roles (ROADMAP Phase 5).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Color {
+    /// The window and panel background.
     Background,
+    /// Borders and separators.
     Border,
+    /// The recessed track behind sliders and scrollbars.
     Gutter,
+    /// The theme's highlight color.
     Accent,
+    /// Text and icons.
     Foreground,
+    /// A literal color. Avoid this for interface chrome. It is meant only for content, where the color is the
+    /// data (DESIGN.md, principle 1), and is planned to be removed from UI-building APIs.
     Custom(Rgba),
 }
 
+/// How a node arranges its children.
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
 pub enum Layout {
+    /// The node and all its children are hidden.
     None,
+    /// Children are placed one after another along [`Style::direction`], separated by [`Style::gap`].
+    ///
+    /// - On the main axis, children with [`Style::grow`] share the free space equally. If no child grows,
+    ///   [`Style::main_align`] positions the whole row (`End` or `Center`; `Start` and `Stretch` both pack the children
+    ///   at the start).
+    /// - On the cross axis, the parent's [`Style::cross_align`] positions every child.
     #[default]
     Box,
+    /// Children overlap, each filling or aligned within the content box.
+    ///
+    /// - On the axis of [`Style::direction`], each child is placed by the parent's [`Style::main_align`], or stretched
+    ///   if the child has [`Style::grow`] set.
+    /// - On the other axis, each child is placed by **its own** [`Style::cross_align`].
     Stack,
+    /// Children fill a grid in order, with the given number of columns (or rows, if [`Style::direction`] is a
+    /// column direction).
+    ///
+    /// Every child in a column is measured as the size of the largest child in that column. Rows are as tall as
+    /// the first child. [`Style::main_align`] and [`Style::grow`] apply to the columns as in [`Layout::Box`],
+    /// and [`Style::cross_align`] positions the block of rows.
     Grid(usize),
 }
 
@@ -67,12 +171,17 @@ impl Layout {
     }
 }
 
+/// The main axis of a [`Layout::Box`] or [`Layout::Grid`], and the order of children along it.
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
 pub enum Direction {
+    /// Left to right.
     #[default]
     Row,
+    /// Top to bottom.
     Column,
+    /// Right to left: the first child is at the right edge.
     RowReverse,
+    /// Bottom to top: the first child is at the bottom edge.
     ColumnReverse,
 }
 
@@ -112,12 +221,19 @@ impl Direction {
     }
 }
 
+/// How a child is positioned on an axis when it is smaller than the space it was given.
+///
+/// See [`Layout`] for which axis each of [`Style::main_align`] and [`Style::cross_align`] controls.
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
 pub enum Align {
+    /// Fill the available space.
     #[default]
     Stretch,
+    /// Keep the measured size, at the left or top.
     Start,
+    /// Keep the measured size, at the right or bottom.
     End,
+    /// Keep the measured size, centered. Odd leftover pixels go after the child.
     Center,
 }
 
@@ -144,28 +260,61 @@ impl Align {
     }
 }
 
+/// The layout inputs of a node: its size constraints, its box model and how it arranges its children.
+///
+/// Fields that describe the node itself ([`min_size`](Self::min_size), [`grow`](Self::grow), margins, and so on)
+/// are read by the parent's layout. Fields that describe the children ([`layout`](Self::layout),
+/// [`direction`](Self::direction), [`gap`](Self::gap), the alignments) are read by the node's own layout.
+///
+/// Build one with struct update syntax: `Style { gap: 8, ..Default::default() }`.
 #[derive(Clone)]
 pub struct Style {
+    /// Hides the node and its children. A hidden node still takes up its measured space.
     pub hidden: bool,
+    /// The color drawn behind the node, filling [`Area::background_rect`]. In `silica-gui`, a container without a
+    /// widget but with a background also blocks pointer input to whatever is behind it.
+    ///
+    /// Planned to be replaced by surface roles (ROADMAP Phase 5).
     pub background_color: Option<Color>,
+    /// The color of the border. Defaults to [`Color::Border`], but nothing is drawn unless
+    /// [`border`](Self::border) is non-zero.
+    ///
+    /// Planned to be replaced by surface roles (ROADMAP Phase 5).
     pub border_color: Option<Color>,
 
+    /// The minimum size of the content box (excluding padding, border and margin).
     pub min_size: Size,
+    /// The maximum size of the content box (excluding padding, border and margin). `i32::MAX` means no limit.
     pub max_size: Size,
+    /// Whether the node takes a share of its parent's free space along the parent's main axis (see [`Layout`]).
     pub grow: bool,
+    /// For each axis, whether the children may be larger than the node. On an axis with overflow, children are
+    /// measured with unbounded space, and their size doesn't count towards the node's measured size. Scroll areas
+    /// use this. The children's full size is in [`Area::children_size`].
     pub overflow: BoolVector2D,
 
+    /// How the node arranges its children.
     pub layout: Layout,
+    /// The main axis for [`Layout::Box`] and [`Layout::Grid`], and the alignment axis for [`Layout::Stack`].
     pub direction: Direction,
+    /// Alignment of the children along the main axis. See [`Layout`].
     pub main_align: Align,
+    /// Alignment of the children across the main axis. See [`Layout`].
     pub cross_align: Align,
+    /// Space between adjacent children, in pixels. A negative gap makes children overlap; this is a workaround that
+    /// is planned to be removed.
     pub gap: i32,
+    /// Space outside the border. Nothing is drawn here.
     pub margin: SideOffsets,
+    /// The border width on each side. It is part of the node's size and is drawn in
+    /// [`border_color`](Self::border_color).
     pub border: SideOffsets,
+    /// Space between the border and the content.
     pub padding: SideOffsets,
 }
 
 impl Style {
+    /// Same as [`Style::default`].
     pub fn new() -> Self {
         Self::default()
     }
@@ -202,34 +351,65 @@ impl Default for Style {
     }
 }
 
+/// The layout outputs of a node, written by [`measure`] and [`layout`].
 #[derive(Default, Clone)]
 pub struct Area {
+    /// The combined size of the children, as measured by this node's [`Layout`]. Unlike
+    /// [`measured_size`](Self::measured_size), this includes the full size on axes with [`Style::overflow`], so
+    /// scroll areas use it to find how far they can scroll.
     pub children_size: Size,
+    /// The size the node asked for, including margin, border and padding. Containers use it when laying out their
+    /// children.
     pub measured_size: Size,
+    /// Whether the node is hidden: because [`Style::hidden`] is set, its layout is [`Layout::None`], or it was
+    /// given no more space than its margin, border and padding. Hidden nodes and their children are not drawn and
+    /// don't receive input.
+    ///
+    /// When a node is hidden for lack of space, its rectangles keep their values from the previous layout.
     pub hidden: bool,
+    /// The content box: where the widget draws and where children are placed.
     pub content_rect: Rect,
+    /// The padding box (the content box plus padding), where the background is drawn. The border surrounds it.
     pub background_rect: Rect,
 }
 
 impl Area {
+    /// Same as [`Area::default`].
     pub fn new() -> Self {
         Self::default()
     }
 }
 
+/// The part of a widget that takes part in layout.
 pub trait LayoutWidget {
+    /// Returns the size of the widget's content, given the space available for the content box.
+    ///
+    /// - It may be called several times in one layout pass with different constraints, and must return the same result
+    ///   for the same input.
+    /// - An axis equal to `i32::MAX` is unbounded, and the widget must still return a finite size for it.
+    /// - The final [`Area`] may be larger or smaller than any size returned here.
     fn measure(&mut self, available_space: Size) -> Size;
+    /// Called once per layout pass with the node's final area, unless the node is hidden. Cache anything that
+    /// depends on the final size here.
     fn layout(&mut self, area: &Area);
 }
 
+/// An entry in the layout tree: a style, its computed area and an optional widget.
+///
+/// A node without a widget is a plain container. The `Id` parameter is the slotmap key type of the tree the node
+/// belongs to.
 pub struct Node<Id, Widget> {
+    /// The layout inputs.
     pub style: Style,
+    /// The layout outputs.
     pub area: Area,
+    /// The widget, if any. Its measured size is combined with the children's (see [`measure`]).
     pub widget: Option<Widget>,
     _id: PhantomData<Id>,
 }
 
 impl<Id, Widget> Node<Id, Widget> {
+    /// Creates a node with an empty [`Area`].
     pub fn new(style: Style, widget: Option<Widget>) -> Self {
         Node {
             style,
@@ -250,6 +430,11 @@ impl<Id, Widget> Default for Node<Id, Widget> {
     }
 }
 
+/// Measures `id` and its subtree bottom-up, storing each node's [`Area::measured_size`] and
+/// [`Area::children_size`], and returns `id`'s measured size.
+///
+/// `available_space` is the space the parent offers, including margin, border and padding. An axis equal to
+/// `i32::MAX` is unbounded.
 pub fn measure<Id: Key, Widget: LayoutWidget>(
     nodes: &mut SlotMap<Id, Node<Id, Widget>>,
     children: &SecondaryMap<Id, Vec<Id>>,
@@ -275,6 +460,10 @@ pub fn measure<Id: Key, Widget: LayoutWidget>(
     node.area.measured_size = size;
     size
 }
+/// Lays out `id` and its subtree top-down in `rect`, which includes the node's margin.
+///
+/// The subtree must have been measured first with [`measure`]. Each node's [`Area`] is updated, and each visible
+/// widget's [`LayoutWidget::layout`] is called.
 pub fn layout<Id: Key, Widget: LayoutWidget>(
     nodes: &mut SlotMap<Id, Node<Id, Widget>>,
     children: &SecondaryMap<Id, Vec<Id>>,
@@ -299,6 +488,10 @@ pub fn layout<Id: Key, Widget: LayoutWidget>(
     }
     node.style.layout.layout(nodes, children, id, rect);
 }
+/// Measures and lays out `id` in `rect`.
+///
+/// If `shrink` is true, the node gets its measured size at `rect.origin` instead of the whole of `rect`. Popups use
+/// this.
 pub fn measure_and_layout<Id: Key, Widget: LayoutWidget>(
     nodes: &mut SlotMap<Id, Node<Id, Widget>>,
     children: &SecondaryMap<Id, Vec<Id>>,

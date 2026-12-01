@@ -2,32 +2,55 @@ use std::{cell::RefCell, rc::Rc};
 
 use crate::{render::GuiRenderer, *};
 
+/// What a button is for, which decides how the theme draws it.
+///
+/// DESIGN.md plans to replace this closed set with visual roles, so apps can add their own (ROADMAP Phase 5).
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
 pub enum ButtonStyle {
+    /// An ordinary button.
     #[default]
     Normal,
+    /// The affirmative or default action, such as OK or Save.
     Confirm,
+    /// A destructive action, such as Delete. It must never be the default action of a dialog.
     Delete,
+    /// No frame until hovered. Used for items in menus.
     Flat,
+    /// A tab in a [`TabsBuilder`] tab bar.
     Tab,
+    /// A check box. Use [`Button::create_checkbox`].
     Checkbox,
 }
 
+/// The interaction state of a button-like widget, used to choose how the theme draws it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ButtonState {
+    /// Enabled, with the pointer elsewhere.
     Normal,
+    /// The pointer is over the button.
     Hover,
+    /// The button is being pressed, by the pointer or by its hotkey.
     Press,
+    /// The button is disabled and ignores input.
     Disable,
 }
 
+/// The result of [`ButtonState::handle_input`].
 pub struct ButtonStateInput {
+    /// What to return from [`Widget::input`].
     pub action: InputAction,
+    /// The state changed, so the widget should request a redraw.
     pub changed: bool,
+    /// The button was activated by this event.
     pub clicked: bool,
 }
 
 impl ButtonState {
+    /// Updates the state for an input event, for widgets that behave like a button.
+    ///
+    /// The pointer is over the widget if it is inside `rect` and the event isn't blocked. The widget is activated when
+    /// the primary button goes down over it, or when `hotkey` is pressed. Disabled widgets still block the pointer but
+    /// never change state.
     pub fn handle_input(&mut self, input: &GuiInput, hotkey: Option<Hotkey>, rect: Rect) -> ButtonStateInput {
         let pointer_over = !input.blocked && rect.contains(input.pointer);
         let action = if pointer_over {
@@ -85,6 +108,23 @@ enum ButtonEvent {
     Custom(CustomButtonEventFn),
 }
 
+/// Builds a [`Button`].
+///
+/// The click handler is a parameter of the `build` method, so it can't be forgotten. Pick the method for the kind of
+/// button: [`build`](Self::build) for a push button, [`build_toggle`](Self::build_toggle) for an on/off button, and
+/// [`build_exclusive`](Self::build_exclusive) for one of a group where only one can be on.
+///
+/// ```no_run
+/// # use silica_gui::*;
+/// # fn example(gui: &mut Gui) -> WidgetId<Button> {
+/// ButtonBuilder::new()
+///     .button_style(ButtonStyle::Delete)
+///     .label(gui, "Delete")
+///     .build(gui, |mut context| {
+///         context.gui().request_exit();
+///     })
+/// # }
+/// ```
 #[must_use]
 pub struct ButtonBuilder {
     node: NodeBuilder,
@@ -95,13 +135,18 @@ pub struct ButtonBuilder {
 }
 
 impl ButtonBuilder {
+    /// A builder for an enabled [`ButtonStyle::Normal`] button, with the theme's minimum button size and its
+    /// children centered vertically.
     pub fn new() -> Self {
         Self::default()
     }
+    /// Replaces the whole style, including the button's minimum size. Prefer
+    /// [`modify_style`](Self::modify_style).
     pub fn style(mut self, style: Style) -> Self {
         self.node = self.node.style(style);
         self
     }
+    /// Changes the style in place.
     pub fn modify_style<F>(mut self, f: F) -> Self
     where
         F: FnOnce(&mut Style),
@@ -109,35 +154,43 @@ impl ButtonBuilder {
         self.node = self.node.modify_style(f);
         self
     }
+    /// Appends the button to `parent` when it is built.
     pub fn parent(mut self, parent: impl Into<NodeId>) -> Self {
         self.node = self.node.parent(parent);
         self
     }
+    /// Adds a child to the button's content, such as an icon. The child must be detached.
     pub fn child(mut self, child: impl Into<NodeId>) -> Self {
         self.node = self.node.child(child);
         self
     }
+    /// Sets what the button is for. See [`ButtonStyle`].
     pub fn button_style(mut self, button_style: ButtonStyle) -> Self {
         self.button_style = button_style;
         self
     }
+    /// Sets whether the button starts enabled. The default is `true`.
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
         self
     }
+    /// Sets whether a toggle or exclusive button starts on. The default is `false`.
     pub fn toggled(mut self, toggled: bool) -> Self {
         self.toggled = toggled;
         self
     }
+    /// Sets a keyboard shortcut that activates the button.
     pub fn hotkey(mut self, hotkey: Hotkey) -> Self {
         self.hotkey = Some(hotkey);
         self
     }
+    /// Adds a centered text label as the button's next child.
     pub fn label(mut self, gui: &mut Gui, label: &str) -> Self {
         let label = Button::create_label(gui, label);
         self.node = self.node.child(label);
         self
     }
+    /// Creates a push button that calls `on_clicked` each time it is activated.
     pub fn build<F>(self, gui: &mut Gui, on_clicked: F) -> WidgetId<Button>
     where
         F: Fn(EventContext) + 'static,
@@ -147,6 +200,8 @@ impl ButtonBuilder {
         button.hotkey = self.hotkey;
         self.node.build_widget(gui, button)
     }
+    /// Creates a button that switches between on and off each time it is activated, and calls `on_clicked` with the
+    /// new state.
     pub fn build_toggle<F>(self, gui: &mut Gui, on_clicked: F) -> WidgetId<Button>
     where
         F: Fn(EventContext, bool) + 'static,
@@ -156,6 +211,8 @@ impl ButtonBuilder {
         button.hotkey = self.hotkey;
         self.node.build_widget(gui, button)
     }
+    /// Creates a button in `group`, where at most one button is on. Its index in the group is the number of buttons
+    /// added to the group before it.
     pub fn build_exclusive(self, gui: &mut Gui, group: &Rc<ExclusiveGroup>) -> WidgetId<Button> {
         let mut button = Button::new_exclusive(self.button_style, self.toggled, group.clone());
         button.set_enabled(self.enabled);
@@ -177,6 +234,12 @@ impl Default for ButtonBuilder {
     }
 }
 
+/// A push button, toggle button, check box or tab.
+///
+/// Create one with [`ButtonBuilder`], or with [`create`](Self::create), [`create_toggle`](Self::create_toggle) or
+/// [`create_checkbox`](Self::create_checkbox). Its content (usually a label) is its children. It is activated when the
+/// primary button is pressed over it, or when its hotkey is pressed; DESIGN.md plans to activate on release instead
+/// (ROADMAP Phase 4.2).
 pub struct Button {
     button_style: ButtonStyle,
     state: ButtonState,
@@ -207,6 +270,7 @@ impl Button {
             .build(gui)
     }
 
+    /// A push button widget, for use with [`NodeBuilder::build_widget`]. Prefer [`ButtonBuilder`].
     pub fn new<F>(button_style: ButtonStyle, on_clicked: F) -> Self
     where
         F: Fn(EventContext) + 'static,
@@ -219,6 +283,7 @@ impl Button {
             on_clicked: ButtonEvent::Normal(EventFn::new(on_clicked)),
         }
     }
+    /// A toggle button widget, for use with [`NodeBuilder::build_widget`]. Prefer [`ButtonBuilder`].
     pub fn new_toggle<F>(button_style: ButtonStyle, toggled: bool, on_clicked: F) -> Self
     where
         F: Fn(EventContext, bool) + 'static,
@@ -241,6 +306,10 @@ impl Button {
             on_clicked: ButtonEvent::Exclusive(group, index),
         }
     }
+    /// A button widget whose activation is handled by `on_clicked`, for building other widgets out of a button.
+    ///
+    /// Unlike other handlers, `on_clicked` runs **during** input routing, with the event queue, the button's area and
+    /// its toggled state. It must not do any work itself, only queue events.
     pub fn new_custom<F>(button_style: ButtonStyle, on_clicked: F) -> Self
     where
         F: Fn(&mut EventExecutor, &Area, &mut bool) + 'static,
@@ -253,12 +322,14 @@ impl Button {
             on_clicked: ButtonEvent::Custom(Rc::new(on_clicked)),
         }
     }
+    /// Creates a detached push button with a text label.
     pub fn create<F>(gui: &mut Gui, label: &str, on_clicked: F) -> WidgetId<Self>
     where
         F: Fn(EventContext) + 'static,
     {
         ButtonBuilder::new().label(gui, label).build(gui, on_clicked)
     }
+    /// Creates a detached toggle button with a text label.
     pub fn create_toggle<F>(gui: &mut Gui, label: &str, toggled: bool, on_clicked: F) -> WidgetId<Self>
     where
         F: Fn(EventContext, bool) + 'static,
@@ -268,6 +339,7 @@ impl Button {
             .toggled(toggled)
             .build_toggle(gui, on_clicked)
     }
+    /// Creates a detached check box: a square toggle button that shows a check mark when on.
     pub fn create_checkbox<F>(gui: &mut Gui, toggled: bool, on_clicked: F) -> WidgetId<Self>
     where
         F: Fn(EventContext, bool) + 'static,
@@ -279,9 +351,11 @@ impl Button {
             .build_toggle(gui, on_clicked)
     }
 
+    /// Whether the button accepts input.
     pub fn enabled(&self) -> bool {
         self.state != ButtonState::Disable
     }
+    /// Enables or disables the button.
     pub fn set_enabled(&mut self, enabled: bool) {
         if enabled {
             if self.state == ButtonState::Disable {
@@ -291,9 +365,11 @@ impl Button {
             self.state = ButtonState::Disable;
         }
     }
+    /// Whether a toggle, exclusive or check box button is on.
     pub fn toggled(&self) -> bool {
         self.toggled
     }
+    /// Turns the button on or off, without calling its handler.
     pub fn set_toggled(&mut self, toggled: bool) {
         self.toggled = toggled;
     }
@@ -335,17 +411,21 @@ impl Widget for Button {
     }
 }
 impl WidgetId<Button> {
+    /// Whether the button accepts input. `true` if the button has been deleted.
     pub fn enabled(&self, gui: &Gui) -> bool {
         gui.get_widget(*self).map(|button| button.enabled()).unwrap_or(true)
     }
+    /// Enables or disables the button. Does nothing if the button has been deleted.
     pub fn set_enabled(&self, gui: &mut Gui, enabled: bool) {
         if let Some(button) = gui.get_widget_mut(*self) {
             button.set_enabled(enabled);
         }
     }
+    /// Whether the button is on. `false` if the button has been deleted.
     pub fn toggled(&self, gui: &Gui) -> bool {
         gui.get_widget(*self).map(|button| button.toggled()).unwrap_or(false)
     }
+    /// Turns the button on or off, without calling its handler. Does nothing if the button has been deleted.
     pub fn set_toggled(&self, gui: &mut Gui, toggled: bool) {
         if let Some(button) = gui.get_widget_mut(*self) {
             button.set_toggled(toggled);
@@ -353,6 +433,10 @@ impl WidgetId<Button> {
     }
 }
 
+/// A group of buttons where at most one is on at a time, like radio buttons or tabs.
+///
+/// Add buttons with [`ButtonBuilder::build_exclusive`] or [`TabsBuilder`]. Activating a button turns it on and the
+/// others off, then calls the group's handler with the button's index.
 pub struct ExclusiveGroup {
     allow_deselect: bool,
     deselect_others: EventFn,
@@ -361,6 +445,10 @@ pub struct ExclusiveGroup {
 }
 
 impl ExclusiveGroup {
+    /// Creates an empty group.
+    ///
+    /// If `allow_deselect` is true, activating the button that is on turns it off, and the handler receives `None`.
+    /// Otherwise activating it does nothing.
     pub fn new<F>(allow_deselect: bool, on_selected: F) -> Rc<Self>
     where
         F: Fn(EventContext, Option<usize>) + 'static,
@@ -381,6 +469,10 @@ impl ExclusiveGroup {
     }
 }
 
+/// Builds a tab bar above a content area.
+///
+/// The tabs are exclusive buttons in the given group. The tab bar doesn't switch content itself yet (ROADMAP Phase 6),
+/// so change the content in the group's handler.
 #[must_use]
 pub struct TabsBuilder {
     parent: Option<NodeId>,
@@ -390,6 +482,7 @@ pub struct TabsBuilder {
 }
 
 impl TabsBuilder {
+    /// A builder with no tabs, whose tabs will join `group`.
     pub fn new(gui: &mut Gui, group: Rc<ExclusiveGroup>) -> Self {
         let tabs = gui.create_node(Style {
             main_align: Align::Start,
@@ -403,10 +496,12 @@ impl TabsBuilder {
             content: None,
         }
     }
+    /// Appends the tab view to `parent` when it is built.
     pub fn parent(mut self, parent: impl Into<NodeId>) -> Self {
         self.parent = Some(parent.into());
         self
     }
+    /// Adds a tab with a text label. At most one tab should be active.
     pub fn tab(self, gui: &mut Gui, label: &str, active: bool) -> Self {
         ButtonBuilder::new()
             .parent(self.tabs)
@@ -416,6 +511,7 @@ impl TabsBuilder {
             .build_exclusive(gui, &self.group);
         self
     }
+    /// Adds a tab for each label, with the one at `active_index` active.
     pub fn tabs<'a, I>(mut self, gui: &mut Gui, labels: I, active_index: usize) -> Self
     where
         I: IntoIterator<Item = &'a str>,
@@ -425,10 +521,12 @@ impl TabsBuilder {
         }
         self
     }
+    /// Sets the node shown below the tabs. It is given a 1-pixel border.
     pub fn content(mut self, content: impl Into<NodeId>) -> Self {
         self.content = Some(content.into());
         self
     }
+    /// Creates the tab view: the tab bar with the content below it.
     pub fn build(self, gui: &mut Gui) -> NodeId {
         let container = gui.create_node(Style {
             direction: Direction::ColumnReverse,
@@ -464,6 +562,9 @@ impl Widget for PopupMenu {
     fn draw(&mut self, _renderer: &mut GuiRenderer, _area: &Area) {}
 }
 
+/// A button that shows the selected option and opens a menu of all the options when clicked.
+///
+/// `T` is the app's own option type. The handler receives the option the user picked.
 pub struct DropdownButton<T> {
     button: Button,
     value: T,
@@ -510,6 +611,11 @@ impl<T: Clone + 'static> DropdownButton<T> {
         )
     }
 
+    /// Creates a detached dropdown with `options`, shown with the matching `labels`, and `selected_index` selected.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `selected_index` is out of range. `labels` should have one entry per option.
     pub fn create<F>(
         gui: &mut Gui,
         options: Vec<T>,
@@ -582,6 +688,11 @@ impl<T: Clone + 'static> WidgetId<DropdownButton<T>> {
         label.set_text(gui, &option_labels[index]);
         (event, value)
     }
+    /// The selected option.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the dropdown has been deleted.
     pub fn value(&self, gui: &Gui) -> T {
         gui.get_widget(*self).unwrap().value.clone()
     }

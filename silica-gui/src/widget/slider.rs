@@ -4,6 +4,10 @@ use euclid::Vector2D;
 
 use crate::{render::GuiRenderer, *};
 
+/// A handle that slides along a track, selecting a value from 0 to 1.
+///
+/// Dragging anywhere on the track moves the handle to the pointer. The handler is called with the new value on every
+/// movement while dragging. Scroll areas use sliders as scrollbars.
 pub struct Slider {
     vertical: bool,
     value: f32,
@@ -21,6 +25,7 @@ impl Slider {
             ..Default::default()
         }
     }
+    /// A slider widget, for use with [`NodeBuilder::build_widget`]. Prefer [`create`](Self::create).
     pub fn new<F>(vertical: bool, on_changed: F) -> Self
     where
         F: Fn(EventContext, f32) + 'static,
@@ -33,6 +38,8 @@ impl Slider {
             on_changed: EventFn::new_param(on_changed),
         }
     }
+    /// A scrollbar widget. `scroll_size` is the size of the scrolled content, shared with its [`ScrollArea`], which
+    /// sets the size of the handle. Prefer [`ScrollAreaBuilder`].
     pub fn new_scrollbar<F>(vertical: bool, scroll_size: Option<Rc<Cell<Size>>>, on_changed: F) -> Self
     where
         F: Fn(EventContext, f32) + 'static,
@@ -45,6 +52,7 @@ impl Slider {
             on_changed: EventFn::new_param(on_changed),
         }
     }
+    /// Creates a detached slider at 0, horizontal unless `vertical` is true.
     pub fn create<F>(gui: &mut Gui, vertical: bool, on_changed: F) -> WidgetId<Self>
     where
         F: Fn(EventContext, f32) + 'static,
@@ -73,9 +81,11 @@ impl Slider {
         }
     }
 
+    /// The value, from 0 to 1.
     pub fn value(&self) -> f32 {
         self.value
     }
+    /// Moves the handle, without calling the handler. `value` should be from 0 to 1.
     pub fn set_value(&mut self, value: f32) {
         self.value = value;
     }
@@ -126,9 +136,11 @@ impl Widget for Slider {
     }
 }
 impl WidgetId<Slider> {
+    /// The value, from 0 to 1. `0` if the slider has been deleted.
     pub fn value(&self, gui: &Gui) -> f32 {
         gui.get_widget(*self).map(|slider| slider.value()).unwrap_or(0.0)
     }
+    /// Moves the handle, without calling the handler. Does nothing if the slider has been deleted.
     pub fn set_value(&self, gui: &mut Gui, value: f32) {
         if let Some(slider) = gui.get_widget_mut(*self) {
             slider.set_value(value);
@@ -136,21 +148,29 @@ impl WidgetId<Slider> {
     }
 }
 
+/// A viewport onto content larger than itself, which it offsets and clips.
+///
+/// The scroll position is a fraction from 0 to 1 on each axis. Build one with [`ScrollAreaBuilder`], which also adds
+/// the scrollbars. The area's style must set [`Style::overflow`] on the scrolled axes; the builder does this.
 pub struct ScrollArea {
     size: Option<Rc<Cell<Size>>>,
     scroll: Vector2D<f32, Pixel>,
 }
 
 impl ScrollArea {
+    /// A scroll area widget. If `scroll_size` is given, the area writes the size of its content to it on every layout,
+    /// for its scrollbars.
     pub fn new(scroll_size: Option<Rc<Cell<Size>>>) -> Self {
         ScrollArea {
             size: scroll_size,
             scroll: Vector2D::zero(),
         }
     }
+    /// The scroll position on each axis, from 0 (start) to 1 (end).
     pub fn scroll(&self) -> Vector2D<f32, Pixel> {
         self.scroll
     }
+    /// Sets the scroll position on one axis, from 0 (start) to 1 (end).
     pub fn set_scroll(&mut self, scroll: f32, vertical: bool) {
         if vertical {
             self.scroll.y = scroll;
@@ -175,9 +195,11 @@ impl Widget for ScrollArea {
     }
 }
 impl WidgetId<ScrollArea> {
+    /// The scroll position on each axis. Zero if the area has been deleted.
     pub fn scroll(&self, gui: &Gui) -> Vector2D<f32, Pixel> {
         gui.get_widget(*self).map(|button| button.scroll()).unwrap_or_default()
     }
+    /// Sets the scroll position on one axis. Does nothing if the area has been deleted. The scrollbar isn't updated.
     pub fn set_scroll(&self, gui: &mut Gui, scroll: f32, vertical: bool) {
         if let Some(button) = gui.get_widget_mut(*self) {
             button.set_scroll(scroll, vertical);
@@ -185,6 +207,18 @@ impl WidgetId<ScrollArea> {
     }
 }
 
+/// Builds a [`ScrollArea`] with a scrollbar, inside a container with a 1-pixel border.
+///
+/// ```no_run
+/// # use silica_gui::*;
+/// # fn example(gui: &mut Gui, long_text: &str) -> NodeId {
+/// let text = Label::create(gui, long_text);
+/// ScrollAreaBuilder::new(gui, Style::default())
+///     .child(text)
+///     .vertical_scroll(gui)
+///     .build(gui)
+/// # }
+/// ```
 #[must_use]
 pub struct ScrollAreaBuilder {
     parent: Option<NodeId>,
@@ -196,6 +230,7 @@ pub struct ScrollAreaBuilder {
 }
 
 impl ScrollAreaBuilder {
+    /// A builder for a scroll area with `style`. The overflow axes are set by the scrollbars you add.
     pub fn new(gui: &mut Gui, style: Style) -> Self {
         let size = Rc::new(Cell::new(Size::zero()));
         let area = gui.create_widget(style, ScrollArea::new(Some(size.clone())));
@@ -208,18 +243,22 @@ impl ScrollAreaBuilder {
             vertical_scrollbar: None,
         }
     }
+    /// Appends the container to `parent` when it is built.
     pub fn parent(mut self, parent: impl Into<NodeId>) -> Self {
         self.parent = Some(parent.into());
         self
     }
+    /// Adds a child to the scrolled content. The child must be detached.
     pub fn child(mut self, child: impl Into<NodeId>) -> Self {
         self.children.push(child.into());
         self
     }
+    /// Adds several children to the scrolled content, in order.
     pub fn children(mut self, iter: impl IntoIterator<Item = NodeId>) -> Self {
         self.children.extend(iter);
         self
     }
+    /// Scrolls horizontally, with a scrollbar below the content.
     pub fn horizontal_scroll(mut self, gui: &mut Gui) -> Self {
         let area = self.area;
         let scrollbar = Slider::new_scrollbar(false, Some(self.size.clone()), move |mut context, value| {
@@ -228,6 +267,8 @@ impl ScrollAreaBuilder {
         self.horizontal_scrollbar = Some(gui.create_widget(Slider::style(), scrollbar));
         self
     }
+    /// Scrolls vertically, with a scrollbar to the right of the content. Don't combine this with horizontal scrolling
+    /// yet: only the horizontal scrollbar is kept (ROADMAP Phase 3).
     pub fn vertical_scroll(mut self, gui: &mut Gui) -> Self {
         let area = self.area;
         let scrollbar = Slider::new_scrollbar(true, Some(self.size.clone()), move |mut context, value| {
@@ -236,6 +277,11 @@ impl ScrollAreaBuilder {
         self.vertical_scrollbar = Some(gui.create_widget(Slider::style(), scrollbar));
         self
     }
+    /// Creates the scroll area and its container, and returns the container.
+    ///
+    /// # Panics
+    ///
+    /// Panics if no scrollbar was added.
     pub fn build(self, gui: &mut Gui) -> NodeId {
         assert!(
             self.horizontal_scrollbar.is_some() || self.vertical_scrollbar.is_some(),

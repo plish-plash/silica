@@ -12,7 +12,10 @@ Run the examples from the workspace root, because they load `theme/light_theme` 
 ```sh
 cargo run -p silica-window --example gallery   # widget showcase
 cargo run -p silica-window --example text      # scroll area with long text
+cargo run -p silica-window --example settings  # a small preferences window
 ```
+
+The API documentation is generated with `cargo doc --workspace --no-deps --open`. The theme file format is described in [theme/README.md](theme/README.md).
 
 ## Development
 

@@ -1,4 +1,63 @@
+//! A small retained-mode GUI that enforces good UI practice: widgets, layout, input routing, deferred events,
+//! theming and rendering.
+//!
+//! `silica-gui` doesn't depend on a windowing library. The host converts its input events into [`InputEvent`]s,
+//! runs the events that widgets queue, and calls [`Gui::render`] inside a wgpu render pass. `silica-window` is a
+//! ready-made host for desktop apps, and a game engine can be a host too. This crate re-exports `silica-color` and
+//! `silica-layout`, so `use silica_gui::*` is all an app usually needs. See DESIGN.md in the repository for the
+//! principles behind the API.
+//!
+//! # Concepts
+//!
+//! - **The tree.** A [`Gui`] owns a tree of nodes. Each node has a layout [`Style`], a computed [`Area`] and optionally
+//!   a [`Widget`]. A node without a widget is a plain container. Nodes are identified by [`NodeId`], and nodes with a
+//!   widget also by a typed [`WidgetId<T>`]. Apps never hold references to widgets; they change them through methods on
+//!   `WidgetId<T>` that take `&mut Gui`.
+//! - **Builders.** Trees are built bottom-up with builders ([`NodeBuilder`], [`ButtonBuilder`], [`LabelBuilder`], ...).
+//!   A builder's `build` creates the node and returns its id, so it can be passed to a parent's `child`.
+//! - **Layout** is constraint-based, with no absolute positioning: see `silica_layout` for [`Style`] and [`Layout`].
+//!   The whole tree is laid out again before rendering whenever something changed.
+//! - **Input.** [`Gui::handle_input`] routes an event to the widgets, topmost first. Each returns an [`InputAction`].
+//!   Events no widget consumed are given back to the host.
+//! - **Deferred events.** Widgets never call app code while input is being routed. They queue [`EventFn`]s on an
+//!   [`EventExecutor`], and the host runs them afterwards with [`EventExecutor::execute`]. Handlers get an
+//!   [`EventContext`] with mutable access to the [`Gui`] and to app state.
+//! - **Theming.** Widgets don't choose colors or images; the [`Theme`] draws them, and colors are semantic
+//!   ([`Color::Foreground`], ...). [`theme::StandardTheme`] loads a theme from a directory or archive.
+//!
+//! # Example
+//!
+//! A function that builds a small UI. With `silica-window`, pass it to `run_gui_app`.
+//!
+//! ```no_run
+//! use silica_gui::*;
+//!
+//! fn build_gui(gui: &mut Gui) -> NodeId {
+//!     let status = Label::create(gui, "Not saved yet");
+//!     let save = ButtonBuilder::new()
+//!         .button_style(ButtonStyle::Confirm)
+//!         .label(gui, "Save")
+//!         .build(gui, move |mut context| {
+//!             // Runs after input dispatch, with mutable access to the whole GUI.
+//!             status.set_text(context.gui(), "Saved");
+//!         });
+//!     NodeBuilder::new()
+//!         .modify_style(|style| {
+//!             style.direction = Direction::Column;
+//!             style.padding = SideOffsets::new_all_same(16);
+//!             style.gap = 8;
+//!         })
+//!         .child(status)
+//!         .child(save)
+//!         .build(gui)
+//! }
+//! ```
+
+#![warn(missing_docs)]
+
+/// Drawing: the renderer passed to [`Widget::draw`], and the GPU resources it uses.
 pub mod render;
+/// Themes, which own the appearance of every widget.
 pub mod theme;
 mod widget;
 
@@ -9,6 +68,7 @@ use std::{
     rc::Rc,
 };
 
+/// The text library used by [`Label`], re-exported for font and text attributes.
 pub use glyphon;
 use silica_asset::{AssetError, AssetSource};
 pub use silica_color::*;
@@ -19,14 +79,21 @@ use slotmap::{SecondaryMap, SlotMap, new_key_type};
 use crate::render::GuiRenderer;
 pub use crate::{theme::Theme, widget::*};
 
+/// A keyboard shortcut that activates a button.
+///
+/// This is a character plus modifiers. DESIGN.md plans to replace it with a typed key (ROADMAP Phase 4.0).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Hotkey {
+    /// The character the key produces.
     pub key: char,
+    /// The primary modifier (Ctrl in `silica-window`).
     pub mod1: bool,
+    /// The secondary modifier (Alt in `silica-window`).
     pub mod2: bool,
 }
 
 impl Hotkey {
+    /// A shortcut for `key` with no modifiers.
     pub fn new(key: char) -> Self {
         Hotkey {
             key,
@@ -36,30 +103,55 @@ impl Hotkey {
     }
 }
 
+/// A host keyboard event, as seen by silica.
+///
+/// Hosts implement this for their own event type (`silica-window` implements it for winit's).
 pub trait KeyboardEvent {
+    /// The shortcut this event triggers, if it is a key press. Key releases return `None`.
     fn to_hotkey(&self) -> Option<Hotkey>;
 }
 
+/// A host mouse button event, as seen by silica.
+///
+/// Hosts implement this for their own event type (`silica-window` implements it for winit's).
 pub trait MouseButtonEvent {
+    /// Whether this is the primary (usually left) button. Silica ignores the others.
     fn is_primary_button(&self) -> bool;
+    /// Whether the button went down (`true`) or up (`false`).
     fn is_pressed(&self) -> bool;
 }
 
+/// An input event passed to [`Gui::handle_input`], generic over the host's keyboard and mouse button events.
 pub enum InputEvent<Keyboard, MouseButton> {
+    /// A key was pressed or released.
     Keyboard(Keyboard),
+    /// The pointer moved to this position, in the same coordinates as [`Gui::set_area`].
     MouseMotion(Point),
+    /// A mouse button was pressed or released.
     MouseButton(MouseButton),
+    /// The wheel was scrolled. Not handled by any widget yet (ROADMAP Phase 4.2).
     MouseWheel(f32),
 }
 
+/// The input state that [`Widget::input`] sees: persistent pointer state plus flags describing the current event.
+///
+/// The flags (`blocked`, `grabbed`, `clicked`, `double_clicked`, `hotkey`) are reset after each event. DESIGN.md plans
+/// a better representation that separates the two (ROADMAP Phase 4.2).
 #[derive(Default)]
 pub struct GuiInput {
+    /// A widget earlier in the routing already consumed this event. Don't react to it, but do clear hover state.
     pub blocked: bool,
+    /// This event is being delivered only to the node that grabbed input (see [`InputAction::Grab`]).
     pub grabbed: bool,
+    /// The last known pointer position.
     pub pointer: Point,
+    /// Whether the primary button is held down.
     pub button_pressed: bool,
+    /// The primary button went down during this event.
     pub clicked: bool,
+    /// Reserved for double-click detection. Never set yet (ROADMAP Phase 4.2).
     pub double_clicked: bool,
+    /// The shortcut produced by this event, if it was a key press.
     pub hotkey: Option<Hotkey>,
 }
 
@@ -88,33 +180,62 @@ impl GuiInput {
     }
 }
 
+/// What a widget did with an input event, returned from [`Widget::input`].
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum InputAction {
+    /// The widget didn't consume the event. Routing continues normally.
     Pass,
+    /// The widget consumed the event. Widgets later in the routing still see it, with [`GuiInput::blocked`] set, so
+    /// they can clear their hover state. The event isn't returned to the host.
     Block,
+    /// Like `Block`, and the **next** event is routed only to this node and its children, with [`GuiInput::grabbed`]
+    /// set. A grab lasts for one event; return `Grab` again to keep it. Sliders grab while dragged, and popup menus
+    /// grab until clicked.
     Grab,
 }
 
+/// Provides values to event handlers by type, through [`EventContext::container`].
+///
+/// [`Gui`] implements this and provides only itself. A host with application state implements it on a struct that
+/// holds both the `Gui` and that state, and passes that to [`EventExecutor::execute`]. DESIGN.md plans to replace this
+/// with a single app state value reached with `ctx.app::<A>()` (ROADMAP Phase 4.0).
 pub trait EventContainer {
+    /// Returns the value whose type has `type_id`, or `None`. The value's type must match `type_id` exactly.
     fn get_by_type(&mut self, type_id: TypeId) -> Option<&mut dyn Any>;
 }
 
+/// What an event handler receives: access to the GUI, to app state, to the node that raised the event, and to the
+/// queue for raising more events.
 pub struct EventContext<'a> {
     container: &'a mut dyn EventContainer,
     executor: &'a mut EventExecutor,
 }
 
 impl<'a> EventContext<'a> {
+    /// The node whose widget queued this event (or the node passed to [`EventExecutor::queue_node`]).
     pub fn node_id(&self) -> NodeId {
         self.executor.current_node
     }
+    /// The node that raised this event, as a typed handle.
+    ///
+    /// The type isn't checked here. If `T` is wrong, using the handle panics.
     pub fn widget_id<T>(&self) -> WidgetId<T> {
         WidgetId(self.node_id(), PhantomData)
     }
+    /// The widget that raised this event.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the node has been deleted or its widget isn't a `T`.
     pub fn widget<T: Widget>(&mut self) -> &mut T {
         let id = self.widget_id();
         self.gui().get_widget_mut(id).unwrap()
     }
+    /// The value of type `C` provided by the [`EventContainer`] passed to [`EventExecutor::execute`].
+    ///
+    /// # Panics
+    ///
+    /// Panics if the container doesn't provide a `C`.
     pub fn container<C: 'static>(&mut self) -> &mut C {
         self.container
             .get_by_type(TypeId::of::<C>())
@@ -122,19 +243,29 @@ impl<'a> EventContext<'a> {
             .downcast_mut()
             .expect("EventContext::get_by_type return type mismatch")
     }
+    /// The GUI.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the [`EventContainer`] doesn't provide the [`Gui`].
     pub fn gui(&mut self) -> &mut Gui {
         self.container()
     }
+    /// The event queue, for raising further events. They run before [`EventExecutor::execute`] returns.
     pub fn executor(&mut self) -> &mut EventExecutor {
         self.executor
     }
 }
 
+/// An event handler, shared between the widget that raises it and the queue.
+///
+/// Cloning is cheap. Widgets take handlers as closures and wrap them in an `EventFn`; apps rarely build one directly.
 #[allow(clippy::type_complexity)]
 #[derive(Clone)]
 pub struct EventFn(Rc<dyn Fn(EventContext, Option<Box<dyn Any>>)>);
 
 impl EventFn {
+    /// A handler that takes no parameter. Queue it with `None` as the parameter.
     pub fn new<F>(f: F) -> Self
     where
         F: Fn(EventContext) + 'static,
@@ -143,6 +274,10 @@ impl EventFn {
             f(context);
         }))
     }
+    /// A handler that takes a parameter of type `P`. Queue it with `Some(Box::new(value))`.
+    ///
+    /// The parameter's type is checked when the handler runs, which panics if it is missing or isn't a `P`. DESIGN.md
+    /// plans typed handlers checked at compile time (ROADMAP Phase 4.0).
     pub fn new_param<P, F>(f: F) -> Self
     where
         P: 'static,
@@ -160,6 +295,10 @@ impl EventFn {
 
 type NodeEventFn = (NodeId, EventFn, Option<Box<dyn Any>>);
 
+/// The queue of events raised while routing one input event.
+///
+/// [`Gui::handle_input`] returns one. The host runs it with [`execute`](Self::execute) once dispatch is finished, so
+/// handlers never run while the tree is being traversed.
 #[must_use]
 #[derive(Default)]
 pub struct EventExecutor {
@@ -169,15 +308,20 @@ pub struct EventExecutor {
 }
 
 impl EventExecutor {
+    /// Creates an empty queue.
     pub fn new() -> Self {
         EventExecutor::default()
     }
+    /// Queues `event` with `param`, raised by the node currently handling input (or running a handler).
     pub fn queue(&mut self, event: EventFn, param: Option<Box<dyn Any>>) {
         self.queue_node(self.current_node, event, param);
     }
+    /// Queues `event` with `param`, raised by `node`.
     pub fn queue_node(&mut self, node: impl Into<NodeId>, event: EventFn, param: Option<Box<dyn Any>>) {
         self.funcs.push((node.into(), event, param));
     }
+    /// Runs every queued handler in order, passing `container` to each. Handlers may queue more events, which also run
+    /// before this returns.
     pub fn execute(mut self, container: &mut impl EventContainer) {
         while !self.funcs.is_empty() {
             for func in std::mem::take(&mut self.funcs) {
@@ -190,30 +334,42 @@ impl EventExecutor {
             }
         }
     }
+    /// Asks the host to draw a new frame. Widgets call this from [`Widget::input`] when their appearance changes.
     pub fn request_redraw(&mut self) {
         self.redraw = true;
     }
+    /// Whether a redraw was requested.
+    ///
+    /// Check this **before** [`execute`](Self::execute), which consumes the queue. Redraw requests from inside handlers are
+    /// currently lost; check [`Gui::needs_layout`] after running them instead (ROADMAP Phase 3).
     pub fn needs_redraw(&self) -> bool {
         self.redraw
     }
 }
 
+/// A shared handle to the glyphon font system: the loaded fonts and the shaping caches.
+///
+/// Cloning is cheap and shares the same fonts. The theme owns the font system, and every label keeps a handle.
 #[derive(Clone)]
 pub struct FontSystem(Rc<RefCell<glyphon::FontSystem>>);
 
 impl FontSystem {
+    /// The user's locale (for example `en-US`), used for text shaping. Falls back to `en-US`, with a warning, if it
+    /// can't be found.
     pub fn get_system_locale() -> String {
         sys_locale::get_locale().unwrap_or_else(|| {
             log::warn!("failed to get system locale, falling back to en-US");
             "en-US".to_string()
         })
     }
+    /// Creates a font system with the fonts in `db` and the user's locale. System fonts are not loaded.
     pub fn new(db: glyphon::fontdb::Database) -> Self {
         FontSystem(Rc::new(RefCell::new(glyphon::FontSystem::new_with_locale_and_db(
             Self::get_system_locale(),
             db,
         ))))
     }
+    /// Creates a font system with the fonts loaded from `paths` in `asset_source`.
     pub fn with_font_assets<'a, S: AssetSource>(
         asset_source: &mut S,
         paths: impl IntoIterator<Item = &'a str>,
@@ -224,25 +380,61 @@ impl FontSystem {
         }
         Ok(Self::new(db))
     }
+    /// Borrows the font system mutably.
+    ///
+    /// # Panics
+    ///
+    /// Panics if it is already borrowed.
     pub fn borrow_mut(&self) -> std::cell::RefMut<'_, glyphon::FontSystem> {
         self.0.borrow_mut()
     }
 }
 
+/// Conversion to [`Any`], so that [`Gui`] can downcast widgets to their concrete type.
+///
+/// Implemented automatically for every [`Widget`]; you never need to implement it.
 pub trait Upcast {
+    /// `self` as `&dyn Any`.
     fn as_any(&self) -> &dyn Any;
+    /// `self` as `&mut dyn Any`.
     fn as_any_mut(&mut self) -> &mut dyn Any;
 }
 
+/// The behavior of a node: its intrinsic size, its response to input and how it draws.
+///
+/// Only [`draw`](Self::draw) is required. A widget is usually created by a builder or a `create` function that returns
+/// a [`WidgetId`], and changed through methods on that `WidgetId` that take `&mut Gui`. Widgets should draw through the
+/// theme rather than with literal colors (see DESIGN.md, Custom widgets).
 #[allow(unused)]
 pub trait Widget: Upcast + 'static {
+    /// Returns the size of the widget's content, given the space available for the node's content box. The node is at
+    /// least this size, and at least as large as its children.
+    ///
+    /// - It may be called several times in one layout pass with different constraints, and must return the same result
+    ///   for the same input.
+    /// - An axis equal to `i32::MAX` is unbounded, and the widget must still return a finite size for it.
+    /// - The final area may be larger or smaller than any size returned here.
+    ///
+    /// The default returns zero, so the node's size comes from its style and children.
     fn measure(&mut self, available_space: Size) -> Size {
         Size::zero()
     }
+    /// Called once per layout pass with the node's final area, unless the node is hidden. Cache anything that depends
+    /// on the final size here.
     fn layout(&mut self, area: &Area) {}
+    /// Handles an input event.
+    ///
+    /// Called for every event routed through the tree, on every visible node, including events another widget has
+    /// already consumed ([`GuiInput::blocked`]), so the widget can clear its hover state. Hit-test against `area`
+    /// (usually `area.content_rect`). To run app code, queue an event on `executor`; to get a new frame, call
+    /// [`EventExecutor::request_redraw`].
+    ///
+    /// The default passes every event.
     fn input(&mut self, input: &GuiInput, executor: &mut EventExecutor, area: &Area) -> InputAction {
         InputAction::Pass
     }
+    /// Draws the widget within `area`. Called every frame for visible nodes, after the node's background and border and
+    /// before its children.
     fn draw(&mut self, renderer: &mut GuiRenderer, area: &Area);
 }
 
@@ -263,8 +455,18 @@ impl LayoutWidget for Box<dyn Widget> {
     }
 }
 
-new_key_type! { pub struct NodeId; }
+new_key_type! {
+    /// Identifies a node in a [`Gui`]'s tree.
+    ///
+    /// Ids are versioned, so an id for a deleted node is never reused for a new one.
+    pub struct NodeId;
+}
 
+/// Identifies a node whose widget is a `T`.
+///
+/// Only [`Gui`] creates these, so the type is always correct. Widgets add their own methods to their `WidgetId`, such
+/// as `WidgetId<Label>::set_text`, and those methods do nothing if the node has been deleted. A `WidgetId` converts
+/// into a [`NodeId`] wherever one is expected.
 #[derive(PartialEq, Eq, Hash)]
 pub struct WidgetId<T>(NodeId, PhantomData<T>);
 
@@ -280,8 +482,25 @@ impl<T> From<WidgetId<T>> for NodeId {
     }
 }
 
+/// A node in a [`Gui`]'s tree, holding a boxed [`Widget`].
 pub type Node = silica_layout::Node<NodeId, Box<dyn Widget>>;
 
+/// The widget tree, plus the state needed to lay it out, route input to it and draw it.
+///
+/// # Building the tree
+///
+/// Create nodes with builders or with [`create_node`](Self::create_node) and [`create_widget`](Self::create_widget).
+/// New nodes are detached: they belong to no parent until [`add_child`](Self::add_child) (or a builder's `child` or
+/// `parent`) attaches them. Make the top node the root with [`set_root`](Self::set_root).
+///
+/// A node removed with [`remove_child`](Self::remove_child) is detached, not destroyed, and may be attached again later
+/// (to swap the content of a tab, for example). [`delete`](Self::delete) destroys a node and its whole subtree.
+///
+/// # Each frame
+///
+/// 1. Pass input to [`handle_input`](Self::handle_input), then run the returned [`EventExecutor`].
+/// 2. If a redraw or layout is needed, call [`render`](Self::render) inside a render pass. It lays out the tree first
+///    if anything changed.
 pub struct Gui {
     theme: Rc<dyn Theme>,
     nodes: SlotMap<NodeId, Node>,
@@ -298,6 +517,7 @@ pub struct Gui {
 }
 
 impl Gui {
+    /// Creates a GUI with an empty root node, drawn with `theme`.
     pub fn new(theme: Rc<dyn Theme>) -> Self {
         let mut nodes = SlotMap::with_key();
         let root = nodes.insert(Node::default());
@@ -317,19 +537,26 @@ impl Gui {
         }
     }
 
+    /// The theme's font system, for creating labels.
     pub fn font_system(&self) -> &FontSystem {
         self.theme.font_system()
     }
+    /// The theme's background color. Hosts clear the frame to this color before rendering.
     pub fn background_color(&self) -> Rgba {
         self.theme.color(Color::Background)
     }
+    /// The root node, which is laid out to fill the area set by [`set_area`](Self::set_area).
     pub fn root(&self) -> NodeId {
         self.root
     }
+    /// Makes `root` the root node. The previous root is not deleted.
     pub fn set_root(&mut self, root: impl Into<NodeId>) {
         self.root = root.into();
         self.needs_layout = true;
     }
+    /// Deletes every node and creates a new, empty root. Every existing id becomes stale.
+    ///
+    /// Popups and input grabs are not cleared yet (ROADMAP Phase 3), so remove popups first.
     pub fn clear(&mut self) {
         self.nodes.clear();
         self.parents.clear();
@@ -338,22 +565,26 @@ impl Gui {
         self.needs_layout = true;
     }
 
+    /// The widget of `id`, or `None` if the node has been deleted.
     pub fn get_widget<W: Widget>(&self, id: WidgetId<W>) -> Option<&W> {
         self.nodes
             .get(id.into())
             .and_then(|node| node.widget.as_ref())
             .map(|widget| widget.as_any().downcast_ref().expect("WidgetId has incorrect type"))
     }
+    /// The widget of `id` mutably, or `None` if the node has been deleted.
     pub fn get_widget_mut<W: Widget>(&mut self, id: WidgetId<W>) -> Option<&mut W> {
         self.nodes
             .get_mut(id.into())
             .and_then(|node| node.widget.as_mut())
             .map(|widget| widget.as_any_mut().downcast_mut().expect("WidgetId has incorrect type"))
     }
+    /// Creates a detached node holding `widget`.
     #[must_use]
     pub fn create_widget<W: Widget>(&mut self, style: Style, widget: W) -> WidgetId<W> {
         WidgetId(self.nodes.insert(Node::new(style, Some(Box::new(widget)))), PhantomData)
     }
+    /// Creates a detached container node.
     #[must_use]
     pub fn create_node(&mut self, style: Style) -> NodeId {
         self.nodes.insert(Node::new(style, None))
@@ -369,6 +600,9 @@ impl Gui {
             self.needs_layout = true;
         }
     }
+    /// Destroys `node` and its whole subtree, detaching it from its parent first.
+    ///
+    /// Ids for the deleted nodes become stale: accessors return `None` for them and `WidgetId` methods do nothing.
     pub fn delete(&mut self, node: impl Into<NodeId>) {
         let node = node.into();
         if let Some(parent) = self.parents.remove(node) {
@@ -377,6 +611,7 @@ impl Gui {
         self.delete_children(node);
         self.nodes.remove(node);
     }
+    /// Destroys every child of `parent`, and their subtrees.
     pub fn delete_children(&mut self, parent: impl Into<NodeId>) {
         if let Some(children) = self.children.remove(parent.into()) {
             for child in children {
@@ -388,6 +623,9 @@ impl Gui {
         }
     }
 
+    /// Appends `child` to `parent`'s children. If `child` already has a parent, it is moved.
+    ///
+    /// Adding a node as its own descendant isn't detected yet, and corrupts the tree (ROADMAP Phase 3).
     pub fn add_child(&mut self, parent: impl Into<NodeId>, child: impl Into<NodeId>) {
         let parent = parent.into();
         let child = child.into();
@@ -397,6 +635,7 @@ impl Gui {
         self.children.entry(parent).unwrap().or_default().push(child);
         self.needs_layout = true;
     }
+    /// Detaches `child` from `parent`. The child stays allocated and can be attached again.
     pub fn remove_child(&mut self, parent: impl Into<NodeId>, child: impl Into<NodeId>) {
         if let Some(children) = self.children.get_mut(parent.into()) {
             let child = child.into();
@@ -405,10 +644,16 @@ impl Gui {
             self.needs_layout = true;
         }
     }
+    /// The parent of `child`, or `None` if it is detached or is the root.
     pub fn get_parent(&self, child: impl Into<NodeId>) -> Option<NodeId> {
         self.parents.get(child.into()).copied()
     }
 
+    /// Shows `popup` above the rest of the GUI, with its top-left corner at `point` and at its measured size.
+    ///
+    /// Popups are drawn after the root, in the order they were added. If `grab_input` is true, the next event is routed
+    /// only to the popup (see [`InputAction::Grab`]); the popup keeps the grab by returning `Grab`. Popups are laid out
+    /// once, here, and not kept inside the window yet (ROADMAP Phase 3).
     pub fn add_popup(&mut self, popup: impl Into<NodeId>, point: Point, grab_input: bool) {
         let popup = popup.into();
         measure_and_layout(
@@ -423,6 +668,7 @@ impl Gui {
             self.grabbed_node = Some(popup);
         }
     }
+    /// Stops showing `popup`, and releases its input grab. The node is not deleted.
     pub fn remove_popup(&mut self, popup: impl Into<NodeId>) {
         let popup = popup.into();
         if let Some(index) = self.popups.iter().position(|p| *p == popup) {
@@ -433,13 +679,28 @@ impl Gui {
         }
     }
 
+    /// The style of `node`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the node has been deleted. DESIGN.md plans to return `Option` (ROADMAP Phase 3).
     pub fn get_style(&self, node: impl Into<NodeId>) -> &Style {
         &self.nodes.get(node.into()).unwrap().style
     }
+    /// Replaces the style of `node`, and requests layout.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the node has been deleted.
     pub fn set_style(&mut self, node: impl Into<NodeId>, style: Style) {
         self.nodes.get_mut(node.into()).unwrap().style = style;
         self.needs_layout = true;
     }
+    /// Changes the style of `node` in place, and requests layout.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the node has been deleted.
     pub fn modify_style<F>(&mut self, node: impl Into<NodeId>, f: F)
     where
         F: FnOnce(&mut Style),
@@ -447,29 +708,41 @@ impl Gui {
         f(&mut self.nodes.get_mut(node.into()).unwrap().style);
         self.needs_layout = true;
     }
+    /// The area computed for `node` by the last layout.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the node has been deleted.
     pub fn get_area(&self, node: impl Into<NodeId>) -> &Area {
         &self.nodes.get(node.into()).unwrap().area
     }
 
+    /// Whether the tree has changed since the last layout. Hosts should redraw when this is true.
     pub fn needs_layout(&self) -> bool {
         self.needs_layout
     }
+    /// Marks the tree as needing layout. Call this after changing something that affects a widget's measured size,
+    /// such as a label's text, until widgets do it themselves (ROADMAP Phase 4.1).
     pub fn request_layout(&mut self) {
         self.needs_layout = true;
     }
+    /// Whether [`request_exit`](Self::request_exit) has been called.
     pub fn exit_requested(&self) -> bool {
         self.exit_requested
     }
+    /// Asks the host to close the application.
     pub fn request_exit(&mut self) {
         self.exit_requested = true;
     }
 
+    /// Sets the rectangle the root is laid out in, usually the whole window in physical pixels.
     pub fn set_area(&mut self, area: Rect) {
         if self.layout_area != area {
             self.layout_area = area;
             self.needs_layout = true;
         }
     }
+    /// Lays out the tree if it has changed. [`render`](Self::render) calls this, so hosts rarely need to.
     pub fn layout(&mut self) {
         if self.needs_layout {
             measure_and_layout(&mut self.nodes, &self.children, self.root, self.layout_area, false);
@@ -518,6 +791,10 @@ impl Gui {
             renderer.pop_scroll_area();
         }
     }
+    /// Lays out the tree if needed, then draws the root and the popups into `pass`.
+    ///
+    /// `resources` must have been created with the same [`TextureConfig`](silica_wgpu::TextureConfig) as the theme's
+    /// texture, and kept up to date with the surface size.
     pub fn render(&mut self, context: &Context, pass: &mut wgpu::RenderPass, resources: &mut render::GuiResources) {
         self.layout();
         let batcher = self.batcher.take().unwrap_or_else(|| ImmediateBatcher::new(context));
@@ -570,6 +847,16 @@ impl Gui {
             input.blocked = true;
         }
     }
+    /// Routes one input event to the widgets, and returns the events they raised and, if no widget consumed it, the
+    /// input event itself.
+    ///
+    /// Routing is depth-first, children before their parent and later children before earlier ones, so the topmost
+    /// widget sees the event first. Every visible widget sees every event (see [`Widget::input`]). If a node grabbed
+    /// input, only that node and its children see the event. A container without a widget but with a background
+    /// consumes the event when the pointer is over it, so clicks don't fall through panels.
+    ///
+    /// The returned [`EventExecutor`] must be run with [`EventExecutor::execute`]. An unconsumed event can be used by
+    /// the host, for example a game reacting to clicks that missed the GUI.
     pub fn handle_input<K: KeyboardEvent, M: MouseButtonEvent>(
         &mut self,
         event: InputEvent<K, M>,

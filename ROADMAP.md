@@ -34,12 +34,15 @@ The phases are listed in the order they should be done. Within a phase, tasks ar
 
 **Goal:** a new contributor (or you in six months) can understand how silica works and why, without reading every file.
 
-- [ ] Review [DESIGN.md](DESIGN.md) and confirm the decision log.
-- [ ] Add crate-level docs (`//!`) to every crate: what it is for, how it relates to the others, and a minimal example.
-- [ ] Add doc comments to every public item in `silica-gui` and `silica-layout`. Prioritise `Widget`, `InputAction`, `EventExecutor`, `EventContext`, `Style` and `Area`, since their semantics aren't obvious from their names.
-- [ ] Document the theme format (`config.yaml`): every key, which ones are optional, and what the fallbacks are. Ideally generate this from the config structs.
-- [ ] Enable `#![warn(missing_docs)]` in each crate as soon as that crate's docs are complete. CI runs clippy with `-D warnings`, so from then on an undocumented public item fails the build and the crate stays fully documented.
-- [ ] Turn `gallery` and `text` into documented examples, and add one that shows a realistic small app (a settings form, for instance).
+- [x] Review [DESIGN.md](DESIGN.md) and confirm the decision log.
+- [x] Add crate-level docs (`//!`) to every crate: what it is for, how it relates to the others, and a minimal example.
+- [x] Add doc comments to every public item in `silica-gui` and `silica-layout`. Prioritize `Widget`, `InputAction`, `EventExecutor`, `EventContext`, `Style` and `Area`, since their semantics aren't obvious from their names.
+- [x] Document the theme format (`config.yaml`): every key, which ones are optional, and what the fallbacks are. Ideally generate this from the config structs.
+  It is in [theme/README.md](theme/README.md), which rustdoc also includes in the docs for `StandardTheme`. The config structs are private, so it is written by hand rather than generated; a comment on `StandardThemeConfig` asks for both to be kept in sync.
+- [x] Enable `#![warn(missing_docs)]` in each crate as soon as that crate's docs are complete. CI runs clippy with `-D warnings`, so from then on an undocumented public item fails the build and the crate stays fully documented.
+  Enabled in all six crates. CI also runs `cargo doc` with `-D warnings`, so broken doc links fail the build.
+- [x] Turn `gallery` and `text` into documented examples, and add one that shows a realistic small app (a settings form, for instance).
+  The new example is `settings`.
 
 **Done when:** `cargo doc` produces useful output for every public item in the GUI crates, and the design principles have been confirmed.
 
@@ -63,7 +66,7 @@ The phases are listed in the order they should be done. Within a phase, tasks ar
   - nodes that don't fit and become hidden;
   - `Stack` and `Grid` (uneven column widths, partial last row);
   - negative gaps, while they still exist.
-- [ ] Add input tests in `silica-gui`: build a tree, feed synthetic `InputEvent`s, and assert on hover, press and click state, `Block`/`Grab` behaviour, the unhandled event that is returned, and dispatch order between overlapping widgets.
+- [ ] Add input tests in `silica-gui`: build a tree, feed synthetic `InputEvent`s, and assert on hover, press and click state, `Block`/`Grab` behavior, the unhandled event that is returned, and dispatch order between overlapping widgets.
 - [ ] Add event tests: callbacks are deferred, events queued by events run in the same `execute`, parameters are passed through correctly, and `request_redraw` / `request_layout` propagate.
 - [ ] Add tree tests: `add_child` re-parenting, `delete` and `delete_children`, `clear`, stale `WidgetId`s.
 - [ ] *(Later)* Rendering snapshot tests: render the gallery to an offscreen texture and compare it against a stored image, with a tolerance.
@@ -84,6 +87,7 @@ The phases are listed in the order they should be done. Within a phase, tasks ar
 - [ ] **`ScrollAreaBuilder` with both scrollbars** silently drops the vertical one. Support both, and remove the `todo!()`.
 - [ ] **Dangling ids after `delete` and `clear`.** Clean up `grabbed_node` and `popups`, or make dispatch and render tolerate missing nodes.
 - [ ] **Popups:** dispatch input to popups that don't grab, re-lay-out popups when the window resizes, and keep them inside the window bounds.
+- [ ] **Blank window if winit sends no initial `Resized`.** `GuiApp` only sets the layout area in `resize_window`, so if the platform doesn't report the initial size (as under Xvfb with no window manager), nothing but the background is drawn. Call `resize_window` with the initial size in `resumed`.
 - [ ] **`CursorLeft` isn't handled**, so hover gets stuck when the cursor leaves the window.
 - [ ] **Ctrl hotkeys:** build `Hotkey` from the logical key, not from `event.text`.
 - [ ] **The glyph atlas is never trimmed.** Call `atlas.trim()` once per frame.
@@ -120,8 +124,9 @@ These change callback signatures everywhere, so they come first.
 - [ ] Use a better input representation than the single `GuiInput` snapshot, which mixes persistent state with per-event flags.
 
 ### 4.3 HiDPI
-- [ ] Handle the scale factor: lay out in logical units, render in physical pixels, and react to `ScaleFactorChanged`.
-- [ ] Specify font sizes and theme metrics in logical units. Load or rasterise nine-slice textures at an appropriate scale.
+- [ ] Handle the scale factor by laying out in integer physical pixels (see DESIGN.md, Units and scaling). Convert each logical style value to `round(value × scale)` physical pixels (at least 1 for a non-zero value) before measuring, and convert again, then lay out, on `ScaleFactorChanged`.
+- [ ] Give logical and physical sizes separate euclid unit types: logical in `Style` and theme metrics, physical in `Area`, hit-testing and drawing.
+- [ ] Specify font sizes and theme metrics in logical units, and shape text at its physical size. Scale nine-slice insets, and load or rasterize nine-slice textures at an appropriate scale.
 
 ### 4.4 Focus and keyboard
 - [ ] A focus model: one focused widget, Tab and Shift+Tab traversal in tree order, and a visible focus indicator drawn by the theme.
@@ -141,7 +146,7 @@ These change callback signatures everywhere, so they come first.
 - [ ] Move `Context` (which owns the surface) out of `silica-wgpu` and into `silica-window`, and remove the blocking `pollster` start-up from the core crates.
 - [ ] Add a memory asset source to `silica-asset`, so apps can load themes and fonts from embedded or prefetched bytes. This also removes the last obstacle to building for the web.
 - [ ] Document the embedding contract: who owns the render pass, how unhandled input is returned, and how the game asks for redraws.
-- [ ] Keep at least one embedding example in silica (a coloured wgpu scene with a GUI overlay), so embedding is tested without the game.
+- [ ] Keep at least one embedding example in silica (a colored wgpu scene with a GUI overlay), so embedding is tested without the game.
 
 **Done when:** every existing widget is keyboard-operable, exposed to AccessKit and correct at 150% scale, and the game runs on the new embedding API.
 
@@ -153,17 +158,17 @@ These change callback signatures everywhere, so they come first.
 
 See DESIGN.md, Theming, for the target design.
 
-- [ ] Replace the `Theme` trait methods for specific widgets (`draw_button(style, state)`) with typed roles of four kinds: colour, surface, visual and metric. Visual roles have states (normal, hover, press, disabled, focused, toggled), and missing states are derived.
+- [ ] Replace the `Theme` trait methods for specific widgets (`draw_button(style, state)`) with typed roles of four kinds: color, surface, visual and metric. Visual roles have states (normal, hover, press, disabled, focused, toggled), and missing states are derived.
 - [ ] Fall back along the role name (`button.publish` → `button`).
 - [ ] Give each theme a variant (`light` or `dark`).
 - [ ] Theme extensions: apps load extension files on top of the base theme. A value can be a literal, a reference to another role, or a map of values for each variant.
 - [ ] Role sets: apps declare the roles they use, and theme loading fails with an error naming each missing role.
 - [ ] Define a new theme file format for the above, document it, and convert the light and dark themes.
 - [ ] Move hard-coded metrics into the theme: button minimum size, label font sizes, slider handle size, padding, gaps.
-- [ ] Move the semantic colour type out of `silica-layout` and into `silica-gui`. Replace `Style::background_color`, `border_color` and `border` with surface roles (`panel`, `group`, `popup`, `field`). `silica-layout` then no longer depends on `silica-color`.
-- [ ] Remove the ways around the theme from UI-building APIs (`Color::Custom`, `LabelBuilder::color`). Keep literal colours only in APIs where the colour is content (an image or swatch, for example).
+- [ ] Move the semantic color type out of `silica-layout` and into `silica-gui`. Replace `Style::background_color`, `border_color` and `border` with surface roles (`panel`, `group`, `popup`, `field`). `silica-layout` then no longer depends on `silica-color`.
+- [ ] Remove the ways around the theme from UI-building APIs (`Color::Custom`, `LabelBuilder::color`). Keep literal colors only in APIs where the color is content (an image or swatch, for example).
 - [ ] Make buttons role-based (`button.confirm`, `button.delete`, or an app's own role) instead of using the closed `ButtonStyle` enum.
-- [ ] Use the theme's foreground state colours so disabled buttons dim their labels. Remove `draw_gutter` or use it.
+- [ ] Use the theme's foreground state colors so disabled buttons dim their labels. Remove `draw_gutter` or use it.
 - [ ] Write the custom widget guide (see DESIGN.md, Custom widgets), now that the `Widget` trait and theme API are stable.
 - [ ] Ship a light and a dark theme that are both complete, and check that they meet WCAG contrast ratios.
 
@@ -178,9 +183,9 @@ See DESIGN.md, Theming, for the target design.
 - [ ] Radio buttons (built on `ExclusiveGroup`) and a proper tab view that switches content itself.
 - [ ] Spin box / number field.
 - [ ] Progress bar.
-- [ ] Group box / labelled section.
+- [ ] Group box / labeled section.
 - [ ] Tooltip.
-- [ ] List view (virtualised for long lists).
+- [ ] List view (virtualized for long lists).
 - [ ] Tree view.
 - [ ] Table.
 - [ ] Splitter.

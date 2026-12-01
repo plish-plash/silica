@@ -1,9 +1,12 @@
+/// Horizontal alignment of text within a label.
 pub use glyphon::cosmic_text::Align as TextAlign;
 use glyphon::{Attrs, Buffer, Metrics, Shaping, TextArea, TextBounds, TextRenderer};
 
 use crate::{render::GuiRenderer, *};
 
+/// Extra methods for glyphon text buffers.
 pub trait BufferExt {
+    /// The size of the shaped text: the widest line by the total height of the lines, rounded up.
     fn text_size(&self) -> Size;
 }
 
@@ -17,6 +20,14 @@ impl BufferExt for Buffer {
     }
 }
 
+/// Builds a [`Label`].
+///
+/// ```no_run
+/// # use silica_gui::*;
+/// # fn example(gui: &mut Gui) -> WidgetId<Label> {
+/// LabelBuilder::new("Settings").font_size(24.0).build(gui)
+/// # }
+/// ```
 #[must_use]
 pub struct LabelBuilder<'a> {
     node: NodeBuilder,
@@ -28,6 +39,7 @@ pub struct LabelBuilder<'a> {
 }
 
 impl<'a> LabelBuilder<'a> {
+    /// A builder for a label showing `text` at the default size, left-aligned.
     pub fn new(text: &'a str) -> Self {
         LabelBuilder {
             node: NodeBuilder::new(),
@@ -38,10 +50,12 @@ impl<'a> LabelBuilder<'a> {
             align: None,
         }
     }
+    /// Replaces the whole style.
     pub fn style(mut self, style: Style) -> Self {
         self.node = self.node.style(style);
         self
     }
+    /// Changes the style in place.
     pub fn modify_style<F>(mut self, f: F) -> Self
     where
         F: FnOnce(&mut Style),
@@ -49,42 +63,57 @@ impl<'a> LabelBuilder<'a> {
         self.node = self.node.modify_style(f);
         self
     }
+    /// Appends the label to `parent` when it is built.
     pub fn parent(mut self, parent: impl Into<NodeId>) -> Self {
         self.node = self.node.parent(parent);
         self
     }
+    /// Sets the font size in pixels. The default is 18.
     pub fn font_size(mut self, font_size: f32) -> Self {
         self.font_size = font_size;
         self
     }
+    /// Sets the line height as a multiple of the font size. The default is 1.
     pub fn line_height(mut self, line_height: f32) -> Self {
         self.line_height = line_height;
         self
     }
+    /// Sets a literal text color instead of the theme's foreground color.
+    ///
+    /// Avoid this for interface text: it bypasses the theme, and is planned to be removed (ROADMAP Phase 5).
     pub fn color(mut self, color: Rgba) -> Self {
         self.attrs.color_opt = Some(glyphon::Color(color.into()));
         self
     }
+    /// Sets the font family.
     pub fn font_family(mut self, family: glyphon::Family<'static>) -> Self {
         self.attrs.family = family;
         self
     }
+    /// Sets the font stretch (width).
     pub fn font_stretch(mut self, stretch: glyphon::Stretch) -> Self {
         self.attrs.stretch = stretch;
         self
     }
+    /// Sets the font style (normal, italic or oblique).
     pub fn font_style(mut self, style: glyphon::Style) -> Self {
         self.attrs.style = style;
         self
     }
+    /// Sets the font weight.
     pub fn font_weight(mut self, weight: glyphon::Weight) -> Self {
         self.attrs.weight = weight;
         self
     }
+    /// Sets the horizontal alignment.
+    ///
+    /// Without an alignment, text is measured wrapped to the available width but drawn unwrapped (ROADMAP Phase 3), so
+    /// set one for text that may wrap.
     pub fn align(mut self, align: TextAlign) -> Self {
         self.align = Some(align);
         self
     }
+    /// Creates the label widget without a node, for use inside another widget.
     pub fn build_label(self, gui: &Gui) -> Label {
         Label::new(
             gui.font_system(),
@@ -94,6 +123,7 @@ impl<'a> LabelBuilder<'a> {
             self.text,
         )
     }
+    /// Creates the label node.
     pub fn build(mut self, gui: &mut Gui) -> WidgetId<Label> {
         let node = std::mem::take(&mut self.node);
         let label = self.build_label(gui);
@@ -101,6 +131,9 @@ impl<'a> LabelBuilder<'a> {
     }
 }
 
+/// Text, measured and drawn with the theme's fonts in the theme's foreground color (unless a color is given).
+///
+/// The text wraps to the width its node is given. The label's measured size is the size of its text.
 pub struct Label {
     font_system: FontSystem,
     text_renderer: Option<TextRenderer>,
@@ -111,6 +144,7 @@ pub struct Label {
 
 impl Label {
     const DEFAULT_FONT_SIZE: f32 = 18.0;
+    /// A label widget, for use with [`NodeBuilder::build_widget`]. Prefer [`LabelBuilder`].
     pub fn new(
         font_system: &FontSystem,
         metrics: Metrics,
@@ -130,6 +164,7 @@ impl Label {
             align,
         }
     }
+    /// A label widget at the default size and alignment.
     pub fn new_default(font_system: &FontSystem, text: &str) -> Self {
         Self::new(
             font_system,
@@ -139,18 +174,23 @@ impl Label {
             text,
         )
     }
+    /// Creates a detached label at the default size.
     pub fn create(gui: &mut Gui, text: &str) -> WidgetId<Self> {
         let label = Self::new_default(gui.font_system(), text);
         gui.create_widget(Style::default(), label)
     }
 
+    /// Replaces the text, keeping the attributes.
     pub fn set_text(&mut self, text: &str) {
         self.buffer.set_text(text, &self.attrs, Shaping::Advanced, self.align);
     }
+    /// Replaces the text and its color. `None` uses the theme's foreground color.
     pub fn set_text_and_color(&mut self, text: &str, color: Option<Rgba>) {
         self.attrs.color_opt = color.map(|color| glyphon::Color(color.into()));
         self.buffer.set_text(text, &self.attrs, Shaping::Advanced, self.align);
     }
+    /// Replaces the text with spans that each have their own attributes (font, weight, color, ...). Attributes a
+    /// span doesn't set come from the label's own.
     pub fn set_rich_text<'r, 's, I>(&mut self, spans: I)
     where
         I: IntoIterator<Item = (&'s str, Attrs<'r>)>,
@@ -210,16 +250,23 @@ impl Widget for Label {
     }
 }
 impl WidgetId<Label> {
+    /// Replaces the text. Does nothing if the label has been deleted.
+    ///
+    /// This doesn't request layout yet (ROADMAP Phase 3). If the text's size may change, call
+    /// [`Gui::request_layout`].
     pub fn set_text(&self, gui: &mut Gui, text: &str) {
         if let Some(label) = gui.get_widget_mut(*self) {
             label.set_text(text);
         }
     }
+    /// Replaces the text and its color. Does nothing if the label has been deleted. See [`set_text`](Self::set_text).
     pub fn set_text_and_color(&self, gui: &mut Gui, text: &str, color: Option<Rgba>) {
         if let Some(label) = gui.get_widget_mut(*self) {
             label.set_text_and_color(text, color);
         }
     }
+    /// Replaces the text with attributed spans. Does nothing if the label has been deleted. See
+    /// [`set_text`](Self::set_text).
     pub fn set_rich_text<'r, 's, I>(&self, gui: &mut Gui, spans: I)
     where
         I: IntoIterator<Item = (&'s str, Attrs<'r>)>,
