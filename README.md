@@ -1,2 +1,25 @@
 # silica
-General-purpose, retained-mode GUI library.
+
+Silica is a small retained-mode GUI library in Rust for native desktop apps, built on wgpu, winit and glyphon. It can also be embedded in a game engine. It deliberately covers less than toolkits like Qt or GTK: its goal is to **enforce good UI practice at the cost of generality**. Layout is box-based with no absolute positioning, appearance comes from the theme rather than from individual widgets, and widgets follow desktop conventions so applications built with it behave consistently.
+
+- [DESIGN.md](DESIGN.md): the principles, the target design and the decision log.
+- [ROADMAP.md](ROADMAP.md): the phased plan.
+
+## Running the examples
+
+Run the examples from the workspace root, because they load `theme/light_theme` by a relative path:
+
+```sh
+cargo run -p silica-window --example gallery   # widget showcase
+cargo run -p silica-window --example text      # scroll area with long text
+```
+
+## Development
+
+Formatting uses unstable rustfmt options, so it needs nightly:
+
+```sh
+cargo +nightly fmt
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+```

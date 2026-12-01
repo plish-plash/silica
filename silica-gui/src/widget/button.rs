@@ -75,12 +75,14 @@ impl ButtonState {
     }
 }
 
+type CustomButtonEventFn = Rc<dyn Fn(&mut EventExecutor, &Area, &mut bool)>;
+
 #[derive(Clone)]
 enum ButtonEvent {
     Normal(EventFn),
     Toggle(EventFn),
     Exclusive(Rc<ExclusiveGroup>, usize),
-    Custom(Rc<dyn Fn(&mut EventExecutor, &Area, &mut bool)>),
+    Custom(CustomButtonEventFn),
 }
 
 #[must_use]

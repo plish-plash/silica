@@ -6,11 +6,10 @@ fn build_gui(gui: &mut Gui) -> NodeId {
     gui.modify_style(label, |style| {
         style.padding = SideOffsets::new_all_same(8);
     });
-    let scroll = ScrollAreaBuilder::new(gui, Style::default())
+    ScrollAreaBuilder::new(gui, Style::default())
         .child(label)
         .vertical_scroll(gui)
-        .build(gui);
-    scroll
+        .build(gui)
 }
 
 fn main() {

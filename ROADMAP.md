@@ -1,0 +1,207 @@
+# Silica Roadmap
+
+Silica is a small, retained-mode GUI library for native desktop apps that can also be embedded in a game engine. It deliberately covers less than Qt or GTK, and in exchange it enforces good UI practice. See [DESIGN.md](DESIGN.md) for the principles and core concepts.
+
+The phases are listed in the order they should be done. Within a phase, tasks are roughly in priority order. Phases 3 and 4 can overlap, but anything that changes the `Widget` trait (Phase 4) should land before the widget set grows (Phase 6). That way each change touches only a handful of widgets.
+
+---
+
+## Phase 0: Housekeeping and moving out the game engine
+
+**Goal:** this repository contains only the GUI library, and its API can change freely without breaking the game.
+
+### Move `silica-game` to its own repository
+`silica-game` depends on `silica-asset`, `silica-env`, `silica-gui`, `silica-wgpu` and `silica-window`. Nothing in silica depends on `silica-game`. `silica-env` is used only by `silica-game`.
+
+- [x] Create the new `silica-game` repository, keeping history if you want it (`git filter-repo --path silica-game --path silica-env`, or `git subtree split`).
+- [x] Move `silica-game/` and its examples and assets (`examples/assets/theme` is a copy of a silica theme) into the new repository.
+- [x] Decide where `silica-env` goes. **Recommendation: move it with the game.** Nothing in silica uses it, and `setup_env` has a game-specific working-directory hack (`silica-*` → `examples/`). If desktop apps later want crash logs, add a smaller, cleaner version to silica.
+- [x] Point the game's dependencies at silica as git dependencies pinned to a commit (`silica-gui = { git = "...", rev = "..." }`). For local co-development, use a `[patch]` section in the game's workspace that points at a local checkout, rather than path dependencies committed to the repository.
+- [x] Remove `silica-game` and `silica-env` from the silica workspace `members`.
+- [x] Build both repositories and run every example in each.
+
+### Housekeeping
+- [x] Fix the README: it says "General-purpose", which contradicts the design goal. Give a one-paragraph pitch, link DESIGN.md and ROADMAP.md, and say how to run the examples.
+- [x] Add CI (GitHub Actions or similar) that runs `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` on Windows, Linux and macOS.
+- [x] Add a CI job that checks the core crates build for the web: `cargo check --target wasm32-unknown-unknown -p silica-color -p silica-layout -p silica-wgpu -p silica-gui`. If they don't build yet, record what fails and fix it in Phase 4.7.
+  They already build, so the job has nothing to record.
+
+**Done when:** the silica workspace has no game code and CI passes on three platforms.
+
+---
+
+## Phase 1: Write down the design
+
+**Goal:** a new contributor (or you in six months) can understand how silica works and why, without reading every file.
+
+- [ ] Review [DESIGN.md](DESIGN.md) and confirm the decision log.
+- [ ] Add crate-level docs (`//!`) to every crate: what it is for, how it relates to the others, and a minimal example.
+- [ ] Add doc comments to every public item in `silica-gui` and `silica-layout`. Prioritise `Widget`, `InputAction`, `EventExecutor`, `EventContext`, `Style` and `Area`, since their semantics aren't obvious from their names.
+- [ ] Document the theme format (`config.yaml`): every key, which ones are optional, and what the fallbacks are. Ideally generate this from the config structs.
+- [ ] Enable `#![warn(missing_docs)]` in each crate as soon as that crate's docs are complete. CI runs clippy with `-D warnings`, so from then on an undocumented public item fails the build and the crate stays fully documented.
+- [ ] Turn `gallery` and `text` into documented examples, and add one that shows a realistic small app (a settings form, for instance).
+
+**Done when:** `cargo doc` produces useful output for every public item in the GUI crates, and the design principles have been confirmed.
+
+---
+
+## Phase 2: Testability
+
+**Goal:** layout, input and events can be tested without a GPU or a window.
+
+- [ ] **Split theme data from GPU resources.** At the moment `Gui::new` needs an `Rc<dyn Theme>`, and the theme owns a wgpu `Texture`. Split this into:
+  - theme *data* (palette, metrics, nine-slice rects, font system), which `Gui` needs for measuring and layout;
+  - theme *GPU resources* (the texture), which only the renderer needs.
+  
+  `Gui` should then be constructible in a test with fonts but no device.
+- [ ] Add layout unit tests in `silica-layout`, covering:
+  - every `Direction`, including the reverse directions;
+  - `main_align` and `cross_align` for every `Align` value;
+  - `grow`, including how remainder pixels are distributed;
+  - min and max size, margin, border and padding;
+  - `overflow`;
+  - nodes that don't fit and become hidden;
+  - `Stack` and `Grid` (uneven column widths, partial last row);
+  - negative gaps, while they still exist.
+- [ ] Add input tests in `silica-gui`: build a tree, feed synthetic `InputEvent`s, and assert on hover, press and click state, `Block`/`Grab` behaviour, the unhandled event that is returned, and dispatch order between overlapping widgets.
+- [ ] Add event tests: callbacks are deferred, events queued by events run in the same `execute`, parameters are passed through correctly, and `request_redraw` / `request_layout` propagate.
+- [ ] Add tree tests: `add_child` re-parenting, `delete` and `delete_children`, `clear`, stale `WidgetId`s.
+- [ ] *(Later)* Rendering snapshot tests: render the gallery to an offscreen texture and compare it against a stored image, with a tolerance.
+
+**Done when:** `cargo test` covers layout, input and events, and every bug fixed in Phase 3 has a regression test.
+
+---
+
+## Phase 3: Correctness fixes
+
+**Goal:** fix the bugs that are known now. Each fix comes with a test from Phase 2's harness.
+
+- [ ] **Redraw requests from callbacks are lost.** `GuiApp::input` reads `needs_redraw()` before `execute()` ([silica-window/src/gui.rs](silica-window/src/gui.rs)). Have `execute` return or keep the flag, and check it afterwards.
+- [ ] **`Label::set_text` doesn't invalidate layout**, so its measured size goes stale. A short-term fix is for the `WidgetId<Label>` setters to call `request_layout`. The long-term fix is the invalidation model in Phase 4.
+- [ ] **Label wrapping is inconsistent.** `measure` wraps to the available width, but `layout` clears the width when `align` is `None`, so the text is drawn unwrapped.
+- [ ] **Input ignores scrolling and clipping.** Hit-testing should apply the accumulated scroll offset and reject points outside the clip region.
+- [ ] **Nested scroll areas.** Accumulate offsets, intersect each scissor with its parent's clip and with the surface, and avoid the `to_u32()` panic on negative coordinates.
+- [ ] **`ScrollAreaBuilder` with both scrollbars** silently drops the vertical one. Support both, and remove the `todo!()`.
+- [ ] **Dangling ids after `delete` and `clear`.** Clean up `grabbed_node` and `popups`, or make dispatch and render tolerate missing nodes.
+- [ ] **Popups:** dispatch input to popups that don't grab, re-lay-out popups when the window resizes, and keep them inside the window bounds.
+- [ ] **`CursorLeft` isn't handled**, so hover gets stuck when the cursor leaves the window.
+- [ ] **Ctrl hotkeys:** build `Hotkey` from the logical key, not from `event.text`.
+- [ ] **The glyph atlas is never trimmed.** Call `atlas.trim()` once per frame.
+- [ ] **Slider can divide by zero** when the track length equals the handle size.
+- [ ] **Unsafe tree mutation:** `set_node_children` overwrites existing children silently, and `add_child` allows cycles. Both should panic with a clear message (see DESIGN.md, Nodes and the tree).
+- [ ] **Stale handles:** make every `Gui` accessor return `Option` (`get_style` and `get_area` currently `unwrap()`), and make the `WidgetId` convenience methods do nothing for deleted widgets.
+- [ ] **Dropdown:** validate that `labels.len() == options.len()` and that the index is in range, and replace the placeholder arrow.
+
+**Done when:** every item above is fixed and has a regression test.
+
+---
+
+## Phase 4: Foundations (changes to the `Widget` trait)
+
+**Goal:** settle the core models now, while there are only six widgets to update. These are listed in dependency order. DESIGN.md describes the target for each.
+
+### 4.0 Compile-time checking
+These change callback signatures everywhere, so they come first.
+- [ ] Make event handlers typed (`EventFn<P>`), binding the handler and its parameter together when the event is queued. Remove the `Box<dyn Any>` parameters.
+- [ ] Give event handlers a typed handle to the widget that raised the event, instead of `EventContext::widget::<T>()`.
+- [ ] Replace the `EventContainer` type map with a single application state value passed to the event queue and reached with `ctx.app::<A>()`.
+- [ ] Use a typed key plus modifiers for shortcuts instead of `Hotkey { key: char }`.
+
+### 4.1 Invalidation model
+- [ ] Give widgets a way to request redraw and layout for themselves, from inside and outside input handling. For example, `Gui` keeps dirty flags, and the `WidgetId` setters set them.
+- [ ] Give the host an API it can use to ask whether a frame is needed, for timers, async results and animations.
+- [ ] *(Later)* Re-lay-out only dirty subtrees instead of the whole tree.
+
+### 4.2 Pointer model
+- [ ] Activate buttons on **release** inside the widget, so dragging off cancels the click. This is a desktop convention silica should enforce.
+- [ ] Mouse wheel: have `silica-window` produce `MouseWheel` events, and make `ScrollArea` handle them.
+- [ ] Double-click detection (`double_clicked` exists but is never set).
+- [ ] Cursor icons (text beam, resize, pointer), requested by widgets and applied by the host.
+- [ ] Use a better input representation than the single `GuiInput` snapshot, which mixes persistent state with per-event flags.
+
+### 4.3 HiDPI
+- [ ] Handle the scale factor: lay out in logical units, render in physical pixels, and react to `ScaleFactorChanged`.
+- [ ] Specify font sizes and theme metrics in logical units. Load or rasterise nine-slice textures at an appropriate scale.
+
+### 4.4 Focus and keyboard
+- [ ] A focus model: one focused widget, Tab and Shift+Tab traversal in tree order, and a visible focus indicator drawn by the theme.
+- [ ] Every interactive widget usable from the keyboard: Space/Enter for buttons, arrow keys for sliders and tabs, Escape to close popups.
+- [ ] Separate key events (with repeat) from text input events.
+
+### 4.5 Accessibility
+- [ ] Integrate AccessKit. Each widget reports its role, label, state and actions, and `silica-window` connects AccessKit to winit.
+- [ ] Make accessible names mandatory where they can't be inferred. For example, an icon-only button must have a label.
+
+### 4.6 Text input
+- [ ] A single-line text field: caret, selection, clipboard, IME, undo.
+- [ ] A multi-line text field, built on the same foundation.
+
+### 4.7 Embedding API
+- [ ] Let `Gui` render with a borrowed device, queue and target format, instead of a `silica_wgpu::Context` that owns the window surface. Split rendering into a prepare step (outside the render pass) and a render step (inside it).
+- [ ] Move `Context` (which owns the surface) out of `silica-wgpu` and into `silica-window`, and remove the blocking `pollster` start-up from the core crates.
+- [ ] Add a memory asset source to `silica-asset`, so apps can load themes and fonts from embedded or prefetched bytes. This also removes the last obstacle to building for the web.
+- [ ] Document the embedding contract: who owns the render pass, how unhandled input is returned, and how the game asks for redraws.
+- [ ] Keep at least one embedding example in silica (a coloured wgpu scene with a GUI overlay), so embedding is tested without the game.
+
+**Done when:** every existing widget is keyboard-operable, exposed to AccessKit and correct at 150% scale, and the game runs on the new embedding API.
+
+---
+
+## Phase 5: Theme redesign
+
+**Goal:** themes are data-driven, new widgets don't require changing the `Theme` trait, and the theme (not the widgets) owns appearance.
+
+See DESIGN.md, Theming, for the target design.
+
+- [ ] Replace the `Theme` trait methods for specific widgets (`draw_button(style, state)`) with typed roles of four kinds: colour, surface, visual and metric. Visual roles have states (normal, hover, press, disabled, focused, toggled), and missing states are derived.
+- [ ] Fall back along the role name (`button.publish` → `button`).
+- [ ] Give each theme a variant (`light` or `dark`).
+- [ ] Theme extensions: apps load extension files on top of the base theme. A value can be a literal, a reference to another role, or a map of values for each variant.
+- [ ] Role sets: apps declare the roles they use, and theme loading fails with an error naming each missing role.
+- [ ] Define a new theme file format for the above, document it, and convert the light and dark themes.
+- [ ] Move hard-coded metrics into the theme: button minimum size, label font sizes, slider handle size, padding, gaps.
+- [ ] Move the semantic colour type out of `silica-layout` and into `silica-gui`. Replace `Style::background_color`, `border_color` and `border` with surface roles (`panel`, `group`, `popup`, `field`). `silica-layout` then no longer depends on `silica-color`.
+- [ ] Remove the ways around the theme from UI-building APIs (`Color::Custom`, `LabelBuilder::color`). Keep literal colours only in APIs where the colour is content (an image or swatch, for example).
+- [ ] Make buttons role-based (`button.confirm`, `button.delete`, or an app's own role) instead of using the closed `ButtonStyle` enum.
+- [ ] Use the theme's foreground state colours so disabled buttons dim their labels. Remove `draw_gutter` or use it.
+- [ ] Write the custom widget guide (see DESIGN.md, Custom widgets), now that the `Widget` trait and theme API are stable.
+- [ ] Ship a light and a dark theme that are both complete, and check that they meet WCAG contrast ratios.
+
+**Done when:** a new widget can be added and themed without touching the `Theme` trait, and no widget contains appearance constants.
+
+---
+
+## Phase 6: Widget set
+
+**Goal:** enough widgets for typical small desktop tools. Each widget ships with docs, tests, keyboard support and accessibility.
+
+- [ ] Radio buttons (built on `ExclusiveGroup`) and a proper tab view that switches content itself.
+- [ ] Spin box / number field.
+- [ ] Progress bar.
+- [ ] Group box / labelled section.
+- [ ] Tooltip.
+- [ ] List view (virtualised for long lists).
+- [ ] Tree view.
+- [ ] Table.
+- [ ] Splitter.
+- [ ] Image / icon widget.
+- [ ] Reduce builder boilerplate: share `style`, `modify_style`, `parent` and `child` through a trait or macro instead of copying them into every builder.
+
+---
+
+## Phase 7: Desktop application features
+
+**Goal:** silica can build a complete small desktop application, not just a single window.
+
+- [ ] Multiple windows.
+- [ ] Menu bar and context menus. Consider native menus (via `muda`) to match platform conventions.
+- [ ] Modal dialogs: message box, confirmation (with the destructive action styled as `Delete`).
+- [ ] Native file open and save dialogs (via `rfd`).
+- [ ] Remember window size and position between runs.
+- [ ] Desktop crash reporting, if wanted (see the `silica-env` decision in Phase 0).
+
+---
+
+## Non-goals
+
+See DESIGN.md, Scope. In short: no CSS-like styling, no absolute positioning, no animation framework, no rich text editing beyond multi-line plain text with attributes, and no mobile platforms. The web isn't a supported target, but the core crates are kept buildable for it.

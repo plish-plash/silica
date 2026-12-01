@@ -158,11 +158,13 @@ impl EventFn {
     }
 }
 
+type NodeEventFn = (NodeId, EventFn, Option<Box<dyn Any>>);
+
 #[must_use]
 #[derive(Default)]
 pub struct EventExecutor {
     current_node: NodeId,
-    funcs: Vec<(NodeId, EventFn, Option<Box<dyn Any>>)>,
+    funcs: Vec<NodeEventFn>,
     redraw: bool,
 }
 

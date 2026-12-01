@@ -1,0 +1,55 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Project
+
+Silica is a small retained-mode GUI library in Rust (a Cargo workspace) for native desktop apps, built on wgpu, winit and glyphon. It can also be embedded in a game engine. Its defining goal is to **enforce good UI practice at the cost of generality**. Before changing APIs, read [DESIGN.md](DESIGN.md), which has the principles, the target design and a decision log, and [ROADMAP.md](ROADMAP.md), which has the phased plan. DESIGN.md describes the *intended* design; its "Current state" notes say where the code still differs.
+
+The game engine that uses silica (`silica-game`, with `silica-env`) lives in its own repository and depends on silica as a git dependency pinned to a commit. Nothing in this workspace should depend on it or contain game-specific code. Embedding support is tested here through silica's own examples (ROADMAP Phase 4.7).
+
+## Commands
+
+Run everything from the workspace root.
+
+```sh
+cargo build --workspace --all-targets
+cargo clippy --workspace --all-targets -- -D warnings
+cargo +nightly fmt            # must be nightly: stable rustfmt errors on the unstable options in rustfmt.toml
+cargo test --workspace        # there are no tests yet
+cargo check --target wasm32-unknown-unknown -p silica-color -p silica-layout -p silica-wgpu -p silica-gui   # core crates must keep building for the web
+cargo test -p silica-layout <test_name>   # a single test in one crate
+
+cargo run -p silica-window --example gallery   # widget showcase
+cargo run -p silica-window --example text      # scroll area with long text
+```
+
+The `silica-window` examples load `theme/light_theme` by a path relative to the current directory, so they must run from the workspace root.
+
+CI (`.github/workflows/ci.yml`) runs `cargo +nightly fmt --check`, then clippy with `-D warnings` and the tests on Linux, Windows and macOS, and the wasm check above. Run the same commands locally before pushing; in particular, format with nightly, because stable `cargo fmt` errors on the unstable options in `rustfmt.toml`.
+
+## Architecture
+
+How the crates depend on each other:
+- `silica-wgpu` and `silica-layout` each depend only on `silica-color`.
+- `silica-asset` depends on `silica-wgpu`.
+- `silica-gui` depends on all four.
+- `silica-window` is built on `silica-gui`.
+
+ `silica-gui` re-exports `silica_color::*` and `silica_layout::*`, so examples only need `use silica_gui::*`.
+
+Key ideas that span several files:
+
+- **Tree storage.** `Gui` (`silica-gui/src/lib.rs`) stores nodes in a `SlotMap<NodeId, Node>`, with parent and child links in separate `SecondaryMap`s. `silica_layout::Node<Id, W>` is generic, and `silica-gui` instantiates it with `Box<dyn Widget>`. `WidgetId<T>` is a typed `NodeId` that is downcast through `Any`. Typed widget APIs are written as `impl WidgetId<Button> { fn set_enabled(&self, gui: &mut Gui, …) }`.
+- **Layout** (`silica-layout`) runs in two passes: `measure` bottom-up, then `layout` top-down, over integer pixels. Any tree or style change sets `needs_layout`, and the whole tree is re-laid-out before rendering. `i32::MAX` means an unbounded axis. `Area.content_rect` is the content box, and `Area.background_rect` is the padding box.
+- **Input.** `Gui::handle_input` folds each event into a `GuiInput` snapshot and dispatches it depth-first, children first and in reverse order, so the topmost widget sees it first. Each widget returns `InputAction::{Pass, Block, Grab}`. Widgets after a `Block` still see the event, with `input.blocked = true`, so they can clear hover. `Grab` routes the next event only to that node. Events nobody consumed are returned to the caller (this is the hook for embedding in a game). Input is generic over the `KeyboardEvent` and `MouseButtonEvent` traits; `silica-window` implements them for winit.
+- **Deferred events.** Widgets never call app code during dispatch. They queue `EventFn`s on the `EventExecutor`, and the host then calls `executor.execute(&mut gui)`. Callbacks get an `EventContext` with `gui()`, `widget::<T>()` and `container::<C>()`. Parameters are currently `Box<dyn Any>`; DESIGN.md plans typed `EventFn<P>`.
+- **Rendering.** `Gui::render` walks the tree inside a render pass that the host provides. Quads go through `silica_wgpu::ImmediateBatcher`, which flushes whenever the texture changes. Each `Label` owns a glyphon `TextRenderer`, and drawing it flushes the quad batch. Scroll areas push a scissor and offset on `GuiRenderer.scroll`.
+- **Theming.** The `Theme` trait (`silica-gui/src/theme.rs`) draws widgets itself (`draw_button(style, state)`). `StandardTheme::load` reads `config.yaml`, an atlas PNG and fonts from an `AssetSource`. The theme directories are in `theme/`. Colours are semantic (`Color::Background`, …). DESIGN.md plans to replace this with typed roles and app theme extensions, so avoid adding new literal colours or appearance constants.
+- **Hosting.** `silica-window` provides the `App` trait and `run_app`, with `GuiApp`/`run_gui_app` for a GUI-only window. `silica_wgpu::Context` currently owns the device, the queue *and* the window surface.
+
+## Conventions
+
+- Rust edition 2024, maximum line width 120. Imports are grouped as std, external, then crate, and merged per crate (enforced by `cargo +nightly fmt`).
+- Widgets come with builders (`ButtonBuilder`, `LabelBuilder`, `NodeBuilder`) that repeat the `style` / `modify_style` / `parent` / `child` methods. Follow that pattern for new widgets.
+- Colours are linear `Rgba`, and the surface format is forced to sRGB. Gamma-encoded `Rgba32Gamma` is used only for image and hex input (see the `silica-color` crate docs).

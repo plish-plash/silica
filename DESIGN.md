@@ -1,0 +1,316 @@
+# Silica Design
+
+This document describes the **intended design** of silica: what it is for, the principles it enforces, and how its parts work. Where the code doesn't match the design yet, a **Current state** note says so and names the [ROADMAP](ROADMAP.md) phase that will close the gap. Settled decisions and their reasons are listed in the [Decision log](#decision-log) at the end.
+
+## Purpose
+
+Silica is a retained-mode GUI library for building native desktop applications in Rust. Its scope is much smaller than Qt or GTK. It can also be embedded in a host application that owns the window and the render loop, such as a game engine.
+
+Silica's distinguishing trait is that it **enforces good UI practice**. Where there is a well-established right way to build an interface, silica makes that way the easy one and makes the alternatives hard or impossible. It accepts not being fully general-purpose in exchange.
+
+## Scope
+
+**Targets:** Windows, macOS and Linux desktops, either as standalone applications (through `silica-window`) or embedded in a host that already owns a window and a wgpu device.
+
+**Non-goals:**
+
+- CSS-like styling or arbitrary per-widget appearance. Appearance comes from themes (see [Theming](#theming)).
+- Absolute positioning in layouts.
+- An animation framework. Simple state transitions (hover, press) are in scope.
+- Rich text editing beyond multi-line plain text with attributes.
+- Mobile platforms.
+- **The web, as a supported target.** However, the core crates (`silica-color`, `silica-layout`, `silica-wgpu`, `silica-gui`) are kept compatible with `wasm32-unknown-unknown`, and CI checks that they build for it. A web host is not provided. See the decision log for what this costs.
+
+---
+
+## Design principles
+
+Each principle says what is enforced and why. The rest of this document describes how.
+
+### 1. Meaning over appearance
+Code that builds the UI says what things *are*, never what they look like. Colours, visuals, fonts and sizes are named by their role (`background`, `accent`, `button.delete`, `status.warning`), and the theme decides how each role looks.
+
+**Chrome is semantic; content is data.** The interface itself (panels, buttons, text, borders) uses roles only. A literal colour may appear in the API only where the colour *is* the content: an image, a swatch showing a colour the user picked, a series in a chart of user data.
+
+*Why:* apps look consistent, every theme (light, dark, high contrast) works everywhere, and the interface communicates intent rather than decoration.
+
+### 2. Themes own appearance; apps extend themes
+No theme can predict every role an application needs. Instead of letting apps bypass the theme, silica lets apps **extend** it: an app ships a small theme extension that defines its own roles (`status.warning`, `chess.square.dark`), with values for each kind of base theme. UI code still uses roles only, and the app still controls its own appearance.
+
+Theme metrics (minimum sizes, padding, font sizes) also live in the theme. Widgets contain no appearance constants.
+
+### 3. Catch mistakes early
+A mistake should be caught at the earliest possible point, in this order of preference:
+
+1. **At compile time.** This is the default. Typed handles, typed events, typed roles, and builders whose required inputs are parameters of `build`.
+2. **At load time**, for things that are data and so can't be checked by the compiler, such as theme files. Loading fails with a clear error naming what is missing.
+3. **Never during interaction or drawing.** No user mistake should cause a panic or silent misbehaviour while the UI is running.
+
+The limit is ergonomics: compile-time checking must not make the API cumbersome or prevent apps from using their own types. Where silica accepts a run-time check for this reason, it is listed in the decision log.
+
+### 4. Layout by constraints, never by coordinates
+Widgets are placed by containers using direction, alignment, gap, grow and minimum and maximum sizes. There is no absolute positioning.
+
+*Why:* layouts adapt to window size, translated text, font size and display scale.
+
+### 5. Retained tree, typed handles
+The app builds a tree of nodes and changes it through typed handles (`WidgetId<T>`). It never holds references to widgets.
+
+*Why:* this avoids conflicts with Rust's borrow rules, and slotmap keys are versioned, so a handle to a deleted widget is detected instead of pointing at a new one.
+
+### 6. Deferred side effects
+Widget callbacks never run while input is being dispatched. They are queued and run afterwards, with mutable access to the GUI and to application state.
+
+*Why:* the tree is never changed while it is being traversed, and callbacks can freely change any part of the UI.
+
+### 7. Everything works from the keyboard
+Every interactive widget can be focused and operated without a pointer. Tab order follows tree order, so it always matches the visual order of the layout.
+
+### 8. Accessible by default
+Every widget exposes its role, name, state and actions to assistive technology (through AccessKit). Where a widget would otherwise have no accessible name (an icon-only button, for example), the builder requires one.
+
+### 9. Platform conventions win
+Silica follows established desktop behaviour rather than inventing its own:
+
+- Buttons activate on pointer **release** inside the widget, so dragging off cancels.
+- Escape closes popups and dialogs. Enter triggers the default action.
+- Destructive actions use a distinct role (`button.delete`) and are never the default action of a dialog.
+- Interactive widgets have a theme-defined minimum size, so they are easy to hit.
+
+### 10. Resolution independence
+All sizes in the API and in themes are logical units. Silica applies the display scale factor.
+
+### 11. Platform-agnostic core
+`silica-gui` doesn't depend on a windowing library. Input arrives through small traits, rendering uses wgpu, and `silica-window` is just one possible host.
+
+*Why:* silica can be embedded in a host that owns the window, such as a game engine. This also keeps the core crates usable on the web.
+
+### 12. Small scope, done properly
+It's better to have fewer widgets that are complete (keyboard, accessibility, display scaling, theming, tests) than many that are partial.
+
+---
+
+## Architecture
+
+| Crate | Responsibility | Depends on | Builds for wasm |
+|---|---|---|---|
+| `silica-color` | Linear `Rgba` and gamma-encoded `Rgba32Gamma` colours. | – | yes |
+| `silica-layout` | Generic layout engine: layout `Style`, `Area`, box/stack/grid layouts. Knows nothing about colours or drawing. | – | yes |
+| `silica-wgpu` | Typed buffers, quad batchers, nine-slice drawing, textures. | color | yes |
+| `silica-asset` | Asset sources (directory, zip, subdirectory, memory); YAML, PNG and texture loading. | wgpu, color | memory source only |
+| `silica-gui` | Widget tree, theme and roles, input routing, focus, events, renderer, built-in widgets. | all of the above | yes |
+| `silica-window` | Desktop host built on winit: event loop, windows, `run_gui_app`. | gui, wgpu, asset | no |
+
+> **Current state:** `silica-layout` depends on `silica-color` because the semantic `Color` enum and the visual fields (`background_color`, `border_color`) live in its `Style`. These move to `silica-gui` in Phase 5. There is no memory asset source yet, and wasm compatibility isn't checked (Phase 0).
+
+---
+
+## Core concepts
+
+### Nodes and the tree
+- A **node** is an entry in the tree. It has a layout style, an optional surface role (its background and border), a computed `Area`, and optionally a **widget**. A node without a widget is a plain container.
+- Nodes are stored in a `SlotMap` and identified by `NodeId`. `WidgetId<T>` is a typed `NodeId` that can only point at a widget of type `T`. Only `Gui` creates `WidgetId`s, so their type is always correct.
+- Trees are built with builders (`NodeBuilder`, `ButtonBuilder`, `LabelBuilder`, …) and changed through `Gui` (`add_child`, `remove_child`, `delete`, style changes).
+- **Ownership:** a node removed from its parent is *detached*, not destroyed. It stays allocated, and the app may attach it again later. This is how content is swapped, for example between tabs. `Gui::delete` destroys a node and its whole subtree.
+- When a node is deleted or detached, `Gui` clears every reference it holds to it: focus, pointer capture, popups.
+- **Stale handles:** `Gui` accessors return `Option`, which is `None` for a deleted node. The convenience methods on `WidgetId<T>` (such as `label.set_text(gui, …)`) do nothing for a deleted node. This is deliberate: deferred callbacks can legitimately outlive the widget they refer to, as when a popup closes.
+- Tree operations that would corrupt the tree (adding a node as its own descendant, for example) panic with a clear message. These are programming errors in tree construction, not interaction-time failures.
+- **Popups** are nodes drawn above the root at a given point, outside normal layout. They are kept inside the window bounds and laid out again when the window resizes.
+
+> **Current state:** accessors are inconsistent (`get_style` and `get_area` panic), `delete` and `clear` leave dangling popup and grab references, and popups are laid out only once (Phase 3). Visual properties are still raw fields on `Style` (Phase 5).
+
+### The `Widget` trait
+A widget implements four responsibilities. The contracts are part of the design. The exact signatures will change in Phases 4 and 5.
+
+- **`measure(available_space) -> Size`:** returns the widget's intrinsic content size.
+  - It may be called several times in one layout pass, with different constraints, and must return the same result for the same input.
+  - An axis equal to `i32::MAX` is unbounded. A widget must still return a finite size for it.
+  - The widget must not assume that the final layout area equals any size it returned.
+- **`layout(area)`:** called once per layout pass with the final `Area`. Widgets cache anything that depends on their final size here.
+- **Input:** called for every routed event, including events another widget has already consumed (so the widget can clear its hover state). Returns whether it consumed the event. See [Input](#input).
+- **`draw(renderer, area)`:** draws within the node's area, using theme roles.
+
+A widget also declares whether it can take focus and what it exposes to accessibility.
+
+### Style and layout
+- **Box model**, from the outside in: margin → border → padding → content.
+  - `Area.background_rect` is the padding box. The surface (background and border) is drawn here.
+  - `Area.content_rect` is the content box. Widgets draw into it.
+- **Two passes:**
+  - `measure` runs bottom-up. A node's size is the larger of its children's combined size and its widget's intrinsic size, clamped to `min_size` and `max_size`, plus the box offsets.
+  - `layout` runs top-down. Each container assigns rectangles to its children.
+- **Layouts:**
+  - `Box`: children in a row or column, with `direction`, `gap`, `main_align`, `cross_align` and per-child `grow`. Extra space is shared equally between children that grow, and leftover pixels are distributed so none are lost.
+  - `Stack`: children overlap, each aligned within the parent.
+  - `Grid(columns)`: children fill the grid in order. Each column is as wide as its widest child.
+  - `None`: the node and its children are hidden.
+- **Overflow:** when `overflow` is set on an axis, children are measured unbounded on that axis and don't contribute to the parent's size on it. Scroll areas use this.
+- **Hidden nodes:** a node is hidden if it is marked hidden, its layout is `None`, or it receives less space than its box offsets.
+- **Surfaces:** a container's background and border come from a **surface role** (`panel`, `group`, `popup`, `field`, …), not from colours set in code. The theme defines each surface's background, border colour and border width. `Gui` feeds the border width into layout.
+
+> **Current state:** `Style` has raw `background_color`, `border_color` and `border` fields (Phase 5). Leftover pixels from `grow` are lost, grid rows take their height from the first child, and tabs use a negative gap as a workaround (Phases 2 and 3).
+
+### Invalidation
+There are two kinds of invalidation:
+
+- **Redraw:** the appearance changed, but sizes didn't.
+- **Layout:** a measured size may have changed. Layout implies redraw.
+
+How a change is signalled:
+
+- **During input,** a widget signals through its context.
+- **Outside input** (in callbacks, timers, or app code), every change goes through `Gui`, because the `WidgetId<T>` methods take `&mut Gui`. Getting a widget mutably marks a redraw. Widget methods that can change a size (`set_text`, for example) also request layout for that node.
+- **The host asks `Gui`** whether a frame is needed, after input, after running events, or at any other time. The host never has to guess.
+
+Layout currently covers the whole tree. A later optimisation can limit it to the changed node and its ancestors, up to the first ancestor whose size can't change.
+
+> **Current state:** redraw requests made inside callbacks are lost, and `Label::set_text` doesn't request layout (Phase 3). The general model arrives in Phase 4.1.
+
+### Input
+The host converts platform events into silica input events and passes them to `Gui`. Each event is routed in one of two ways.
+
+**Pointer events:**
+- Hit-testing happens in visual space: scroll offsets and clip regions are applied. The topmost widget is tried first: depth-first, children before parents, later children before earlier ones.
+- A widget returns `Pass` (not consumed) or `Block` (consumed). Widgets later in the routing still see a consumed event, marked as blocked, so they can update their hover state without reacting to it.
+- Pressing on a widget **captures** the pointer until release, so drags continue outside the widget. A click activates on release, and only if the pointer is still inside the widget.
+- A modal popup **grabs** input: while it is open, it receives all input, and a click outside it closes it.
+- Moving the pointer out of the window clears hover state. The wheel scrolls the innermost scroll area under the pointer.
+
+**Keyboard events:**
+- `Gui` keeps at most one **focused** widget. Clicking a focusable widget focuses it, and Tab and Shift+Tab move focus in tree order. The theme draws a focus indicator after keyboard navigation.
+- Key events are routed in this order:
+  1. the focused widget;
+  2. its ancestors, so containers, dialogs and popups can handle Escape, Enter and arrow keys;
+  3. keyboard shortcuts;
+  4. if nobody handled the event, it is returned to the host.
+- Text input (including IME composition) goes only to the focused widget, separately from key events.
+- Shortcuts use a typed key (not a character) plus modifiers. Shortcuts without a modifier are suppressed while a text input has focus, so typing never triggers them.
+- While a modal popup or dialog is open, focus stays inside it.
+
+**Unhandled input:** any event that no widget consumed is returned to the host. This lets a game, for example, use clicks that didn't land on the GUI.
+
+> **Current state:** pointer routing exists, but hit-testing ignores scrolling and clipping, clicks activate on press, there is no pointer capture, and the wheel and pointer-leave events aren't handled (Phases 3 and 4.2). There is no focus; hotkeys are per-button characters and don't work with Ctrl (Phases 3 and 4.4).
+
+### Events and callbacks
+Widgets don't call application code directly. They queue an event, and the host runs the queue after dispatch.
+
+- **Typed events.** An event handler has a parameter type known at compile time: `EventFn<P>`. A slider's handler receives an `f32`, a toggle's receives a `bool`, and a dropdown's receives the app's own option type `T`. When an event is queued, the handler and its parameter are bound together, so there is no run-time downcast.
+- **The event context.** Each handler receives an `EventContext`, which provides:
+  - `gui()`: mutable access to the `Gui`;
+  - a typed handle to the widget that raised the event;
+  - `app::<A>()`: mutable access to the application's state (see below).
+- **Application state.** The host passes one application state value when it runs the queue. Handlers reach it with `ctx.app::<A>()`. **This is the one deliberate run-time type check in the event system.** Checking it at compile time would need a type parameter on `Gui`, on every widget and on every handle, which would make the whole API cumbersome. A mismatch can only come from the host passing the wrong type, and the first handler that runs reports it with a message naming both types.
+- Handlers may queue more events. The queue runs until it is empty.
+
+> **Current state:** parameters are passed as `Box<dyn Any>` and downcast at run time. The widget that raised the event is reached through a run-time type check. App state is reached through an `EventContainer` type map (Phase 4).
+
+### Rendering
+- Rendering is split into two steps, following the usual wgpu pattern:
+  - **prepare**, outside the render pass: lay out if needed, shape text, upload buffers and glyphs;
+  - **render**, inside a render pass that the host provides: record draw calls.
+- `Gui` borrows the host's wgpu device and queue. It owns only its own resources: pipelines, the glyph atlas and theme textures.
+- The tree is drawn in order (root, then popups). Each node draws its surface, then its widget, then its children.
+- Quads are batched into one instanced pipeline, with a new draw call each time the texture changes. Text is drawn by glyphon.
+- Scroll areas clip and offset their subtree. Clip regions nest: each one is intersected with its parent's and with the render target.
+
+> **Current state:** there is no prepare step; `Gui::render` needs a `silica_wgpu::Context` that owns the window surface (Phase 4.7). Each label flushes the batcher and draws its own text. Clip regions don't nest, and the glyph atlas is never trimmed (Phase 3).
+
+### Theming
+A theme is data: a configuration file, a texture atlas and fonts, loaded from any `AssetSource`. The theme defines **roles** of four kinds:
+
+| Kind | Examples | Value |
+|---|---|---|
+| Colour | `background`, `foreground`, `accent`, `border` | an `Rgba` |
+| Surface | `panel`, `group`, `popup`, `field` | background, border colour, border width |
+| Visual | `button`, `button.confirm`, `button.delete`, `tab`, `checkmark` | a nine-slice or image, for each state |
+| Metric | `button.min_size`, `font.body`, `spacing.gap` | a size or number in logical units |
+
+**Roles in code are typed constants**, such as `ColorRole::ACCENT` or `VisualRole::BUTTON_DELETE`. Each kind has its own type, so a colour role can't be passed where a visual is expected.
+
+**States.** A visual role defines its look for normal, hover, press, disabled and focused, with toggled as a modifier. A missing state is derived from the normal look by rules the theme sets (tint, fade).
+
+**Fallback along the role name.** A role whose name extends a built-in role falls back to it. For example, an app can use `button.publish`, which looks like `button` until a theme or extension defines it.
+
+**Variants.** Every theme declares its variant (`light` or `dark`, with high contrast possible later).
+
+**Theme extensions.** An app adds its own roles with an extension file loaded on top of the base theme. A value may be:
+
+- a literal (`"#c03030"`);
+- a reference to another role (`accent`), so it follows whichever theme is loaded;
+- a map of values for each variant.
+
+```yaml
+# app/theme/status.yaml: a theme extension
+colors:
+  status.error:
+    light: "#b42318"
+    dark: "#f97066"
+  status.warning:
+    light: "#9a6700"
+    dark: "#d29922"
+  status.ok: accent            # follows the base theme's accent colour
+visuals:
+  button.publish: button.confirm
+```
+
+**Validation.** The app declares the roles it uses as a role set in code, and passes the role set when the theme loads. Loading fails, naming each missing role, if the base theme and its extensions don't define (or fall back to a definition of) every role in the set. A role can therefore never be missing while the UI is running.
+
+> **Current state:** a `Theme` trait with methods for specific widgets (`draw_button`); a fixed palette of five colours plus `Color::Custom` for anything else; metrics hard-coded in widgets; no extensions or validation (Phase 5). The current `config.yaml` format will be replaced, so it isn't documented here.
+
+### Embedding
+Silica can run inside a host that owns the window, such as a game engine. The responsibilities are split as follows.
+
+**The host owns** the window, the event loop, the wgpu device and queue, the frame, the render pass and timing. Silica never blocks, never starts threads, and never takes over the event loop.
+
+**Silica owns** the tree, layout, input routing, focus, its own GPU resources and its accessibility tree.
+
+**On each input event**, the host:
+1. converts the event and passes it to `Gui`;
+2. uses the event itself if silica returns it unhandled;
+3. runs the event queue with its application state;
+4. asks `Gui` whether a frame is needed.
+
+**On each frame**, the host:
+1. tells `Gui` the area it covers and the scale factor;
+2. calls prepare, then calls render inside its render pass. A game usually draws the GUI last, on top of the scene.
+
+`silica-window` is itself a host that follows this contract. Silica keeps one embedding example (a wgpu scene with a GUI overlay), so the contract is tested without the game.
+
+> **Current state:** input and unhandled events work as described. Rendering needs a `Context` that owns the surface, there is no prepare step, and redraw requests are incomplete (Phase 4).
+
+---
+
+## Custom widgets
+
+Custom widgets follow the same rules as the built-in ones:
+
+- **Appearance:** draw with theme roles only. App-specific roles come from the app's theme extension. Literal colours only for content.
+- **Size:** follow the `measure` contract. Take sizes from theme metrics rather than constants.
+- **Invalidation:** request layout when the measured size may change, and redraw when the appearance changes.
+- **Mutation:** expose changes as methods on `WidgetId<YourWidget>` that take `&mut Gui`, so invalidation and stale handles are handled consistently.
+- **Events:** expose callbacks as typed `EventFn<P>`.
+- **Keyboard and accessibility:** declare focusability, handle the keyboard equivalents of every pointer action, and report the role, name and state.
+- **Builders:** make every required input a parameter of `build` (for example, the click handler, or the accessible label of an icon-only button), so it can't be forgotten.
+
+A step-by-step guide will be written once the `Widget` trait and theme API are stable (after Phase 5).
+
+---
+
+## Decision log
+
+| Decision | Reason |
+|---|---|
+| Themes are extended by apps; there are no ways around the theme in UI code. | Themes can't predict every role an app needs. Extensions keep UI code semantic and still give apps control over their own appearance. |
+| Literal colours are allowed only for content. | A colour that *is* the data (a user's chosen colour, an image) has no meaningful role. |
+| Roles are typed constants; theme data is checked when it loads. | Theme files are data, so the compiler can't check them. Load time is the earliest possible point. |
+| Event parameters are typed (`EventFn<P>`). | Removes the run-time downcast with no cost to ergonomics, and apps can still use their own parameter types. |
+| App state is reached with one run-time type check (`ctx.app::<A>()`). | A compile-time check would put a type parameter on `Gui`, every widget and every handle. The check is in one place and fails on first use with a clear message. |
+| `Gui` accessors return `Option`; `WidgetId` convenience methods do nothing for deleted widgets. | Deferred callbacks can legitimately outlive their widget, so this isn't treated as an error. |
+| Corrupting tree operations (cycles) panic. | These are construction bugs, found immediately in development, and silently ignoring them would hide them. |
+| Detached nodes stay allocated until `delete`. | Lets apps swap content (tabs, pages) without rebuilding it. |
+| Tab order is tree order; there are no manual tab indices. | Keeps keyboard order consistent with the visual layout. |
+| Shortcuts without a modifier are suppressed while a text input has focus. | Typing must never trigger commands. |
+| Buttons activate on release. | Platform convention; dragging off cancels. |
+| The semantic colour type moves from `silica-layout` to `silica-gui`; container appearance becomes surface roles. | Layout shouldn't know about appearance, and containers should be semantic too. |
+| Rendering borrows the host's device and is split into prepare and render. | Hosts (games especially) own the device and the frame. This is the usual wgpu integration pattern. |
+| The web isn't a supported target, but the core crates stay wasm-compatible. | Judging by their dependencies, the core crates look close to compatible already (not yet verified by building). Keeping them that way should cost only a CI check and a memory asset source. Supporting the web would also need a web host (canvas, async startup) and fetch-based asset loading, which are out of scope for now. |

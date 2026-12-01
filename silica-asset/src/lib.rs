@@ -13,8 +13,7 @@ use serde::de::DeserializeOwned;
 use silica_wgpu::{Context, Texture, TextureConfig};
 use zip::{ZipArchive, read::ZipFileSeek};
 
-pub use crate::image::*;
-pub use crate::texture::*;
+pub use crate::{image::*, texture::*};
 
 type AssetPath = str;
 
@@ -139,10 +138,11 @@ impl AssetSource for ArchiveSource {
     fn read_directory(&self, path: &AssetPath) -> Result<Vec<String>> {
         let mut entries = Vec::new();
         for index in 0..self.archive.len() {
-            if let Some(name) = self.archive.name_for_index(index)
-                && name.starts_with(path)
-            {
-                entries.push(name.to_string());
+            if let Some(name) = self.archive.name_for_index(index) {
+                let name = name.map_err(|e| AssetError::with_path(self.path.display(), path, e))?;
+                if name.starts_with(path) {
+                    entries.push(name.to_string());
+                }
             }
         }
         entries.sort_unstable();

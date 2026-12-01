@@ -32,7 +32,12 @@ impl Image {
         match info.color_type {
             ColorType::Rgba => {}
             ColorType::GrayscaleAlpha => {
-                data = data.chunks_exact(2).flat_map(|x| [x[0], x[0], x[0], x[1]]).collect();
+                data = data
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .flat_map(|x| [x[0], x[0], x[0], x[1]])
+                    .collect();
             }
             _ => {
                 return Err(DecodingError::IoError(IoError::new(
