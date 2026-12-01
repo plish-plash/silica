@@ -1,3 +1,33 @@
 [workspace]
 members = ["silica-asset", "silica-color", "silica-gui", "silica-layout", "silica-wgpu", "silica-window"]
-resolver = "2"
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/plish-plash/silica"
+
+# Versions only. Each crate enables the features it uses itself, so that it builds on its own (CI checks this).
+[workspace.dependencies]
+silica-asset = { path = "silica-asset" }
+silica-color = { path = "silica-color" }
+silica-gui = { path = "silica-gui" }
+silica-layout = { path = "silica-layout" }
+silica-wgpu = { path = "silica-wgpu" }
+
+bytemuck = "1.25"
+etagere = "0.3"
+euclid = "0.22"
+fast-srgb8 = "1.0"
+glyphon = "0.12"
+log = "0.4"
+png = "0.18"
+pollster = "1.0"
+serde = "1.0"
+serde-saphyr = "2.0"
+slotmap = "1.1"
+sys-locale = "0.3"
+wgpu = "30.0"
+winit = "0.30"
+zip = "9.1"

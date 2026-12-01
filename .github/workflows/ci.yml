@@ -37,6 +37,22 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
 
+  crates:
+    name: Each crate on its own
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      # Checking the whole workspace unifies features across crates, which can hide a crate that forgets to
+      # enable a feature it uses. Check each crate separately so that each gets only its own features.
+      - run: |
+          for crate in silica-color silica-layout silica-wgpu silica-asset silica-gui silica-window; do
+            echo "::group::$crate"
+            cargo check -p "$crate" --all-targets
+            echo "::endgroup::"
+          done
+
   wasm:
     name: Web build (core crates)
     runs-on: ubuntu-latest

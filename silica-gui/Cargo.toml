@@ -1,17 +1,19 @@
 [package]
 name = "silica-gui"
-version = "0.0.1"
-edition = "2024"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
 
 [dependencies]
-silica-asset = { path = "../silica-asset" }
-silica-color = { path = "../silica-color" }
-silica-layout = { path = "../silica-layout" }
-silica-wgpu = { path = "../silica-wgpu" }
-log = "0.4"
-bytemuck = "1.25"
-serde = { version = "1.0", features = ["derive"] }
-euclid = { version = "0.22", features = ["bytemuck", "serde"] }
-slotmap = "1.1"
-glyphon = "0.12"
-sys-locale = "0.3"
+silica-asset.workspace = true
+silica-color.workspace = true
+silica-layout.workspace = true
+silica-wgpu.workspace = true
+bytemuck = { workspace = true, features = ["derive"] }
+euclid = { workspace = true, features = ["bytemuck", "serde"] }
+glyphon.workspace = true
+log.workspace = true
+serde = { workspace = true, features = ["derive"] }
+slotmap.workspace = true
+sys-locale.workspace = true

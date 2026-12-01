@@ -1,9 +1,11 @@
 [package]
 name = "silica-color"
-version = "0.2.0"
-edition = "2024"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
 
 [dependencies]
-bytemuck = { version = "1.25", features = ["derive"] }
-fast-srgb8 = "1.0"
-serde = { version = "1.0", features = ["derive"] }
+bytemuck = { workspace = true, features = ["derive"] }
+fast-srgb8.workspace = true
+serde = { workspace = true, features = ["derive"] }

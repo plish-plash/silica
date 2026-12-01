@@ -22,6 +22,7 @@ cargo test --workspace        # only doctests so far
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps   # broken doc links fail CI
 cargo check --target wasm32-unknown-unknown -p silica-color -p silica-layout -p silica-wgpu -p silica-gui   # core crates must keep building for the web
 cargo test -p silica-layout <test_name>   # a single test in one crate
+cargo check -p silica-gui --all-targets   # one crate on its own, without features unified from the others
 
 cargo run -p silica-window --example gallery   # widget showcase
 cargo run -p silica-window --example text      # scroll area with long text
@@ -30,7 +31,7 @@ cargo run -p silica-window --example settings  # a small preferences window
 
 The `silica-window` examples load `theme/light_theme` by a path relative to the current directory, so they must run from the workspace root.
 
-CI (`.github/workflows/ci.yml`) runs `cargo +nightly fmt --check`, then clippy with `-D warnings` and the tests on Linux, Windows and macOS, the wasm check above, and `cargo doc` with `-D warnings`. Run the same commands locally before pushing; in particular, format with nightly, because stable `cargo fmt` errors on the unstable options in `rustfmt.toml`.
+CI (`.github/workflows/ci.yml`) runs `cargo +nightly fmt --check`, then clippy with `-D warnings` and the tests on Linux, Windows and macOS, the wasm check above, `cargo check -p <crate> --all-targets` for each crate separately, and `cargo doc` with `-D warnings`. Run the same commands locally before pushing; in particular, format with nightly, because stable `cargo fmt` errors on the unstable options in `rustfmt.toml`.
 
 ## Architecture
 
@@ -54,6 +55,7 @@ Key ideas that span several files:
 
 ## Conventions
 
+- Dependency versions and shared package metadata (version, edition, license) live in the workspace `Cargo.toml`. Crates refer to them with `workspace = true`, and each crate enables the features it uses itself (for example `bytemuck = { workspace = true, features = ["derive"] }`), never relying on another crate to enable them.
 - Every crate has `#![warn(missing_docs)]`, and CI denies warnings, so every new public item needs a doc comment. Doc comments say what an item means and its contract (panics, units, what `None` means), and point to the ROADMAP phase where behavior is known to be wrong or temporary.
 - The theme format is documented in `theme/README.md`. Update it whenever the config structs in `silica-gui/src/theme.rs` change.
 - Rust edition 2024, maximum line width 120. Imports are grouped as std, external, then crate, and merged per crate (enforced by `cargo +nightly fmt`).

@@ -1,16 +1,18 @@
 [package]
 name = "silica-asset"
-version = "0.0.2"
-edition = "2024"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
 
 [dependencies]
-silica-wgpu = { path = "../silica-wgpu" }
-silica-color = { path = "../silica-color" }
-log = "0.4"
-bytemuck = "1.25"
-euclid = "0.22"
-zip = "9.1"
-serde = "1.0"
-serde-saphyr = "2.0"
-png = "0.18"
-etagere = "0.3"
+silica-color.workspace = true
+silica-wgpu.workspace = true
+bytemuck.workspace = true
+etagere.workspace = true
+euclid.workspace = true
+log.workspace = true
+png.workspace = true
+serde.workspace = true
+serde-saphyr.workspace = true
+zip.workspace = true
