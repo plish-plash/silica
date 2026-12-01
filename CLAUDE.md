@@ -6,6 +6,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Silica is a small retained-mode GUI library in Rust (a Cargo workspace) for native desktop apps, built on wgpu, winit and glyphon. It can also be embedded in a game engine. Its defining goal is to **enforce good UI practice at the cost of generality**. Before changing APIs, read [DESIGN.md](DESIGN.md), which has the principles, the target design and a decision log, and [ROADMAP.md](ROADMAP.md), which has the phased plan. DESIGN.md describes the *intended* design; its "Current state" notes say where the code still differs.
 
+Two goals constrain the design: silica should eventually work as a Linux desktop toolkit that follows the user's system theme, and an embedded app (a game) must stay self-contained. So anything that reads from the system (theme directories, desktop settings, system fonts) must be opt-in behind a cargo feature and never required.
+
 The game engine that uses silica (`silica-game`, with `silica-env`) lives in its own repository and depends on silica as a git dependency pinned to a commit. Nothing in this workspace should depend on it or contain game-specific code. Embedding support is tested here through silica's own examples (ROADMAP Phase 4.7).
 
 ## Commands

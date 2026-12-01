@@ -4,7 +4,7 @@ This document describes the **intended design** of silica: what it is for, the p
 
 ## Purpose
 
-Silica is a retained-mode GUI library for building native desktop applications in Rust. Its scope is much smaller than Qt or GTK. It can also be embedded in a host application that owns the window and the render loop, such as a game engine.
+Silica is a retained-mode GUI library for building native desktop applications in Rust. Its scope is much smaller than Qt or GTK. It can also be embedded in a host application that owns the window and the render loop, such as a game engine. A longer-term aim is for silica to work as a toolkit for Linux desktop applications that follow the user's system theme.
 
 Silica's distinguishing trait is that it **enforces good UI practice**. Where there is a well-established right way to build an interface, silica makes that way the easy one and makes the alternatives hard or impossible. It accepts not being fully general-purpose in exchange.
 
@@ -19,6 +19,7 @@ Silica's distinguishing trait is that it **enforces good UI practice**. Where th
 - An animation framework. Simple state transitions (hover, press) are in scope.
 - Rich text editing beyond multi-line plain text with attributes.
 - Mobile platforms.
+- Imitating the native appearance of other toolkits (Windows, macOS, GTK). Silica themes can follow system preferences such as dark mode and the accent color, but silica draws its own widgets.
 - **The web, as a supported target.** However, the core crates (`silica-color`, `silica-layout`, `silica-wgpu`, `silica-gui`) are kept compatible with `wasm32-unknown-unknown`, and CI checks that they build for it. A web host is not provided. See the decision log for what this costs.
 
 ---
@@ -97,11 +98,12 @@ It's better to have fewer widgets that are complete (keyboard, accessibility, di
 | `silica-color` | Linear `Rgba` and gamma-encoded `Rgba32Gamma` colors. | – | yes |
 | `silica-layout` | Generic layout engine: layout `Style`, `Area`, box/stack/grid layouts. Knows nothing about colors or drawing. | – | yes |
 | `silica-wgpu` | Typed buffers, quad batchers, nine-slice drawing, textures. | color | yes |
-| `silica-asset` | Asset sources (directory, zip, subdirectory, memory); YAML, PNG and texture loading. | wgpu, color | memory source only |
-| `silica-gui` | Widget tree, theme and roles, input routing, focus, events, renderer, built-in widgets. | all of the above | yes |
-| `silica-window` | Desktop host built on winit: event loop, windows, `run_gui_app`. | gui, wgpu, asset | no |
+| `silica-asset` | Loading assets that apps bundle: sources (directory, memory, subdirectory, and zip archives behind a cargo feature) and decoding (YAML, and PNG into CPU images). No GPU types. | color | yes |
+| `silica-theme` | Theme data: typed roles, the theme file format, loading, extensions, variants, validation and fonts. The built-in themes. System theme discovery behind the `system` cargo feature. No GPU types. | color, asset | yes, without `system` |
+| `silica-gui` | Widget tree, input routing, focus, events, the renderer (which draws theme roles and uploads theme images), built-in widgets. | color, layout, wgpu, theme | yes |
+| `silica-window` | Desktop host built on winit: event loop, windows, `run_gui_app`. Enables system themes. | gui, wgpu, theme | no |
 
-> **Current state:** `silica-layout` depends on `silica-color` because the semantic `Color` enum and the visual fields (`background_color`, `border_color`) live in its `Style`. These move to `silica-gui` in Phase 5. There is no memory asset source yet (Phase 4.7). CI checks that the core crates build for wasm.
+> **Current state:** there is no `silica-theme` yet; themes live in `silica-gui` and own a GPU texture. `silica-asset` depends on `silica-wgpu`, has no memory source, and still contains helpers written for the game engine (Phase 2, and Phase 4.7 for the memory source). `silica-layout` depends on `silica-color` because the semantic `Color` enum and the visual fields (`background_color`, `border_color`) live in its `Style`; these move to `silica-theme` in Phase 5. CI checks that the core crates build for wasm.
 
 ---
 
@@ -227,7 +229,7 @@ Widgets don't call application code directly. They queue an event, and the host 
 > **Current state:** there is no prepare step; `Gui::render` needs a `silica_wgpu::Context` that owns the window surface (Phase 4.7). Each label flushes the batcher and draws its own text. Clip regions don't nest, and the glyph atlas is never trimmed (Phase 3).
 
 ### Theming
-A theme is data: a configuration file, a texture atlas and fonts, loaded from any `AssetSource`. The theme defines **roles** of four kinds:
+A theme is data: a configuration file, a texture atlas and fonts, loaded from any `AssetSource` by `silica-theme`. `silica-theme` has no GPU types, so a `Gui` can be built in tests without a device; `silica-gui` uploads the atlas and draws the roles. The theme defines **roles** of four kinds:
 
 | Kind | Examples | Value |
 |---|---|---|
@@ -242,7 +244,7 @@ A theme is data: a configuration file, a texture atlas and fonts, loaded from an
 
 **Fallback along the role name.** A role whose name extends a built-in role falls back to it. For example, an app can use `button.publish`, which looks like `button` until a theme or extension defines it.
 
-**Variants.** Every theme declares its variant (`light` or `dark`, with high contrast possible later).
+**Variants.** Every theme declares its variant (`light` or `dark`, with high contrast possible later). A theme can come as a light and dark pair, so that an app can follow the system's preference.
 
 **Theme extensions.** An app adds its own roles with an extension file loaded on top of the base theme. A value may be:
 
@@ -266,7 +268,17 @@ visuals:
 
 **Validation.** The app declares the roles it uses as a role set in code, and passes the role set when the theme loads. Loading fails, naming each missing role, if the base theme and its extensions don't define (or fall back to a definition of) every role in the set. A role can therefore never be missing while the UI is running.
 
-> **Current state:** a `Theme` trait with methods for specific widgets (`draw_button`); a fixed palette of five colors plus `Color::Custom` for anything else; metrics hard-coded in widgets; no extensions or validation (Phase 5). The current `config.yaml` format will be replaced; until then it is documented in [theme/README.md](theme/README.md).
+**Where themes come from.**
+
+- **Built-in.** `silica-theme` embeds a light and a dark theme with `include_bytes!`. They need no files and are always available.
+- **Bundled with the app.** An app can ship its own theme, loaded from any asset source, including bytes embedded with `include_bytes!`. Embedded hosts such as games do this (or use a built-in theme) to stay self-contained.
+- **From the system** (Linux). Themes installed on the system or by the user, in standard data directories, so users can install custom themes. The user chooses a theme in a setting shared by all silica apps, and desktop preferences (light or dark, accent color, contrast) apply on top. Apps don't need to bundle a theme. This is only available with the `system` cargo feature of `silica-theme`.
+
+**Switching at runtime.** `Gui::set_theme` replaces the theme while the app runs, for example when the user picks another theme or the desktop switches between light and dark. The new theme is validated against the app's role set first, and if that fails, the old theme stays and the error is returned. After switching, all text is reshaped and the whole tree is laid out again. To make this possible, widgets hold roles and resolve them when measuring and drawing; they never keep values resolved from the theme.
+
+**Fonts.** A theme lists font files that it bundles, system font families, or both. A theme that bundles its fonts never touches system fonts, so a bundled or built-in theme works the same everywhere. System fonts, including fallback to them for characters the theme's fonts don't cover, are loaded only with the `system` feature and only when the host enables them. Loading a theme that names a system font without them fails, naming the font. System fonts are never required: some antivirus software flags games that load them on Windows.
+
+> **Current state:** a `Theme` trait with methods for specific widgets (`draw_button`); a fixed palette of five colors plus `Color::Custom` for anything else; metrics hard-coded in widgets; no extensions, validation, variants, runtime switching, built-in or system themes; fonts are always bundled (Phases 2, 4.7, 5 and 8). The current `config.yaml` format will be replaced; until then it is documented in [theme/README.md](theme/README.md).
 
 ### Embedding
 Silica can run inside a host that owns the window, such as a game engine. The responsibilities are split as follows.
@@ -284,6 +296,8 @@ Silica can run inside a host that owns the window, such as a game engine. The re
 **On each frame**, the host:
 1. tells `Gui` the area it covers and the scale factor;
 2. calls prepare, then calls render inside its render pass. A game usually draws the GUI last, on top of the scene.
+
+**Self-contained.** An embedded app takes nothing from the system. It uses a built-in theme or one it embeds, with bundled fonts, and builds `silica-theme` without the `system` feature, so silica can't read system theme directories, settings or fonts.
 
 `silica-window` is itself a host that follows this contract. Silica keeps one embedding example (a wgpu scene with a GUI overlay), so the contract is tested without the game.
 
@@ -322,7 +336,12 @@ A step-by-step guide will be written once the `Widget` trait and theme API are s
 | Tab order is tree order; there are no manual tab indices. | Keeps keyboard order consistent with the visual layout. |
 | Shortcuts without a modifier are suppressed while a text input has focus. | Typing must never trigger commands. |
 | Buttons activate on release. | Platform convention; dragging off cancels. |
-| The semantic color type moves from `silica-layout` to `silica-gui`; container appearance becomes surface roles. | Layout shouldn't know about appearance, and containers should be semantic too. |
+| The semantic color type moves from `silica-layout` to `silica-theme`; container appearance becomes surface roles. | Layout shouldn't know about appearance, and containers should be semantic too. |
 | Layout runs in integer physical pixels. Logical values from styles and themes are rounded to whole pixels once, before layout. | Integer layout has no floating-point error, and keeps every edge on a pixel, so borders and text are sharp at any scale. Laying out in logical units would put edges between pixels at fractional scales (1 unit is 1.5 pixels at 150%), so it would need floating-point layout plus pixel snapping. The cost is that sizes don't scale exactly proportionally. |
+| Theme data lives in its own crate, `silica-theme`, with no GPU types. `silica-gui` only draws. | A `Gui` can be built in tests without a device. Roles, the file format, validation and their documentation have a home, and the GPU split is enforced by the crate boundary instead of by discipline. |
+| `silica-asset` is a general loader for apps that bundle assets. Code written only for the game engine moves to the game's repository. | The game no longer lives here. Everything silica exports should be something silica uses, documents and supports. |
+| Themes can be switched at runtime, so widgets never keep values resolved from the theme. | Following the system's light or dark preference, and letting users change theme without restarting apps. Designing for it now costs little; retrofitting it would touch every widget. |
+| On Linux, apps can use the system theme, including themes users install, instead of bundling one. | Silica aims to be usable as a Linux desktop toolkit, where apps should look consistent and follow the user's choice. |
+| Access to the system (theme directories, settings, fonts) is behind a cargo feature and is never required. Built-in and embedded themes need nothing from the system. | Embedded apps such as games must be self-contained, and loading system fonts has caused games built with silica to be flagged by antivirus software on Windows. A cargo feature makes this a compile-time guarantee. |
 | Rendering borrows the host's device and is split into prepare and render. | Hosts (games especially) own the device and the frame. This is the usual wgpu integration pattern. |
 | The web isn't a supported target, but the core crates stay wasm-compatible. | The core crates already build for `wasm32-unknown-unknown`, and CI checks that they keep doing so. Keeping them that way should cost only that check and a memory asset source. Supporting the web would also need a web host (canvas, async startup) and fetch-based asset loading, which are out of scope for now. |

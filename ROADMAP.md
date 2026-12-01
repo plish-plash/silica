@@ -52,11 +52,14 @@ The phases are listed in the order they should be done. Within a phase, tasks ar
 
 **Goal:** layout, input and events can be tested without a GPU or a window.
 
-- [ ] **Split theme data from GPU resources.** At the moment `Gui::new` needs an `Rc<dyn Theme>`, and the theme owns a wgpu `Texture`. Split this into:
-  - theme *data* (palette, metrics, nine-slice rects, font system), which `Gui` needs for measuring and layout;
-  - theme *GPU resources* (the texture), which only the renderer needs.
-  
-  `Gui` should then be constructible in a test with fonts but no device.
+- [ ] **Slim down `silica-asset`** into a general loader for apps that bundle assets (see DESIGN.md, Architecture).
+  - Remove the `silica-wgpu` dependency: `silica-asset` decodes PNGs into `Image`s, and the crates that need textures upload them.
+  - Put zip archives (`ArchiveSource`) behind a cargo feature.
+- [ ] **Create `silica-theme` and split theme data from GPU resources.** At the moment `Gui::new` needs an `Rc<dyn Theme>`, and the theme owns a wgpu `Texture`. Split this into:
+  - theme *data* (palette, metrics, nine-slice rects, the theme file format and its loading, the font system), in a new `silica-theme` crate with no GPU types;
+  - theme *GPU resources* (the uploaded atlas), which only the renderer in `silica-gui` needs.
+
+  `Gui` should then be constructible in a test with fonts but no device. Move the theme format documentation (`theme/README.md`) into the crate's docs.
 - [ ] Add layout unit tests in `silica-layout`, covering:
   - every `Direction`, including the reverse directions;
   - `main_align` and `cross_align` for every `Align` value;
@@ -145,7 +148,8 @@ These change callback signatures everywhere, so they come first.
 - [ ] Let `Gui` render with a borrowed device, queue and target format, instead of a `silica_wgpu::Context` that owns the window surface. Split rendering into a prepare step (outside the render pass) and a render step (inside it).
 - [ ] Move `Context` (which owns the surface) out of `silica-wgpu` and into `silica-window`, and remove the blocking `pollster` start-up from the core crates.
 - [ ] Add a memory asset source to `silica-asset`, so apps can load themes and fonts from embedded or prefetched bytes. This also removes the last obstacle to building for the web.
-- [ ] Document the embedding contract: who owns the render pass, how unhandled input is returned, and how the game asks for redraws.
+- [ ] Built-in themes: embed the light and dark themes in `silica-theme` with `include_bytes!`, so apps (and the examples) need no theme files. The examples then no longer have to run from the workspace root.
+- [ ] Document the embedding contract: who owns the render pass, how unhandled input is returned, how the game asks for redraws, and how to stay self-contained (a built-in or embedded theme, bundled fonts, and `silica-theme` without the `system` feature).
 - [ ] Keep at least one embedding example in silica (a colored wgpu scene with a GUI overlay), so embedding is tested without the game.
 
 **Done when:** every existing widget is keyboard-operable, exposed to AccessKit and correct at 150% scale, and the game runs on the new embedding API.
@@ -160,12 +164,15 @@ See DESIGN.md, Theming, for the target design.
 
 - [ ] Replace the `Theme` trait methods for specific widgets (`draw_button(style, state)`) with typed roles of four kinds: color, surface, visual and metric. Visual roles have states (normal, hover, press, disabled, focused, toggled), and missing states are derived.
 - [ ] Fall back along the role name (`button.publish` → `button`).
-- [ ] Give each theme a variant (`light` or `dark`).
+- [ ] Give each theme a variant (`light` or `dark`), and let a theme come as a light and dark pair.
+- [ ] Switch themes at runtime with `Gui::set_theme`: validate the new theme against the app's role set (keeping the old theme on failure), then reshape all text and lay out again. Widgets hold roles, never values resolved from the theme.
+- [ ] Follow the system's light or dark preference in `silica-window` (winit's `Window::theme` and `ThemeChanged`), switching at runtime.
+- [ ] Fonts: a theme lists bundled font files, system font families, or both. Add the `system` cargo feature to `silica-theme`, and only with it (and when the host enables it) load system fonts and fall back to them for missing characters. Without it, loading a theme that names a system font fails with an error naming the font.
 - [ ] Theme extensions: apps load extension files on top of the base theme. A value can be a literal, a reference to another role, or a map of values for each variant.
 - [ ] Role sets: apps declare the roles they use, and theme loading fails with an error naming each missing role.
 - [ ] Define a new theme file format for the above, document it, and convert the light and dark themes.
 - [ ] Move hard-coded metrics into the theme: button minimum size, label font sizes, slider handle size, padding, gaps.
-- [ ] Move the semantic color type out of `silica-layout` and into `silica-gui`. Replace `Style::background_color`, `border_color` and `border` with surface roles (`panel`, `group`, `popup`, `field`). `silica-layout` then no longer depends on `silica-color`.
+- [ ] Move the semantic color type out of `silica-layout` and into `silica-theme`. Replace `Style::background_color`, `border_color` and `border` with surface roles (`panel`, `group`, `popup`, `field`). `silica-layout` then no longer depends on `silica-color`.
 - [ ] Remove the ways around the theme from UI-building APIs (`Color::Custom`, `LabelBuilder::color`). Keep literal colors only in APIs where the color is content (an image or swatch, for example).
 - [ ] Make buttons role-based (`button.confirm`, `button.delete`, or an app's own role) instead of using the closed `ButtonStyle` enum.
 - [ ] Use the theme's foreground state colors so disabled buttons dim their labels. Remove `draw_gutter` or use it.
@@ -207,6 +214,20 @@ See DESIGN.md, Theming, for the target design.
 
 ---
 
+## Phase 8: Linux desktop integration
+
+**Goal:** silica works as a toolkit for Linux desktop applications. Apps follow the user's theme and desktop preferences without bundling a theme, and users can install their own themes.
+
+Everything here is behind the `system` feature of `silica-theme` (see DESIGN.md, Theming), so embedded apps never touch the system.
+
+- [ ] System themes: find installed themes in the standard data directories (system-wide and per-user), so users can install custom themes. Decide the directory layout and how themes are named.
+- [ ] A per-user setting, shared by all silica apps, for the chosen theme, and a way to change it (a small settings app or a command-line tool). Apps switch at runtime when it changes.
+- [ ] Desktop preferences from the XDG desktop portal (color scheme, accent color, contrast), applied on top of the system theme and followed at runtime.
+- [ ] Use the desktop's configured UI font (through fontconfig) when the system theme asks for the system font.
+- [ ] Theme authoring guide, and a tool that checks a theme defines every built-in role, so theme authors find mistakes before users do.
+
+---
+
 ## Non-goals
 
-See DESIGN.md, Scope. In short: no CSS-like styling, no absolute positioning, no animation framework, no rich text editing beyond multi-line plain text with attributes, and no mobile platforms. The web isn't a supported target, but the core crates are kept buildable for it.
+See DESIGN.md, Scope. In short: no imitation of native widget appearance, no CSS-like styling, no absolute positioning, no animation framework, no rich text editing beyond multi-line plain text with attributes, and no mobile platforms. The web isn't a supported target, but the core crates are kept buildable for it.
