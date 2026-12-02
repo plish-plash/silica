@@ -75,7 +75,9 @@ The phases are listed in the order they should be done. Within a phase, tasks ar
   - negative gaps, while they still exist.
 
   They are in `silica-layout/src/tests.rs`. Tests of behavior that DESIGN.md specifies but the code doesn't implement yet (remainder pixels from `grow`, grid row heights) are `#[ignore]`d with the Phase 3 item that fixes them; run them with `cargo test -p silica-layout -- --ignored`.
-- [ ] Add input tests in `silica-gui`: build a tree, feed synthetic `InputEvent`s, and assert on hover, press and click state, `Block`/`Grab` behavior, the unhandled event that is returned, and dispatch order between overlapping widgets.
+- [x] Add input tests in `silica-gui`: build a tree, feed synthetic `InputEvent`s, and assert on hover, press and click state, `Block`/`Grab` behavior, the unhandled event that is returned, and dispatch order between overlapping widgets.
+
+  They are in `silica-gui/src/tests/input.rs`, with shared helpers (a test `Gui`, synthetic events, and a `Probe` widget that records what it sees) in `silica-gui/src/tests/mod.rs`.
 - [ ] Add event tests: callbacks are deferred, events queued by events run in the same `execute`, parameters are passed through correctly, and `request_redraw` / `request_layout` propagate.
 - [ ] Add tree tests: `add_child` re-parenting, `delete` and `delete_children`, `clear`, stale `WidgetId`s.
 - [ ] *(Later)* Rendering snapshot tests: render the gallery to an offscreen texture and compare it against a stored image, with a tolerance.
@@ -105,6 +107,7 @@ The phases are listed in the order they should be done. Within a phase, tasks ar
 - [ ] **Stale handles:** make every `Gui` accessor return `Option` (`get_style` and `get_area` currently `unwrap()`), and make the `WidgetId` convenience methods do nothing for deleted widgets.
 - [ ] **`grow` loses remainder pixels.** Free space is divided by the number of growing children, and the remainder is dropped, so the last child stops short of the end. Distribute the leftover pixels (DESIGN.md, Style and layout). Un-ignore `grow_distributes_remainder_pixels`.
 - [ ] **Grid rows take their height from the first child**, so a taller child in another column is squashed. Un-ignore `grid_row_fits_tallest_child`.
+- [ ] **Hotkey presses are returned to the host as unhandled.** A button activated by its hotkey returns `Pass` unless the pointer is over it, so the key event is also given back to the host. Un-ignore `hotkey_is_handled`.
 - [ ] **Dropdown:** validate that `labels.len() == options.len()` and that the index is in range, and replace the placeholder arrow.
 
 **Done when:** every item above is fixed and has a regression test.

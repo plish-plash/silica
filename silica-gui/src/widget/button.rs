@@ -351,6 +351,10 @@ impl Button {
             .build_toggle(gui, on_clicked)
     }
 
+    #[cfg(test)]
+    pub(crate) fn state(&self) -> ButtonState {
+        self.state
+    }
     /// Whether the button accepts input.
     pub fn enabled(&self) -> bool {
         self.state != ButtonState::Disable

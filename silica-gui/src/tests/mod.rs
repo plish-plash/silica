@@ -1,6 +1,8 @@
 //! Tests that run without a GPU device or a window.
 
-use std::{path::Path, rc::Rc};
+mod input;
+
+use std::{cell::RefCell, path::Path, rc::Rc};
 
 use silica_asset::DirectorySource;
 
@@ -17,11 +19,163 @@ fn theme() -> Rc<StandardTheme> {
     THEME.with(Rc::clone)
 }
 
-/// A GUI with the bundled light theme, laid out in a 800 × 600 area. No GPU device is needed.
+/// A GUI with the bundled light theme, laid out in an 800 × 600 area. No GPU device is needed.
 pub(crate) fn test_gui() -> Gui {
     let mut gui = Gui::new(theme());
     gui.set_area(Rect::new(Point::origin(), Size::new(800, 600)));
     gui
+}
+
+/// A synthetic keyboard event: a key press producing `Some(hotkey)`, or a release.
+#[derive(Debug, PartialEq)]
+pub(crate) struct Key(Option<Hotkey>);
+
+impl KeyboardEvent for Key {
+    fn to_hotkey(&self) -> Option<Hotkey> {
+        self.0
+    }
+}
+
+/// A synthetic mouse button event.
+#[derive(Debug, PartialEq)]
+pub(crate) struct Mouse {
+    primary: bool,
+    pressed: bool,
+}
+
+impl MouseButtonEvent for Mouse {
+    fn is_primary_button(&self) -> bool {
+        self.primary
+    }
+    fn is_pressed(&self) -> bool {
+        self.pressed
+    }
+}
+
+pub(crate) type Event = InputEvent<Key, Mouse>;
+
+impl std::fmt::Debug for Event {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            InputEvent::Keyboard(key) => write!(f, "Keyboard({key:?})"),
+            InputEvent::MouseMotion(point) => write!(f, "MouseMotion({point:?})"),
+            InputEvent::MouseButton(mouse) => write!(f, "MouseButton({mouse:?})"),
+            InputEvent::MouseWheel(delta) => write!(f, "MouseWheel({delta})"),
+        }
+    }
+}
+
+impl PartialEq for Event {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (InputEvent::Keyboard(a), InputEvent::Keyboard(b)) => a == b,
+            (InputEvent::MouseMotion(a), InputEvent::MouseMotion(b)) => a == b,
+            (InputEvent::MouseButton(a), InputEvent::MouseButton(b)) => a == b,
+            (InputEvent::MouseWheel(a), InputEvent::MouseWheel(b)) => a == b,
+            _ => false,
+        }
+    }
+}
+
+pub(crate) fn motion(x: i32, y: i32) -> Event {
+    InputEvent::MouseMotion(Point::new(x, y))
+}
+pub(crate) fn press() -> Event {
+    InputEvent::MouseButton(Mouse {
+        primary: true,
+        pressed: true,
+    })
+}
+pub(crate) fn release() -> Event {
+    InputEvent::MouseButton(Mouse {
+        primary: true,
+        pressed: false,
+    })
+}
+pub(crate) fn key(key: char) -> Event {
+    InputEvent::Keyboard(Key(Some(Hotkey::new(key))))
+}
+
+/// Routes `event`, runs the events it raised, and returns whether a redraw was requested and the unhandled event.
+pub(crate) fn send(gui: &mut Gui, event: Event) -> (bool, Option<Event>) {
+    let (executor, unhandled) = gui.handle_input(event);
+    let redraw = executor.needs_redraw();
+    executor.execute(gui);
+    (redraw, unhandled)
+}
+
+/// What a [`Probe`] saw: its name and the flags of the event.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Seen {
+    pub name: &'static str,
+    pub blocked: bool,
+    pub grabbed: bool,
+}
+
+pub(crate) type Log = Rc<RefCell<Vec<Seen>>>;
+
+/// A widget that records every event it sees, and responds with `respond`.
+pub(crate) struct Probe {
+    name: &'static str,
+    size: Size,
+    log: Log,
+    respond: fn(&GuiInput, &Area) -> InputAction,
+}
+
+impl Probe {
+    /// Passes every event.
+    pub fn pass(_: &GuiInput, _: &Area) -> InputAction {
+        InputAction::Pass
+    }
+    /// Blocks events when the pointer is over it, like a button.
+    pub fn block_over(input: &GuiInput, area: &Area) -> InputAction {
+        if !input.blocked && area.content_rect.contains(input.pointer) {
+            InputAction::Block
+        } else {
+            InputAction::Pass
+        }
+    }
+    /// Grabs every event.
+    pub fn grab(_: &GuiInput, _: &Area) -> InputAction {
+        InputAction::Grab
+    }
+
+    pub fn create(
+        gui: &mut Gui,
+        log: &Log,
+        name: &'static str,
+        size: Size,
+        respond: fn(&GuiInput, &Area) -> InputAction,
+    ) -> WidgetId<Probe> {
+        gui.create_widget(
+            Style::default(),
+            Probe {
+                name,
+                size,
+                log: log.clone(),
+                respond,
+            },
+        )
+    }
+}
+impl Widget for Probe {
+    fn measure(&mut self, _available_space: Size) -> Size {
+        self.size
+    }
+    fn input(&mut self, input: &GuiInput, _executor: &mut EventExecutor, area: &Area) -> InputAction {
+        self.log.borrow_mut().push(Seen {
+            name: self.name,
+            blocked: input.blocked,
+            grabbed: input.grabbed,
+        });
+        (self.respond)(input, area)
+    }
+    fn draw(&mut self, _renderer: &mut render::GuiRenderer, _area: &Area) {}
+}
+
+/// The names of the probes that saw events, in order, and clears the log.
+pub(crate) fn take_names(log: &Log) -> Vec<&'static str> {
+    log.borrow_mut().drain(..).map(|seen| seen.name).collect()
 }
 
 #[test]

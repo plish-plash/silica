@@ -86,7 +86,7 @@ pub use crate::{theme::Theme, widget::*};
 /// A keyboard shortcut that activates a button.
 ///
 /// This is a character plus modifiers. DESIGN.md plans to replace it with a typed key (ROADMAP Phase 4.0).
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Hotkey {
     /// The character the key produces.
     pub key: char,
