@@ -168,7 +168,6 @@ fn handlers_change_the_gui() {
     let label = Label::create(&mut gui, "Before");
     let button = Button::create(&mut gui, "Go", move |mut context| {
         label.set_text(context.gui(), "After");
-        context.gui().request_layout();
     });
     let root = NodeBuilder::new().child(label).child(button).build(&mut gui);
     gui.set_root(root);
@@ -177,7 +176,8 @@ fn handlers_change_the_gui() {
     let center = gui.get_area(button).content_rect.center();
     send(&mut gui, InputEvent::MouseMotion(center));
     send(&mut gui, press());
-    // A layout requested by a handler is still pending after `execute`, so the host knows to draw a frame.
+    // Setting a label's text requests layout, which is still pending after `execute`, so the host knows to draw a
+    // frame.
     assert!(gui.needs_layout());
 }
 

@@ -181,6 +181,9 @@ impl Label {
     }
 
     /// Replaces the text, keeping the attributes.
+    ///
+    /// This doesn't request layout, because the label can't reach its [`Gui`]. Prefer [`WidgetId<Label>::set_text`],
+    /// which does.
     pub fn set_text(&mut self, text: &str) {
         self.buffer.set_text(text, &self.attrs, Shaping::Advanced, self.align);
     }
@@ -250,19 +253,19 @@ impl Widget for Label {
     }
 }
 impl WidgetId<Label> {
-    /// Replaces the text. Does nothing if the label has been deleted.
-    ///
-    /// This doesn't request layout yet (ROADMAP Phase 3). If the text's size may change, call
-    /// [`Gui::request_layout`].
+    /// Replaces the text, and requests layout, since the text's size may change. Does nothing if the label has been
+    /// deleted.
     pub fn set_text(&self, gui: &mut Gui, text: &str) {
         if let Some(label) = gui.get_widget_mut(*self) {
             label.set_text(text);
+            gui.request_layout();
         }
     }
     /// Replaces the text and its color. Does nothing if the label has been deleted. See [`set_text`](Self::set_text).
     pub fn set_text_and_color(&self, gui: &mut Gui, text: &str, color: Option<Rgba>) {
         if let Some(label) = gui.get_widget_mut(*self) {
             label.set_text_and_color(text, color);
+            gui.request_layout();
         }
     }
     /// Replaces the text with attributed spans. Does nothing if the label has been deleted. See
@@ -273,6 +276,7 @@ impl WidgetId<Label> {
     {
         if let Some(label) = gui.get_widget_mut(*self) {
             label.set_rich_text(spans);
+            gui.request_layout();
         }
     }
 }

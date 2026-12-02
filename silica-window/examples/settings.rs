@@ -66,12 +66,6 @@ fn minutes_text(minutes: u32) -> String {
     }
 }
 
-/// Sets a label's text. Labels don't request layout themselves yet, and new text may have a different size.
-fn set_label(gui: &mut Gui, label: WidgetId<Label>, text: &str) {
-    label.set_text(gui, text);
-    gui.request_layout();
-}
-
 /// A form row: a label on the left and a control pushed to the right edge.
 fn row(gui: &mut Gui, label: &str, control: impl Into<NodeId>) -> NodeId {
     let label = LabelBuilder::new(label)
@@ -111,7 +105,7 @@ fn build_gui(gui: &mut Gui) -> NodeId {
             let settings = settings.clone();
             move |mut context: EventContext, value: bool| {
                 change(&mut settings.borrow_mut(), value);
-                set_label(context.gui(), status, "You have unsaved changes.");
+                status.set_text(context.gui(), "You have unsaved changes.");
             }
         }
     };
@@ -126,7 +120,7 @@ fn build_gui(gui: &mut Gui) -> NodeId {
             let settings = settings.clone();
             move |mut context, language| {
                 settings.borrow_mut().language = language;
-                set_label(context.gui(), status, "You have unsaved changes.");
+                status.set_text(context.gui(), "You have unsaved changes.");
             }
         },
     );
@@ -142,8 +136,8 @@ fn build_gui(gui: &mut Gui) -> NodeId {
             let minutes = slider_to_minutes(value);
             settings.borrow_mut().autosave_minutes = minutes;
             let gui = context.gui();
-            set_label(gui, autosave_value, &minutes_text(minutes));
-            set_label(gui, status, "You have unsaved changes.");
+            autosave_value.set_text(gui, &minutes_text(minutes));
+            status.set_text(gui, "You have unsaved changes.");
         }
     });
     autosave_slider.set_value(gui, minutes_to_slider(initial.autosave_minutes));
@@ -160,7 +154,7 @@ fn build_gui(gui: &mut Gui) -> NodeId {
         .button_style(ButtonStyle::Delete)
         .label(gui, "Clear History")
         .build(gui, move |mut context| {
-            set_label(context.gui(), status, "History cleared.");
+            status.set_text(context.gui(), "History cleared.");
         });
     let general_rows = [
         row(gui, "Language", language),
@@ -222,7 +216,7 @@ fn build_gui(gui: &mut Gui) -> NodeId {
         .build(gui, move |mut context| {
             // A real app would write the settings to disk here.
             println!("Saved {:?}", settings.borrow());
-            set_label(context.gui(), status, "Settings saved.");
+            status.set_text(context.gui(), "Settings saved.");
         });
     let buttons = NodeBuilder::new()
         .modify_style(|style| {

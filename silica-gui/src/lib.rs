@@ -691,8 +691,9 @@ impl Gui {
     pub fn needs_layout(&self) -> bool {
         self.needs_layout
     }
-    /// Marks the tree as needing layout. Call this after changing something that affects a widget's measured size,
-    /// such as a label's text, until widgets do it themselves (ROADMAP Phase 4.1).
+    /// Marks the tree as needing layout. Call this after changing something that affects a widget's measured size
+    /// directly on the widget, rather than through its `WidgetId` methods, until widgets can do it themselves (ROADMAP
+    /// Phase 4.1).
     pub fn request_layout(&mut self) {
         self.needs_layout = true;
     }

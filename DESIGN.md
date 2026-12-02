@@ -177,7 +177,7 @@ How a change is signaled:
 
 Layout currently covers the whole tree. A later optimization can limit it to the changed node and its ancestors, up to the first ancestor whose size can't change.
 
-> **Current state:** handlers request a redraw through their executor, and `execute` returns whether one was requested. `Label::set_text` doesn't request layout (Phase 3). The general model arrives in Phase 4.1.
+> **Current state:** handlers request a redraw through their executor, and `execute` returns whether one was requested. The `WidgetId<Label>` setters request layout for the whole tree. The general model arrives in Phase 4.1.
 
 ### Input
 The host converts platform events into silica input events and passes them to `Gui`. Each event is routed in one of two ways.
