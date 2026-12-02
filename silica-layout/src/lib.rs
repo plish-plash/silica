@@ -9,14 +9,14 @@
 //!
 //! Layout runs in two passes over integer pixels:
 //!
-//! 1. [`measure`] runs bottom-up. Each node's size is the larger of its children's combined size and its widget's
-//!    intrinsic size, clamped to [`Style::min_size`] and [`Style::max_size`], plus its margin, border and padding. It
-//!    is stored in [`Area::measured_size`].
+//! 1. [`measure`] runs bottom-up. Each node is offered some space as [`SizeLimit`], in which an axis may be unbounded.
+//!    Its size is the larger of its children's combined size and its widget's intrinsic size, clamped to
+//!    [`Style::min_size`] and [`Style::max_size`], plus its margin, border and padding. It is stored in
+//!    [`Area::measured_size`].
 //! 2. [`layout`] runs top-down. Each container gives its children rectangles according to its [`Layout`], and each node
 //!    stores its final rectangles in its [`Area`].
 //!
-//! There is no absolute positioning: a node's position always comes from its parent's layout. An axis equal to
-//! `i32::MAX` means "unbounded".
+//! There is no absolute positioning: a node's position always comes from its parent's layout.
 //!
 //! # Box model
 //!
@@ -32,7 +32,7 @@
 //!
 //! struct Fixed(Size);
 //! impl LayoutWidget for Fixed {
-//!     fn measure(&mut self, _available_space: Size) -> Size {
+//!     fn measure(&mut self, _available_space: SizeLimit) -> Size {
 //!         self.0
 //!     }
 //!     fn layout(&mut self, _area: &Area) {}
@@ -84,12 +84,109 @@ pub struct Pixel;
 pub type Point = euclid::Point2D<i32, Pixel>;
 /// An offset in layout coordinates.
 pub type Vector = euclid::Vector2D<i32, Pixel>;
-/// A size in pixels. An axis equal to `i32::MAX` means "unbounded".
+/// A size in pixels.
 pub type Size = euclid::Size2D<i32, Pixel>;
 /// A rectangle in layout coordinates.
 pub type Rect = euclid::Rect<i32, Pixel>;
 /// Per-side widths (top, right, bottom, left), used for margin, border and padding.
 pub type SideOffsets = euclid::SideOffsets2D<i32, Pixel>;
+
+/// A limit on the size along one axis: at most a number of pixels, or unbounded.
+///
+/// Arithmetic on a limit keeps [`Unbounded`](Self::Unbounded) unbounded, so taking margins or gaps away from
+/// unbounded space can't turn it into a very large number that is then treated as a real limit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Limit {
+    /// At most this many pixels. Layout never makes this negative.
+    Max(i32),
+    /// No limit.
+    Unbounded,
+}
+
+impl Limit {
+    /// The maximum number of pixels, or `None` if unbounded.
+    pub fn bound(self) -> Option<i32> {
+        match self {
+            Limit::Max(max) => Some(max),
+            Limit::Unbounded => None,
+        }
+    }
+    /// The limit after `pixels` are taken away, stopping at zero. Unbounded stays unbounded.
+    pub fn shrink(self, pixels: i32) -> Self {
+        match self {
+            Limit::Max(max) => Limit::Max((max - pixels).max(0)),
+            Limit::Unbounded => Limit::Unbounded,
+        }
+    }
+    /// The tighter of the two limits.
+    pub fn min(self, other: Self) -> Self {
+        match (self, other) {
+            (Limit::Max(a), Limit::Max(b)) => Limit::Max(a.min(b)),
+            (Limit::Max(max), Limit::Unbounded) | (Limit::Unbounded, Limit::Max(max)) => Limit::Max(max),
+            (Limit::Unbounded, Limit::Unbounded) => Limit::Unbounded,
+        }
+    }
+    /// The limit raised to at least `pixels`. Unbounded stays unbounded.
+    pub fn at_least(self, pixels: i32) -> Self {
+        match self {
+            Limit::Max(max) => Limit::Max(max.max(pixels)),
+            Limit::Unbounded => Limit::Unbounded,
+        }
+    }
+    /// `pixels`, reduced to the limit if it is larger.
+    pub fn clamp(self, pixels: i32) -> i32 {
+        match self {
+            Limit::Max(max) => pixels.min(max),
+            Limit::Unbounded => pixels,
+        }
+    }
+}
+
+/// A [`Limit`] on each axis: the space offered to a node while measuring, or a maximum size.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SizeLimit {
+    /// The limit on the width.
+    pub width: Limit,
+    /// The limit on the height.
+    pub height: Limit,
+}
+
+impl SizeLimit {
+    /// No limit on either axis.
+    pub const UNBOUNDED: SizeLimit = SizeLimit::new(Limit::Unbounded, Limit::Unbounded);
+
+    /// A size limit with the given width and height limits.
+    pub const fn new(width: Limit, height: Limit) -> Self {
+        SizeLimit { width, height }
+    }
+    /// The limits after `size` is taken away from each axis, stopping at zero.
+    pub fn shrink(self, size: Size) -> Self {
+        SizeLimit::new(self.width.shrink(size.width), self.height.shrink(size.height))
+    }
+    /// The tighter limit on each axis.
+    pub fn min(self, other: Self) -> Self {
+        SizeLimit::new(self.width.min(other.width), self.height.min(other.height))
+    }
+    /// The limits raised to at least `size` on each axis.
+    pub fn at_least(self, size: Size) -> Self {
+        SizeLimit::new(self.width.at_least(size.width), self.height.at_least(size.height))
+    }
+    /// `size`, reduced to the limits on each axis.
+    pub fn clamp(self, size: Size) -> Size {
+        Size::new(self.width.clamp(size.width), self.height.clamp(size.height))
+    }
+    /// Whether either axis is limited to zero pixels or fewer, so nothing fits.
+    pub fn is_empty(self) -> bool {
+        self.width.bound().is_some_and(|max| max <= 0) || self.height.bound().is_some_and(|max| max <= 0)
+    }
+}
+
+impl From<Size> for SizeLimit {
+    /// A limit of exactly `size` on each axis.
+    fn from(size: Size) -> Self {
+        SizeLimit::new(Limit::Max(size.width), Limit::Max(size.height))
+    }
+}
 
 /// A semantic color, resolved to an actual color by the theme when drawing.
 ///
@@ -148,7 +245,7 @@ impl Layout {
         nodes: &mut SlotMap<Id, Node<Id, Widget>>,
         children: &SecondaryMap<Id, Vec<Id>>,
         id: Id,
-        available_space: Size,
+        available_space: SizeLimit,
     ) -> Size {
         match self {
             Layout::None => Size::zero(),
@@ -293,8 +390,8 @@ pub struct Style {
 
     /// The minimum size of the content box (excluding padding, border and margin).
     pub min_size: Size,
-    /// The maximum size of the content box (excluding padding, border and margin). `i32::MAX` means no limit.
-    pub max_size: Size,
+    /// The maximum size of the content box (excluding padding, border and margin).
+    pub max_size: SizeLimit,
     /// Whether the node takes a share of its parent's free space along the parent's main axis (see [`Layout`]).
     pub grow: bool,
     /// For each axis, whether the children may be larger than the node. On an axis with overflow, children are
@@ -335,7 +432,7 @@ impl Style {
         Size::new(offsets.horizontal(), offsets.vertical())
     }
     fn apply_min_max(&self, size: Size) -> Size {
-        size.max(self.min_size).min(self.max_size)
+        self.max_size.clamp(size.max(self.min_size))
     }
 }
 impl Default for Style {
@@ -345,7 +442,7 @@ impl Default for Style {
             background_color: None,
             border_color: Some(Color::Border),
             min_size: Size::zero(),
-            max_size: Size::new(i32::MAX, i32::MAX),
+            max_size: SizeLimit::UNBOUNDED,
             grow: false,
             overflow: BoolVector2D { x: false, y: false },
             layout: Layout::default(),
@@ -395,9 +492,9 @@ pub trait LayoutWidget {
     ///
     /// - It may be called several times in one layout pass with different constraints, and must return the same result
     ///   for the same input.
-    /// - An axis equal to `i32::MAX` is unbounded, and the widget must still return a finite size for it.
+    /// - An axis may be [`Limit::Unbounded`], and the widget must still return a finite size for it.
     /// - The final [`Area`] may be larger or smaller than any size returned here.
-    fn measure(&mut self, available_space: Size) -> Size;
+    fn measure(&mut self, available_space: SizeLimit) -> Size;
     /// Called once per layout pass with the node's final area, unless the node is hidden. Cache anything that
     /// depends on the final size here.
     fn layout(&mut self, area: &Area);
@@ -442,23 +539,32 @@ impl<Id, Widget> Default for Node<Id, Widget> {
 /// Measures `id` and its subtree bottom-up, storing each node's [`Area::measured_size`] and
 /// [`Area::children_size`], and returns `id`'s measured size.
 ///
-/// `available_space` is the space the parent offers, including margin, border and padding. An axis equal to
-/// `i32::MAX` is unbounded.
+/// `available_space` is the space the parent offers, including margin, border and padding.
 pub fn measure<Id: Key, Widget: LayoutWidget>(
     nodes: &mut SlotMap<Id, Node<Id, Widget>>,
     children: &SecondaryMap<Id, Vec<Id>>,
     id: Id,
-    mut available_space: Size,
+    available_space: SizeLimit,
 ) -> Size {
-    let node = &nodes[id];
-    let box_size = node.style.box_size();
-    available_space = node.style.apply_min_max(available_space - box_size);
-    let mut size = node.style.layout.measure(
-        nodes,
-        children,
-        id,
-        node.style.overflow.select_size(Size::splat(i32::MAX), available_space),
+    let style = &nodes[id].style;
+    let box_size = style.box_size();
+    let available_space = available_space
+        .shrink(box_size)
+        .at_least(style.min_size)
+        .min(style.max_size);
+    let children_space = SizeLimit::new(
+        if style.overflow.x {
+            Limit::Unbounded
+        } else {
+            available_space.width
+        },
+        if style.overflow.y {
+            Limit::Unbounded
+        } else {
+            available_space.height
+        },
     );
+    let mut size = style.layout.measure(nodes, children, id, children_space);
     let node = &mut nodes[id];
     node.area.children_size = size;
     size = node.style.overflow.select_size(Size::zero(), size);
@@ -508,7 +614,7 @@ pub fn measure_and_layout<Id: Key, Widget: LayoutWidget>(
     mut rect: Rect,
     shrink: bool,
 ) {
-    let size = measure(nodes, children, id, rect.size);
+    let size = measure(nodes, children, id, rect.size.into());
     if shrink {
         rect.size = size;
     }

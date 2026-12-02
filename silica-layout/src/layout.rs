@@ -30,7 +30,7 @@ impl BoxLayout {
         nodes: &mut SlotMap<Id, Node<Id, Widget>>,
         children: &SecondaryMap<Id, Vec<Id>>,
         id: Id,
-        mut available_space: Size,
+        mut available_space: SizeLimit,
     ) -> Size {
         let child_ids = if let Some(child_ids) = children.get(id) {
             child_ids
@@ -44,18 +44,14 @@ impl BoxLayout {
         for child_id in child_ids.iter() {
             let child_size = measure(nodes, children, *child_id, available_space);
             if direction.horizontal() {
-                if available_space.width != i32::MAX {
-                    available_space.width -= child_size.width + gap;
-                }
+                available_space.width = available_space.width.shrink(child_size.width + gap);
                 if size.width > 0 {
                     size.width += gap;
                 }
                 size.width += child_size.width;
                 size.height = size.height.max(child_size.height);
             } else {
-                if available_space.height != i32::MAX {
-                    available_space.height -= child_size.height + gap;
-                }
+                available_space.height = available_space.height.shrink(child_size.height + gap);
                 size.width = size.width.max(child_size.width);
                 if size.height > 0 {
                     size.height += gap;
@@ -133,7 +129,7 @@ impl StackLayout {
         nodes: &mut SlotMap<Id, Node<Id, Widget>>,
         children: &SecondaryMap<Id, Vec<Id>>,
         id: Id,
-        available_space: Size,
+        available_space: SizeLimit,
     ) -> Size {
         let mut size = Size::zero();
         if let Some(child_ids) = children.get(id) {
@@ -176,7 +172,7 @@ impl GridLayout {
         nodes: &mut SlotMap<Id, Node<Id, Widget>>,
         children: &SecondaryMap<Id, Vec<Id>>,
         id: Id,
-        mut available_space: Size,
+        mut available_space: SizeLimit,
         columns: usize,
     ) -> Size {
         let child_ids = if let Some(child_ids) = children.get(id) {
@@ -197,18 +193,14 @@ impl GridLayout {
                 nodes[child_ids[i]].area.measured_size = child_size;
             }
             if direction.horizontal() {
-                if available_space.width != i32::MAX {
-                    available_space.width -= child_size.width + gap;
-                }
+                available_space.width = available_space.width.shrink(child_size.width + gap);
                 if size.width > 0 {
                     size.width += gap;
                 }
                 size.width += child_size.width;
                 size.height = size.height.max(child_size.height);
             } else {
-                if available_space.height != i32::MAX {
-                    available_space.height -= child_size.height + gap;
-                }
+                available_space.height = available_space.height.shrink(child_size.height + gap);
                 size.width = size.width.max(child_size.width);
                 if size.height > 0 {
                     size.height += gap;

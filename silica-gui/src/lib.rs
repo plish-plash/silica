@@ -382,11 +382,11 @@ pub trait Widget: Upcast + 'static {
     ///
     /// - It may be called several times in one layout pass with different constraints, and must return the same result
     ///   for the same input.
-    /// - An axis equal to `i32::MAX` is unbounded, and the widget must still return a finite size for it.
+    /// - An axis may be [`Limit::Unbounded`], and the widget must still return a finite size for it.
     /// - The final area may be larger or smaller than any size returned here.
     ///
     /// The default returns zero, so the node's size comes from its style and children.
-    fn measure(&mut self, available_space: Size) -> Size {
+    fn measure(&mut self, available_space: SizeLimit) -> Size {
         Size::zero()
     }
     /// Called once per layout pass with the node's final area, unless the node is hidden. Cache anything that depends
@@ -424,7 +424,7 @@ impl<T: Widget> Upcast for T {
     }
 }
 impl LayoutWidget for Box<dyn Widget> {
-    fn measure(&mut self, available_space: Size) -> Size {
+    fn measure(&mut self, available_space: SizeLimit) -> Size {
         Widget::measure(self.as_mut(), available_space)
     }
     fn layout(&mut self, area: &Area) {
@@ -723,7 +723,7 @@ impl Gui {
     fn layout_popup(&mut self, index: usize) {
         let Popup { node, point } = self.popups[index];
         let bounds = self.layout_area;
-        let size = measure(&mut self.nodes, &self.children, node, bounds.size).min(bounds.size);
+        let size = measure(&mut self.nodes, &self.children, node, bounds.size.into()).min(bounds.size);
         let origin = Point::new(
             point.x.min(bounds.max_x() - size.width).max(bounds.min_x()),
             point.y.min(bounds.max_y() - size.height).max(bounds.min_y()),

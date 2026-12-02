@@ -13,13 +13,13 @@ use crate::*;
 struct Fixed {
     size: Size,
     /// The `available_space` of the last `measure` call.
-    available: Option<Size>,
+    available: Option<SizeLimit>,
     /// The content rect of the last `layout` call.
     laid_out: Option<Rect>,
 }
 
 impl LayoutWidget for Fixed {
-    fn measure(&mut self, available_space: Size) -> Size {
+    fn measure(&mut self, available_space: SizeLimit) -> Size {
         self.available = Some(available_space);
         self.size
     }
@@ -352,7 +352,7 @@ fn max_size() {
     let mut tree = Tree::default();
     let a = tree.leaf_with(
         style(|s| {
-            s.max_size = Size::new(15, 5);
+            s.max_size = Size::new(15, 5).into();
             s.padding = SideOffsets::new_all_same(2);
         }),
         20,
@@ -364,14 +364,17 @@ fn max_size() {
     assert_eq!(tree.area(a).measured_size, Size::new(19, 9));
     assert_eq!(tree.rect(a), rect(2, 2, 15, 5));
     // The widget is offered at most the maximum size.
-    assert_eq!(tree.widget(a).available, Some(Size::new(15, 5)));
+    assert_eq!(tree.widget(a).available, Some(Size::new(15, 5).into()));
 }
 
 #[test]
 fn max_size_limits_children() {
     let mut tree = Tree::default();
     let a = tree.leaf(80, 10);
-    let parent = tree.container(style(|s| s.max_size = Size::new(50, i32::MAX)), &[a]);
+    let parent = tree.container(
+        style(|s| s.max_size = SizeLimit::new(Limit::Max(50), Limit::Unbounded)),
+        &[a],
+    );
     let root = tree.container(style(|s| s.cross_align = Align::Start), &[parent]);
     tree.layout(root, 100, 50);
     assert_eq!(tree.area(parent).measured_size, Size::new(50, 10));
@@ -395,7 +398,7 @@ fn margin_border_padding() {
     assert_eq!(tree.rect(root), rect(6, 6, 88, 38));
     assert_eq!(tree.area(root).background_rect, rect(3, 3, 94, 44));
     // The widget is offered the space inside the box.
-    assert_eq!(tree.widget(root).available, Some(Size::new(88, 38)));
+    assert_eq!(tree.widget(root).available, Some(Size::new(88, 38).into()));
 }
 
 #[test]
@@ -450,7 +453,7 @@ fn overflow() {
     assert_eq!(tree.area(scroll).measured_size, Size::new(20, 0));
     assert_eq!(tree.area(scroll).children_size, Size::new(20, 120));
     // Children are measured with unbounded space on that axis, and laid out past the end of the parent.
-    assert_eq!(tree.widget(children[0]).available.unwrap().height, i32::MAX);
+    assert_eq!(tree.widget(children[0]).available.unwrap().height, Limit::Unbounded);
     assert_eq!(tree.rect(children[2]), rect(0, 80, 20, 40));
 }
 
@@ -658,4 +661,44 @@ fn negative_gap_overlaps_children() {
     assert_eq!(tree.area(root).measured_size, Size::new(45, 10));
     assert_eq!(tree.rect(a), rect(0, 0, 20, 50));
     assert_eq!(tree.rect(b), rect(15, 0, 30, 50));
+}
+
+// Limits
+
+#[test]
+fn unbounded_survives_box_model() {
+    let mut tree = Tree::default();
+    let a = tree.leaf_with(
+        style(|s| {
+            s.margin = SideOffsets::new_all_same(3);
+            s.padding = SideOffsets::new_all_same(5);
+        }),
+        20,
+        10,
+    );
+    let scroll = tree.container(
+        style(|s| {
+            s.direction = Direction::Column;
+            s.overflow = BoolVector2D { x: false, y: true };
+            s.gap = 4;
+        }),
+        &[a],
+    );
+    tree.layout(scroll, 100, 50);
+    assert_eq!(
+        tree.widget(a).available,
+        Some(SizeLimit::new(Limit::Max(84), Limit::Unbounded))
+    );
+}
+
+#[test]
+fn limit_arithmetic() {
+    assert_eq!(Limit::Max(10).shrink(4), Limit::Max(6));
+    assert_eq!(Limit::Max(10).shrink(40), Limit::Max(0));
+    assert_eq!(Limit::Unbounded.shrink(i32::MAX), Limit::Unbounded);
+    assert_eq!(Limit::Unbounded.min(Limit::Max(3)), Limit::Max(3));
+    assert_eq!(Limit::Max(2).at_least(5), Limit::Max(5));
+    assert_eq!(Limit::Unbounded.at_least(5), Limit::Unbounded);
+    assert_eq!(Limit::Max(7).clamp(9), 7);
+    assert_eq!(Limit::Unbounded.clamp(9), 9);
 }

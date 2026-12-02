@@ -43,7 +43,7 @@ fn scrolled_buttons(gui: &mut Gui) -> (WidgetId<ScrollArea>, Vec<WidgetId<Button
         gui,
         Style {
             min_size: size,
-            max_size: size,
+            max_size: size.into(),
             direction: Direction::Column,
             ..Default::default()
         },

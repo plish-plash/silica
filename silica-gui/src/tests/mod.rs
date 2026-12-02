@@ -163,7 +163,7 @@ impl Probe {
     }
 }
 impl Widget for Probe {
-    fn measure(&mut self, _available_space: Size) -> Size {
+    fn measure(&mut self, _available_space: SizeLimit) -> Size {
         self.size
     }
     fn input(&mut self, input: &GuiInput, _executor: &mut EventExecutor, area: &Area) -> InputAction {
@@ -204,7 +204,7 @@ fn label_draws_text_wrapped_as_measured() {
     let root = NodeBuilder::new()
         .modify_style(|style| {
             style.cross_align = Align::Start;
-            style.max_size = Size::new(150, i32::MAX);
+            style.max_size = SizeLimit::new(Limit::Max(150), Limit::Unbounded);
         })
         .child(label)
         .build(&mut gui);

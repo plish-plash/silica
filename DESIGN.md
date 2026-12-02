@@ -126,7 +126,7 @@ A widget implements four responsibilities. The contracts are part of the design.
 
 - **`measure(available_space) -> Size`:** returns the widget's intrinsic content size.
   - It may be called several times in one layout pass, with different constraints, and must return the same result for the same input.
-  - An axis equal to `i32::MAX` is unbounded. A widget must still return a finite size for it.
+  - The available space is a `SizeLimit`: each axis is either a number of pixels or unbounded, so arithmetic on it can't turn "unbounded" into a large number. A widget must still return a finite size for an unbounded axis.
   - The widget must not assume that the final layout area equals any size it returned.
 - **`layout(area)`:** called once per layout pass with the final `Area`. Widgets cache anything that depends on their final size here.
 - **Input:** called for every routed event, including events another widget has already consumed (so the widget can clear its hover state). Returns whether it consumed the event. See [Input](#input).

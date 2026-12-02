@@ -208,20 +208,12 @@ impl Label {
     }
 }
 impl Widget for Label {
-    fn measure(&mut self, available_space: Size) -> Size {
+    fn measure(&mut self, available_space: SizeLimit) -> Size {
         if available_space.is_empty() {
             return Size::zero();
         }
-        let width_constraint = if available_space.width == i32::MAX {
-            None
-        } else {
-            Some(available_space.width as f32)
-        };
-        let height_constraint = if available_space.height == i32::MAX {
-            None
-        } else {
-            Some(available_space.height as f32)
-        };
+        let width_constraint = available_space.width.bound().map(|width| width as f32);
+        let height_constraint = available_space.height.bound().map(|height| height as f32);
         self.buffer.set_size(width_constraint, height_constraint);
         self.buffer
             .shape_until_scroll(&mut self.font_system.borrow_mut(), false);
