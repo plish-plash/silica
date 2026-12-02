@@ -80,7 +80,7 @@ pub use silica_theme::FontSystem;
 use silica_wgpu::{Context, ImmediateBatcher, Texture, draw::draw_border, wgpu};
 use slotmap::{SecondaryMap, SlotMap, new_key_type};
 
-use crate::render::GuiRenderer;
+use crate::render::{GuiRenderer, View};
 pub use crate::{theme::Theme, widget::*};
 
 /// A keyboard shortcut that activates a button.
@@ -147,7 +147,10 @@ pub struct GuiInput {
     pub blocked: bool,
     /// This event is being delivered only to the node that grabbed input (see [`InputAction::Grab`]).
     pub grabbed: bool,
-    /// The last known pointer position.
+    /// The last known pointer position, in the layout coordinates of the widget receiving the event: the offsets of
+    /// the scroll areas it is inside are already removed, so compare it with the widget's [`Area`] directly. If the
+    /// pointer is outside those scroll areas' clip regions, the event is marked [`blocked`](Self::blocked) for the
+    /// widget.
     pub pointer: Point,
     /// Whether the primary button is held down.
     pub button_pressed: bool,
@@ -801,45 +804,83 @@ impl Gui {
         self.batcher = Some(renderer.batcher);
     }
 
+    /// The view the children of `node` are seen through.
+    fn child_view(node: &Node, view: View) -> View {
+        match node.widget.as_ref().and_then(|widget| widget.scroll_offset(&node.area)) {
+            Some(offset) => view.enter(node.area.content_rect, offset),
+            None => view,
+        }
+    }
+    /// The view `id` is seen through: the combination of the scroll areas among its ancestors.
+    fn view_of(&self, id: NodeId) -> View {
+        let mut ancestors = Vec::new();
+        let mut node = id;
+        while let Some(parent) = self.parents.get(node) {
+            ancestors.push(*parent);
+            node = *parent;
+        }
+        ancestors.iter().rev().fold(View::default(), |view, ancestor| {
+            Self::child_view(&self.nodes[*ancestor], view)
+        })
+    }
+    #[allow(clippy::too_many_arguments)]
     fn dispatch_input_event(
         id: NodeId,
+        view: View,
         nodes: &mut SlotMap<NodeId, Node>,
         children: &SecondaryMap<NodeId, Vec<NodeId>>,
         input: &mut GuiInput,
         grabbed_node: &mut Option<NodeId>,
         executor: &mut EventExecutor,
     ) {
-        if nodes.get(id).unwrap().area.hidden {
+        let node = nodes.get(id).unwrap();
+        if node.area.hidden {
             return;
         }
         if let Some(node_children) = children.get(id) {
+            let child_view = Self::child_view(node, view);
             for child in node_children.iter().rev() {
-                Self::dispatch_input_event(*child, nodes, children, input, grabbed_node, executor);
+                Self::dispatch_input_event(*child, child_view, nodes, children, input, grabbed_node, executor);
             }
         }
+        // The node sees the pointer in its own layout coordinates. Outside the clip, the pointer isn't over anything,
+        // which widgets already handle for blocked events.
+        let pointer = input.pointer;
+        let blocked = input.blocked;
+        input.pointer = pointer - view.offset;
+        input.blocked |= !view.contains(pointer);
         let node = nodes.get_mut(id).unwrap();
-        if let Some(widget) = node.widget.as_mut() {
+        let action = if let Some(widget) = node.widget.as_mut() {
             executor.current_node = id;
-            match widget.input(input, executor, &node.area) {
-                InputAction::Pass => {}
-                InputAction::Block => {
-                    input.blocked = true;
-                }
-                InputAction::Grab => {
-                    input.blocked = true;
-                    *grabbed_node = Some(id);
-                }
+            widget.input(input, executor, &node.area)
+        } else if !input.blocked
+            && node.style.background_color.is_some()
+            && node.area.background_rect.contains(input.pointer)
+        {
+            InputAction::Block
+        } else {
+            InputAction::Pass
+        };
+        input.pointer = pointer;
+        input.blocked = blocked;
+        match action {
+            InputAction::Pass => {}
+            InputAction::Block => {
+                input.blocked = true;
             }
-        } else if node.style.background_color.is_some() && node.area.background_rect.contains(input.pointer) {
-            input.blocked = true;
+            InputAction::Grab => {
+                input.blocked = true;
+                *grabbed_node = Some(id);
+            }
         }
     }
     /// Routes one input event to the widgets, and returns the events they raised and, if no widget consumed it, the
     /// input event itself.
     ///
     /// Routing is depth-first, children before their parent and later children before earlier ones, so the topmost
-    /// widget sees the event first. Every visible widget sees every event (see [`Widget::input`]). If a node grabbed
-    /// input, only that node and its children see the event. A container without a widget but with a background
+    /// widget sees the event first. Every visible widget sees every event (see [`Widget::input`]). Scroll areas move
+    /// and clip the pointer for the widgets inside them, as they do when drawing. If a node grabbed input, only that
+    /// node and its children see the event. A container without a widget but with a background
     /// consumes the event when the pointer is over it, so clicks don't fall through panels.
     ///
     /// The returned [`EventExecutor`] must be run with [`EventExecutor::execute`]. An unconsumed event can be used by
@@ -852,8 +893,10 @@ impl Gui {
         let mut executor = EventExecutor::new();
         if let Some(id) = self.grabbed_node.take() {
             self.input.grabbed = true;
+            let view = self.view_of(id);
             Self::dispatch_input_event(
                 id,
+                view,
                 &mut self.nodes,
                 &self.children,
                 &mut self.input,
@@ -863,6 +906,7 @@ impl Gui {
         } else {
             Self::dispatch_input_event(
                 self.root,
+                View::default(),
                 &mut self.nodes,
                 &self.children,
                 &mut self.input,

@@ -99,7 +99,7 @@ Tests are concise and each checks one piece of functionality or one regression. 
   `execute` now returns whether a redraw was requested during input or by a handler.
 - [x] **`Label::set_text` doesn't invalidate layout**, so its measured size goes stale. A short-term fix is for the `WidgetId<Label>` setters to call `request_layout`. The long-term fix is the invalidation model in Phase 4.
 - [x] **Label wrapping is inconsistent.** `measure` wraps to the available width, but `layout` clears the width when `align` is `None`, so the text is drawn unwrapped.
-- [ ] **Input ignores scrolling and clipping.** Hit-testing should apply the accumulated scroll offset and reject points outside the clip region.
+- [x] **Input ignores scrolling and clipping.** Hit-testing should apply the accumulated scroll offset and reject points outside the clip region.
 - [x] **Nested scroll areas.** Accumulate offsets, intersect each scissor with its parent's clip and with the surface, and avoid the `to_u32()` panic on negative coordinates.
   Widgets that scroll their children now say so with `Widget::scroll_offset`, and `Gui` pushes the scroll area for them. A scroll area also no longer moves content that fits.
 - [ ] **`ScrollAreaBuilder` with both scrollbars** silently drops the vertical one. Support both, and remove the `todo!()`.

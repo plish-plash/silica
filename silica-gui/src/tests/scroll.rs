@@ -1,5 +1,7 @@
 //! Scroll areas: nested clips and offsets, and pointer input inside scrolled content.
 
+use std::marker::PhantomData;
+
 use super::*;
 use crate::render::View;
 
@@ -30,4 +32,63 @@ fn scroll_offset_is_zero_when_content_fits() {
     assert_eq!(area.scroll_offset(&layout_area), Some(Vector::zero()));
     layout_area.children_size = Size::new(100, 300);
     assert_eq!(area.scroll_offset(&layout_area), Some(Vector::new(0, -200)));
+}
+
+/// A 200 × 100 scroll area holding five buttons, at the top left of a laid-out GUI. Returns the scroll area and the
+/// buttons.
+fn scrolled_buttons(gui: &mut Gui) -> (WidgetId<ScrollArea>, Vec<WidgetId<Button>>) {
+    let buttons: Vec<_> = (0..5).map(|i| Button::create(gui, &i.to_string(), |_| {})).collect();
+    let size = Size::new(200, 100);
+    let container = ScrollAreaBuilder::new(
+        gui,
+        Style {
+            min_size: size,
+            max_size: size,
+            direction: Direction::Column,
+            ..Default::default()
+        },
+    )
+    .children(buttons.iter().map(|button| NodeId::from(*button)))
+    .vertical_scroll(gui)
+    .build(gui);
+    let root = NodeBuilder::new()
+        .modify_style(|style| style.cross_align = Align::Start)
+        .child(container)
+        .build(gui);
+    gui.set_root(root);
+    gui.layout();
+    let area = WidgetId(gui.get_parent(buttons[0]).unwrap(), PhantomData);
+    (area, buttons)
+}
+
+fn hovered(gui: &Gui, button: WidgetId<Button>) -> bool {
+    gui.get_widget(button).unwrap().state() == ButtonState::Hover
+}
+
+#[test]
+fn pointer_input_follows_scrolling() {
+    let mut gui = test_gui();
+    let (area, buttons) = scrolled_buttons(&mut gui);
+    area.set_scroll(&mut gui, 1.0, true);
+    let offset = gui.get_widget(area).unwrap().scroll_offset(gui.get_area(area)).unwrap();
+    assert!(offset.y < 0);
+
+    // The last button is drawn moved up by the offset, and that is where the pointer finds it.
+    let last = gui.get_area(buttons[4]).content_rect.center() + offset;
+    send(&mut gui, InputEvent::MouseMotion(last));
+    assert!(hovered(&gui, buttons[4]));
+    assert!(buttons.iter().take(4).all(|button| !hovered(&gui, *button)));
+}
+
+#[test]
+fn pointer_input_is_clipped() {
+    let mut gui = test_gui();
+    let (area, buttons) = scrolled_buttons(&mut gui);
+    let clip = gui.get_area(area).content_rect;
+    // The last button is laid out below the visible part of the scroll area.
+    let last = gui.get_area(buttons[4]).content_rect.center();
+    assert!(!clip.contains(last));
+    let (_, unhandled) = send(&mut gui, InputEvent::MouseMotion(last));
+    assert!(!hovered(&gui, buttons[4]));
+    assert!(unhandled.is_some());
 }

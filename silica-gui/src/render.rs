@@ -4,7 +4,7 @@ use bytemuck::{Pod, Zeroable};
 use euclid::{Box2D, point2, size2};
 use glyphon::TextRenderer;
 use silica_asset::Image;
-use silica_layout::{Rect, Vector};
+use silica_layout::{Point, Rect, Vector};
 use silica_wgpu::{
     BatcherPipeline, Context, ImmediateBatcher, SurfaceSize, Texture, TextureConfig, UvRect, draw::DrawQuad, wgpu,
 };
@@ -277,6 +277,10 @@ impl View {
             clip: Some(clip),
             offset: self.offset + offset,
         }
+    }
+    /// Whether `point`, in render target coordinates, is visible: inside the clip, if there is one.
+    pub fn contains(&self, point: Point) -> bool {
+        self.clip.is_none_or(|clip| clip.contains(point))
     }
 }
 
