@@ -32,11 +32,11 @@ mod gui;
 
 use std::sync::Arc;
 
-use silica_gui::{Key as ShortcutKey, Modifiers, Point, Shortcut};
+use silica_gui::{CursorIcon, Key as ShortcutKey, Modifiers, Point, PointerButton, Shortcut, WheelDelta};
 use silica_wgpu::{Context, SurfaceSize, wgpu};
 use winit::{
     application::ApplicationHandler,
-    event::{ElementState, WindowEvent},
+    event::{ElementState, MouseScrollDelta, WindowEvent},
     event_loop::EventLoop,
     keyboard::{Key, KeyCode, ModifiersState, NamedKey, PhysicalKey},
     window::WindowId,
@@ -207,8 +207,14 @@ impl MouseButtonEvent {
     }
 }
 impl silica_gui::MouseButtonEvent for MouseButtonEvent {
-    fn is_primary_button(&self) -> bool {
-        self.0 == MouseButton::Left
+    fn button(&self) -> PointerButton {
+        // The platform has already swapped the buttons for left-handed users.
+        match self.0 {
+            MouseButton::Left => PointerButton::Primary,
+            MouseButton::Right => PointerButton::Secondary,
+            MouseButton::Middle => PointerButton::Middle,
+            _ => PointerButton::Other,
+        }
     }
     fn is_pressed(&self) -> bool {
         self.1.is_pressed()
@@ -344,6 +350,15 @@ impl<T: App> ApplicationHandler for AppContainer<T> {
             WindowEvent::CursorLeft { .. } => {
                 request = window.app.input(InputEvent::MouseOut);
             }
+            WindowEvent::MouseWheel { delta, .. } => {
+                let delta = match delta {
+                    MouseScrollDelta::LineDelta(x, y) => WheelDelta::Lines(euclid::Vector2D::new(x, y)),
+                    MouseScrollDelta::PixelDelta(position) => {
+                        WheelDelta::Pixels(euclid::Vector2D::new(position.x as f32, position.y as f32))
+                    }
+                };
+                request = window.app.input(InputEvent::MouseWheel(delta));
+            }
             WindowEvent::MouseInput { state, button, .. } => {
                 request = window
                     .app
@@ -375,6 +390,23 @@ impl<T: App> ApplicationHandler for AppContainer<T> {
             AppRequest::Redraw => window.window.request_redraw(),
             AppRequest::Exit => event_loop.exit(),
         }
+    }
+}
+
+/// The winit cursor for a silica [`CursorIcon`], for apps that apply [`Gui::cursor`](silica_gui::Gui::cursor)
+/// themselves. [`GuiApp`] does this for you.
+pub fn winit_cursor(cursor: CursorIcon) -> winit::window::CursorIcon {
+    use winit::window::CursorIcon as W;
+    match cursor {
+        CursorIcon::Default => W::Default,
+        CursorIcon::Pointer => W::Pointer,
+        CursorIcon::Text => W::Text,
+        CursorIcon::NotAllowed => W::NotAllowed,
+        CursorIcon::Move => W::Move,
+        CursorIcon::ResizeHorizontal => W::EwResize,
+        CursorIcon::ResizeVertical => W::NsResize,
+        CursorIcon::ResizeDiagonal => W::NwseResize,
+        CursorIcon::ResizeAntiDiagonal => W::NeswResize,
     }
 }
 

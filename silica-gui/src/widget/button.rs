@@ -48,50 +48,55 @@ pub struct ButtonStateInput {
 impl ButtonState {
     /// Updates the state for an input event, for widgets that behave like a button.
     ///
-    /// The pointer is over the widget if it is inside `rect` and the event isn't blocked. The widget is activated when
-    /// the primary button goes down over it, or when `shortcut` is pressed, which consumes the key event. Disabled
-    /// widgets still block the pointer but never change state or react to their shortcut.
+    /// The pointer is over the widget if it is inside `rect` and the event isn't blocked. Pressing the primary button
+    /// over the widget presses it and captures the pointer. Releasing the button activates the widget if the pointer
+    /// is still over it; dragging off first cancels the click. Pressing `shortcut` activates it at once, and consumes
+    /// the key event. Disabled widgets still consume pointer events over them, but never change state or react to
+    /// their shortcut.
     pub fn handle_input(&mut self, input: &GuiInput, shortcut: Option<Shortcut>, rect: Rect) -> ButtonStateInput {
-        let pointer_over = !input.blocked && rect.contains(input.pointer);
-        let action = if pointer_over {
+        let pointer_over = input.pointer_over(rect);
+        let shortcut_pressed = shortcut.is_some() && input.event == InputKind::Key(shortcut);
+        let action = if shortcut_pressed || (input.event.is_pointer() && (pointer_over || input.captured)) {
             InputAction::Block
         } else {
             InputAction::Pass
         };
         if *self == ButtonState::Disable {
             return ButtonStateInput {
-                action,
+                action: if input.event.is_pointer() {
+                    action
+                } else {
+                    InputAction::Pass
+                },
                 changed: false,
                 clicked: false,
             };
         }
-        let mut changed = false;
-        let shortcut_pressed = input.shortcut.is_some() && input.shortcut == shortcut;
-        if !shortcut_pressed && !input.grabbed && !pointer_over {
-            if *self != ButtonState::Normal {
-                *self = ButtonState::Normal;
-                changed = true;
-            }
-            return ButtonStateInput {
-                action: InputAction::Pass,
-                changed,
-                clicked: false,
-            };
-        }
-        let state = if shortcut_pressed || input.button_pressed {
-            ButtonState::Press
-        } else if pointer_over {
+        let hover = if pointer_over {
             ButtonState::Hover
         } else {
             ButtonState::Normal
         };
-        if *self != state {
-            *self = state;
-            changed = true;
-        }
-        let clicked = *self == ButtonState::Press && (shortcut_pressed || (input.clicked && pointer_over));
-        // A shortcut press is consumed, wherever the pointer is.
-        let action = if shortcut_pressed { InputAction::Block } else { action };
+        let (state, clicked) = if shortcut_pressed {
+            (ButtonState::Press, true)
+        } else if input.captured {
+            if input.event.is_primary_up() {
+                (hover, pointer_over)
+            } else if pointer_over {
+                (ButtonState::Press, false)
+            } else {
+                (ButtonState::Normal, false)
+            }
+        } else if pointer_over && input.event.is_primary_down() {
+            (ButtonState::Press, false)
+        } else if !input.event.is_pointer() && *self != ButtonState::Press {
+            // Key events don't change hover.
+            (*self, false)
+        } else {
+            (hover, false)
+        };
+        let changed = *self != state;
+        *self = state;
         ButtonStateInput {
             action,
             changed,
@@ -240,8 +245,7 @@ impl Default for ButtonBuilder {
 ///
 /// Create one with [`ButtonBuilder`], or with [`create`](Self::create), [`create_toggle`](Self::create_toggle) or
 /// [`create_checkbox`](Self::create_checkbox). Its content (usually a label) is its children. It is activated when the
-/// primary button is pressed over it, or when its shortcut is pressed; DESIGN.md plans to activate on release instead
-/// (ROADMAP Phase 4.2).
+/// primary button is released over it, having been pressed over it, or when its shortcut is pressed.
 pub struct Button {
     button_style: ButtonStyle,
     state: ButtonState,
@@ -567,12 +571,15 @@ impl Widget for DropdownArrow {
 struct PopupMenu(EventFn<(), PopupMenu>);
 
 impl Widget for PopupMenu {
-    fn input(&mut self, input: &GuiInput, executor: &mut EventExecutor, _area: &Area) -> InputAction {
-        if !input.blocked && input.clicked {
-            executor.queue(&self.0, ());
-            InputAction::Pass
+    fn input(&mut self, input: &GuiInput, executor: &mut EventExecutor, area: &Area) -> InputAction {
+        // A press outside the menu closes it, and is consumed: the widgets below are blocked while it is open.
+        if !input.blocked && matches!(input.event, InputKind::PointerDown { .. }) {
+            if !area.background_rect.contains(input.pointer) {
+                executor.queue(&self.0, ());
+            }
+            InputAction::Block
         } else {
-            InputAction::Grab
+            InputAction::Pass
         }
     }
     fn draw(&mut self, _renderer: &mut GuiRenderer, _area: &Area) {}

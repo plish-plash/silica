@@ -42,13 +42,13 @@ impl KeyboardEvent for Keyboard {
 /// A synthetic mouse button event.
 #[derive(Debug, PartialEq)]
 pub(crate) struct Mouse {
-    primary: bool,
-    pressed: bool,
+    pub button: PointerButton,
+    pub pressed: bool,
 }
 
 impl MouseButtonEvent for Mouse {
-    fn is_primary_button(&self) -> bool {
-        self.primary
+    fn button(&self) -> PointerButton {
+        self.button
     }
     fn is_pressed(&self) -> bool {
         self.pressed
@@ -64,7 +64,7 @@ impl std::fmt::Debug for Event {
             InputEvent::MouseMotion(point) => write!(f, "MouseMotion({point:?})"),
             InputEvent::MouseButton(mouse) => write!(f, "MouseButton({mouse:?})"),
             InputEvent::MouseOut => write!(f, "MouseOut"),
-            InputEvent::MouseWheel(delta) => write!(f, "MouseWheel({delta})"),
+            InputEvent::MouseWheel(delta) => write!(f, "MouseWheel({delta:?})"),
         }
     }
 }
@@ -87,15 +87,26 @@ pub(crate) fn motion(x: i32, y: i32) -> Event {
 }
 pub(crate) fn press() -> Event {
     InputEvent::MouseButton(Mouse {
-        primary: true,
+        button: PointerButton::Primary,
         pressed: true,
     })
 }
 pub(crate) fn release() -> Event {
     InputEvent::MouseButton(Mouse {
-        primary: true,
+        button: PointerButton::Primary,
         pressed: false,
     })
+}
+/// The wheel turned by `lines` toward the user, which scrolls down.
+pub(crate) fn wheel_down(lines: f32) -> Event {
+    InputEvent::MouseWheel(WheelDelta::Lines(euclid::Vector2D::new(0.0, -lines)))
+}
+/// Moves the pointer to the center of `node`, presses the primary button and releases it.
+pub(crate) fn click(gui: &mut Gui, node: impl Into<NodeId>) {
+    let center = gui.get_area(node.into()).unwrap().content_rect.center();
+    send(gui, InputEvent::MouseMotion(center));
+    send(gui, press());
+    send(gui, release());
 }
 /// A press of `key` with `modifiers`.
 pub(crate) fn key(modifiers: Modifiers, key: Key) -> Event {
@@ -127,7 +138,7 @@ pub(crate) fn send(gui: &mut Gui, event: Event) -> (bool, Option<Event>) {
 pub(crate) struct Seen {
     pub name: &'static str,
     pub blocked: bool,
-    pub grabbed: bool,
+    pub captured: bool,
 }
 
 pub(crate) type Log = Rc<RefCell<Vec<Seen>>>;
@@ -147,15 +158,11 @@ impl Probe {
     }
     /// Blocks events when the pointer is over it, like a button.
     pub fn block_over(input: &GuiInput, area: &Area) -> InputAction {
-        if !input.blocked && area.content_rect.contains(input.pointer) {
+        if input.pointer_over(area.content_rect) {
             InputAction::Block
         } else {
             InputAction::Pass
         }
-    }
-    /// Grabs every event.
-    pub fn grab(_: &GuiInput, _: &Area) -> InputAction {
-        InputAction::Grab
     }
 
     pub fn create(
@@ -184,7 +191,7 @@ impl Widget for Probe {
         self.log.borrow_mut().push(Seen {
             name: self.name,
             blocked: input.blocked,
-            grabbed: input.grabbed,
+            captured: input.captured,
         });
         (self.respond)(input, area)
     }

@@ -2107,6 +2107,7 @@ dependencies = [
  "silica-theme",
  "silica-wgpu",
  "slotmap",
+ "web-time",
 ]
 
 [[package]]
@@ -2148,6 +2149,7 @@ dependencies = [
 name = "silica-window"
 version = "0.1.0"
 dependencies = [
+ "euclid",
  "silica-asset",
  "silica-gui",
  "silica-wgpu",

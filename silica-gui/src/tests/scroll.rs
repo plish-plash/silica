@@ -1,6 +1,6 @@
 //! Scroll areas: nested clips and offsets, and pointer input inside scrolled content.
 
-use std::marker::PhantomData;
+use std::{marker::PhantomData, rc::Rc};
 
 use super::*;
 use crate::render::ScrollRegion;
@@ -24,7 +24,7 @@ fn nested_scroll_regions_combine() {
 
 #[test]
 fn scroll_offset_is_zero_when_content_fits() {
-    let mut area = ScrollArea::new(None);
+    let mut area = ScrollArea::new(Rc::default());
     area.set_scroll(1.0, true);
     let mut layout_area = Area::new();
     layout_area.content_rect = rect(0, 0, 100, 100);
@@ -133,4 +133,65 @@ fn both_scrollbars() {
     assert_eq!(sliders.len(), 2);
     assert!(sliders.contains(&Rect::new(Point::new(767, 1), Size::new(32, 566))));
     assert!(sliders.contains(&Rect::new(Point::new(1, 567), Size::new(766, 32))));
+}
+
+#[test]
+fn wheel_scrolls_area_under_pointer() {
+    let mut gui = test_gui();
+    let (area, buttons) = scrolled_buttons(&mut gui);
+    // Five 32-pixel buttons in a 100-pixel area can scroll by 60 pixels, and a line is 48 pixels.
+    let first = gui.get_area(buttons[0]).unwrap().content_rect.center();
+    send(&mut gui, InputEvent::MouseMotion(first));
+    let (redraw, unhandled) = send(&mut gui, wheel_down(1.0));
+    assert!(redraw);
+    assert_eq!(unhandled, None);
+    assert_eq!(area.scroll(&gui).y, 0.8);
+    // The scrollbar shares the scroll position.
+    let scrollbar = gui
+        .nodes
+        .values()
+        .find_map(|node| node.widget.as_ref()?.as_any().downcast_ref::<Slider>())
+        .unwrap();
+    assert_eq!(scrollbar.value(), 0.8);
+    // Scrolling stops at the end.
+    send(&mut gui, wheel_down(1.0));
+    assert_eq!(area.scroll(&gui).y, 1.0);
+}
+
+#[test]
+fn wheel_goes_to_outer_area_if_inner_cant_scroll() {
+    let mut gui = test_gui();
+    // An inner scroll area whose content fits, inside an outer one whose content doesn't.
+    let inner_content = gui.create_node(Style {
+        min_size: Size::new(10, 10),
+        ..Default::default()
+    });
+    let inner = ScrollAreaBuilder::new(&mut gui, Style::default())
+        .child(inner_content)
+        .vertical_scroll(&mut gui)
+        .build(&mut gui);
+    let filler = gui.create_node(Style {
+        min_size: Size::new(10, 2000),
+        ..Default::default()
+    });
+    let outer = ScrollAreaBuilder::new(
+        &mut gui,
+        Style {
+            direction: Direction::Column,
+            ..Default::default()
+        },
+    )
+    .child(inner)
+    .child(filler)
+    .vertical_scroll(&mut gui)
+    .build(&mut gui);
+    gui.set_root(outer);
+    gui.layout();
+    let inner_area: WidgetId<ScrollArea> = WidgetId(gui.get_parent(inner_content).unwrap(), PhantomData);
+    let outer_area: WidgetId<ScrollArea> = WidgetId(gui.get_parent(inner).unwrap(), PhantomData);
+    let point = gui.get_area(inner_content).unwrap().content_rect.center();
+    send(&mut gui, InputEvent::MouseMotion(point));
+    send(&mut gui, wheel_down(1.0));
+    assert_eq!(inner_area.scroll(&gui).y, 0.0);
+    assert!(outer_area.scroll(&gui).y > 0.0);
 }

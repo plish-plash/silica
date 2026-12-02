@@ -1,6 +1,9 @@
 //! Input routing: hover, press and click state, `Block` and `Grab`, unhandled events, and dispatch order.
 
-use std::{cell::Cell, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
 
 use super::*;
 
@@ -83,12 +86,60 @@ fn button_click() {
     assert_eq!(state(&gui, button), ButtonState::Press);
     assert!(redraw);
     assert_eq!(unhandled, None);
-    // Buttons currently activate on press (ROADMAP Phase 4.2 changes this to release).
-    assert_eq!(clicks.get(), 1);
+    // Buttons activate on release.
+    assert_eq!(clicks.get(), 0);
 
-    send(&mut gui, release());
+    let (_, unhandled) = send(&mut gui, release());
     assert_eq!(state(&gui, button), ButtonState::Hover);
     assert_eq!(clicks.get(), 1);
+    assert_eq!(unhandled, None);
+}
+
+#[test]
+fn dragging_off_cancels_click() {
+    let mut gui = test_gui();
+    let (button, clicks, (x, y)) = button_gui(&mut gui, ButtonBuilder::new());
+    send(&mut gui, motion(x, y));
+    send(&mut gui, press());
+    // The button captured the pointer, so it sees the motion outside it, and isn't pressed while the pointer is off.
+    let (_, unhandled) = send(&mut gui, motion(700, 500));
+    assert_eq!(unhandled, None);
+    assert_eq!(state(&gui, button), ButtonState::Normal);
+    send(&mut gui, motion(x, y));
+    assert_eq!(state(&gui, button), ButtonState::Press);
+    send(&mut gui, motion(700, 500));
+    send(&mut gui, release());
+    assert_eq!(clicks.get(), 0);
+    assert_eq!(gui.captured, None);
+}
+
+#[test]
+fn release_over_another_button_does_nothing() {
+    let mut gui = test_gui();
+    let clicks = Rc::new(Cell::new(Vec::new()));
+    let make = |gui: &mut Gui, name: &'static str| {
+        let clicks = clicks.clone();
+        Button::create(gui, name, move |_| {
+            let mut list = clicks.take();
+            list.push(name);
+            clicks.set(list);
+        })
+    };
+    let a = make(&mut gui, "a");
+    let b = make(&mut gui, "b");
+    column_gui(&mut gui, &[a.into(), b.into()]);
+    let center = |gui: &Gui, button: WidgetId<Button>| gui.get_area(button).unwrap().content_rect.center();
+    let (pa, pb) = (center(&gui, a), center(&gui, b));
+    send(&mut gui, motion(pa.x, pa.y));
+    send(&mut gui, press());
+    send(&mut gui, motion(pb.x, pb.y));
+    // `b` doesn't hover while `a` has the pointer captured.
+    assert_eq!(state(&gui, b), ButtonState::Normal);
+    send(&mut gui, release());
+    assert_eq!(clicks.take(), Vec::<&str>::new());
+    // After the release, `b` hovers when the pointer moves.
+    send(&mut gui, motion(pb.x, pb.y + 1));
+    assert_eq!(state(&gui, b), ButtonState::Hover);
 }
 
 #[test]
@@ -110,11 +161,19 @@ fn button_ignores_other_mouse_buttons() {
     send(
         &mut gui,
         InputEvent::MouseButton(Mouse {
-            primary: false,
+            button: PointerButton::Secondary,
             pressed: true,
         }),
     );
+    send(
+        &mut gui,
+        InputEvent::MouseButton(Mouse {
+            button: PointerButton::Secondary,
+            pressed: false,
+        }),
+    );
     assert_eq!(clicks.get(), 0);
+    assert_eq!(gui.captured, None);
 }
 
 #[test]
@@ -125,6 +184,7 @@ fn disabled_button_blocks_without_reacting() {
     assert!(!redraw);
     assert_eq!(unhandled, None);
     send(&mut gui, press());
+    send(&mut gui, release());
     assert_eq!(state(&gui, button), ButtonState::Disable);
     assert_eq!(clicks.get(), 0);
 }
@@ -138,13 +198,10 @@ fn toggle_button() {
         Button::create_toggle(&mut gui, "Bold", false, move |_, on| toggled.set(Some(on)))
     };
     column_gui(&mut gui, &[button.into()]);
-    let center = gui.get_area(button).unwrap().content_rect.center();
-    send(&mut gui, motion(center.x, center.y));
-    send(&mut gui, press());
+    click(&mut gui, button);
     assert_eq!(toggled.get(), Some(true));
     assert!(button.toggled(&gui));
-    send(&mut gui, release());
-    send(&mut gui, press());
+    click(&mut gui, button);
     assert_eq!(toggled.get(), Some(false));
     assert!(!button.toggled(&gui));
 }
@@ -185,10 +242,10 @@ fn shortcut_is_handled() {
     assert_eq!(unhandled, None);
 }
 
-// Sliders, which grab the pointer while dragged
+// Sliders, which capture the pointer while dragged
 
 #[test]
-fn slider_drag_grabs() {
+fn slider_drag_captures() {
     let mut gui = test_gui();
     let value = Rc::new(Cell::new(None));
     let slider = {
@@ -215,8 +272,11 @@ fn slider_drag_grabs() {
     send(&mut gui, motion(-50, 300));
     assert_eq!(value.get(), Some(0.0));
 
-    send(&mut gui, release());
     value.set(None);
+    send(&mut gui, motion(-60, 300));
+    assert_eq!(value.get(), None, "the handler is only called when the value changes");
+
+    send(&mut gui, release());
     // After release, moving the pointer doesn't change the value, and events are no longer captured.
     let (_, unhandled) = send(&mut gui, motion(100, 100));
     assert_eq!(value.get(), None);
@@ -236,7 +296,8 @@ fn slider_without_travel() {
     assert_eq!(gui.get_area(slider).unwrap().content_rect.width(), 32);
     send(&mut gui, motion(20, 16));
     send(&mut gui, press());
-    assert_eq!(value.get(), Some(0.0));
+    assert_eq!(slider.value(&gui), 0.0);
+    assert_eq!(value.get(), None, "the value didn't change");
 }
 
 // Routing
@@ -285,12 +346,12 @@ fn block_marks_event_for_widgets_below() {
             Seen {
                 name: "above",
                 blocked: false,
-                grabbed: false
+                captured: false
             },
             Seen {
                 name: "below",
                 blocked: true,
-                grabbed: false
+                captured: false
             },
         ]
     );
@@ -320,46 +381,116 @@ fn overlapping_buttons_only_topmost_hovers() {
 }
 
 #[test]
-fn grab_routes_next_event_only_to_grabber() {
+fn press_captures_until_release() {
     let mut gui = test_gui();
     let log = Log::default();
     let size = Size::new(10, 10);
     let child = Probe::create(&mut gui, &log, "child", size, Probe::pass);
-    let grabber = Probe::create(&mut gui, &log, "grabber", size, Probe::grab);
-    gui.add_child(grabber, child);
-    let other = Probe::create(&mut gui, &log, "other", size, Probe::pass);
-    column_gui(&mut gui, &[grabber.into(), other.into()]);
+    let captor = Probe::create(&mut gui, &log, "captor", size, Probe::block_over);
+    gui.add_child(captor, child);
+    let other = Probe::create(&mut gui, &log, "other", size, Probe::block_over);
+    column_gui(&mut gui, &[captor.into(), other.into()]);
 
-    let (_, unhandled) = send(&mut gui, motion(500, 500));
+    send(&mut gui, motion(1, 1));
+    send(&mut gui, press());
+    assert_eq!(gui.captured, Some(captor.into()));
+    take_names(&log);
+    // Over `other`, the captor sees the event first, and everyone else sees it blocked.
+    let (_, unhandled) = send(&mut gui, motion(1, 15));
     assert_eq!(unhandled, None);
-    assert_eq!(take_names(&log), ["other", "child", "grabber"]);
-
-    // The grab lasts one event at a time: the grabber keeps it by returning `Grab` again.
-    for _ in 0..2 {
-        send(&mut gui, motion(500, 500));
-        let seen = log.borrow_mut().drain(..).collect::<Vec<_>>();
-        assert_eq!(seen.iter().map(|s| s.name).collect::<Vec<_>>(), ["child", "grabber"]);
-        assert!(seen.iter().all(|s| s.grabbed));
-    }
+    let seen = log
+        .borrow_mut()
+        .drain(..)
+        .map(|s| (s.name, s.blocked, s.captured))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        seen,
+        [("captor", false, true), ("other", true, false), ("child", true, false)]
+    );
+    // Key events aren't captured: they are routed normally.
+    send(&mut gui, key(Modifiers::NONE, Key::A));
+    assert_eq!(take_names(&log), ["other", "child", "captor"]);
+    send(&mut gui, release());
+    assert!(log.borrow()[0].captured, "the captor sees the release");
+    assert_eq!(gui.captured, None);
 }
 
 #[test]
-fn grab_released_when_not_renewed() {
+fn passing_widgets_dont_capture() {
     let mut gui = test_gui();
     let log = Log::default();
-    let grabber = Probe::create(&mut gui, &log, "grabber", Size::new(10, 10), Probe::grab);
-    let other = Probe::create(&mut gui, &log, "other", Size::new(10, 10), Probe::pass);
-    column_gui(&mut gui, &[grabber.into(), other.into()]);
+    let probe = Probe::create(&mut gui, &log, "probe", Size::new(10, 10), Probe::pass);
+    column_gui(&mut gui, &[probe.into()]);
     send(&mut gui, motion(1, 1));
-    take_names(&log);
-    // From now on the grabber passes, so it sees the next event alone but doesn't renew the grab.
-    if let Some(probe) = gui.get_widget_mut(grabber) {
-        probe.respond = Probe::pass;
+    send(&mut gui, press());
+    assert_eq!(gui.captured, None);
+}
+
+#[test]
+fn double_click() {
+    let mut gui = test_gui();
+    let clicks = Rc::new(RefCell::new(Vec::new()));
+    struct Clicks(Rc<RefCell<Vec<u32>>>);
+    impl Widget for Clicks {
+        fn measure(&mut self, _available_space: SizeLimit) -> Size {
+            Size::new(10, 10)
+        }
+        fn input(&mut self, input: &GuiInput, _executor: &mut EventExecutor, _area: &Area) -> InputAction {
+            if let InputKind::PointerDown { clicks, .. } = input.event {
+                self.0.borrow_mut().push(clicks);
+            }
+            InputAction::Pass
+        }
+        fn draw(&mut self, _renderer: &mut render::GuiRenderer, _area: &Area) {}
     }
-    send(&mut gui, motion(1, 1));
-    assert_eq!(take_names(&log), ["grabber"]);
-    send(&mut gui, motion(1, 1));
-    assert_eq!(take_names(&log), ["other", "grabber"]);
+    let widget = gui.create_widget(Style::default(), Clicks(clicks.clone()));
+    column_gui(&mut gui, &[widget.into()]);
+    let click_at = |gui: &mut Gui, x| {
+        send(gui, motion(x, 1));
+        send(gui, press());
+        send(gui, release());
+    };
+    click_at(&mut gui, 1);
+    click_at(&mut gui, 2);
+    click_at(&mut gui, 3);
+    // Too far from the last press.
+    click_at(&mut gui, 9);
+    // Too late.
+    gui.set_double_click_time(std::time::Duration::ZERO);
+    click_at(&mut gui, 9);
+    assert_eq!(*clicks.borrow(), [1, 2, 3, 1, 1]);
+}
+
+#[test]
+fn cursor_comes_from_the_widget_under_the_pointer() {
+    struct Text;
+    impl Widget for Text {
+        fn measure(&mut self, _available_space: SizeLimit) -> Size {
+            Size::new(20, 20)
+        }
+        fn input(&mut self, input: &GuiInput, _executor: &mut EventExecutor, area: &Area) -> InputAction {
+            Probe::block_over(input, area)
+        }
+        fn draw(&mut self, _renderer: &mut render::GuiRenderer, _area: &Area) {}
+        fn cursor(&self, _pointer: Point, _area: &Area) -> CursorIcon {
+            CursorIcon::Text
+        }
+    }
+    let mut gui = test_gui();
+    let text = gui.create_widget(Style::default(), Text);
+    column_gui(&mut gui, &[text.into()]);
+    send(&mut gui, motion(5, 5));
+    assert_eq!(gui.cursor(), CursorIcon::Text);
+    send(&mut gui, motion(500, 500));
+    assert_eq!(gui.cursor(), CursorIcon::Default);
+    // While captured, the cursor stays the captor's, wherever the pointer is.
+    send(&mut gui, motion(5, 5));
+    send(&mut gui, press());
+    send(&mut gui, motion(500, 500));
+    assert_eq!(gui.cursor(), CursorIcon::Text);
+    send(&mut gui, release());
+    send(&mut gui, motion(501, 500));
+    assert_eq!(gui.cursor(), CursorIcon::Default);
 }
 
 #[test]
@@ -402,8 +533,8 @@ fn unhandled_events_are_returned() {
     column_gui(&mut gui, &[probe.into()]);
     let (_, unhandled) = send(&mut gui, key(Modifiers::NONE, Key::Q));
     assert_eq!(unhandled, Some(key(Modifiers::NONE, Key::Q)));
-    let (_, unhandled) = send(&mut gui, InputEvent::MouseWheel(1.5));
-    assert!(matches!(unhandled, Some(InputEvent::MouseWheel(delta)) if delta == 1.5));
+    let (_, unhandled) = send(&mut gui, wheel_down(1.5));
+    assert_eq!(unhandled, Some(wheel_down(1.5)));
 }
 
 #[test]

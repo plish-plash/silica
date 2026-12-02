@@ -177,11 +177,16 @@ These change callback signatures everywhere, so they come first.
   Not needed yet: cosmic-text caches shaping, so laying out an unchanged label again only re-wraps it (and not even that if its width is the same), and the trees silica builds today are small. Doing it now would also mean reworking it soon: Phase 4.3 changes what `measure` depends on (the scale factor), and Phase 5 adds theme metrics and runtime theme switching, which invalidate everything. The list view, table and tree view in Phase 6 are the first widgets with large trees, so do it then, against a benchmark of one of them. `request_layout` already takes the node, so callers won't change.
 
 ### 4.2 Pointer model
-- [ ] Activate buttons on **release** inside the widget, so dragging off cancels the click. This is a desktop convention silica should enforce.
-- [ ] Mouse wheel: have `silica-window` produce `MouseWheel` events, and make `ScrollArea` handle them.
-- [ ] Double-click detection (`double_clicked` exists but is never set).
-- [ ] Cursor icons (text beam, resize, pointer), requested by widgets and applied by the host.
-- [ ] Use a better input representation than the single `GuiInput` snapshot, which mixes persistent state with per-event flags.
+- [x] Activate buttons on **release** inside the widget, so dragging off cancels the click. This is a desktop convention silica should enforce.
+  A widget that consumes a press of the primary button captures the pointer until release: it sees every pointer event first, with `GuiInput::captured` set, and everyone else sees them blocked. This replaces `InputAction::Grab`. Popup menus are now *modal* popups (`add_popup(…, modal)`): they see every event first while open, and the tree below sees it blocked.
+- [x] Mouse wheel: have `silica-window` produce `MouseWheel` events, and make `ScrollArea` handle them.
+  `WheelDelta` is in lines or pixels. The topmost widget under the pointer gets the event first, then its ancestors, through the new `Widget::wheel`, until a scroll area that can scroll takes it. The scroll area and its scrollbars share a `ScrollState`, so the scrollbar follows the wheel and `set_scroll`. One line is `ScrollArea::LINE_HEIGHT` (48) pixels, which Phase 4.3 must scale.
+- [x] Double-click detection (`double_clicked` exists but is never set).
+  `InputKind::PointerDown { clicks }` counts presses of the same button within `Gui::set_double_click_time` (500 ms by default) and 4 pixels. `Gui` reads the time with `web-time`, which works on the web too.
+- [x] Cursor icons (text beam, resize, pointer), requested by widgets and applied by the host.
+  `Widget::cursor` names a `CursorIcon`. `Gui::cursor` is the one chosen by the captor or the topmost widget under the pointer. `GuiApp` applies it, and `silica_window::winit_cursor` converts it for other hosts. No built-in widget changes the cursor yet. Buttons keep the arrow, as is usual on the desktop; the text field (4.6) will be the first widget to use the text beam.
+- [x] Use a better input representation than the single `GuiInput` snapshot, which mixes persistent state with per-event flags.
+  `GuiInput` now has the event (`InputKind`: key, pointer move, leave, down, up or wheel), the pointer position in the widget's coordinates, `blocked` and `captured`. `Gui` keeps the persistent state (pointer position, capture, previous press). `MouseButtonEvent::button` returns a `PointerButton` instead of `is_primary_button`.
 
 ### 4.3 HiDPI
 - [ ] Handle the scale factor by laying out in integer physical pixels (see DESIGN.md, Units and scaling). Convert each logical style value to `round(value × scale)` physical pixels (at least 1 for a non-zero value) before measuring, and convert again, then lay out, on `ScaleFactorChanged`.

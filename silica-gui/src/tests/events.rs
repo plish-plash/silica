@@ -29,7 +29,8 @@ fn handlers_run_only_on_execute() {
     gui.layout();
     let center = gui.get_area(button).unwrap().content_rect.center();
     send(&mut gui, InputEvent::MouseMotion(center));
-    let (executor, _) = gui.handle_input::<Keyboard, Mouse>(press());
+    send(&mut gui, press());
+    let (executor, _) = gui.handle_input::<Keyboard, Mouse>(release());
     // The button was activated during dispatch, but its handler hasn't run.
     assert_eq!(clicks.get(), 0);
     executor.execute(&mut gui, &mut ());
@@ -108,9 +109,7 @@ fn toggle_and_slider_parameters() {
     };
     gui.set_root(checkbox);
     gui.layout();
-    let center = gui.get_area(checkbox).unwrap().content_rect.center();
-    send(&mut gui, InputEvent::MouseMotion(center));
-    send(&mut gui, press());
+    click(&mut gui, checkbox);
     assert_eq!(checked.get(), Some(false));
 }
 
@@ -128,9 +127,7 @@ fn context_names_the_raising_widget() {
     };
     gui.set_root(button);
     gui.layout();
-    let center = gui.get_area(button).unwrap().content_rect.center();
-    send(&mut gui, InputEvent::MouseMotion(center));
-    send(&mut gui, press());
+    click(&mut gui, button);
     assert_eq!(seen.get(), Some((button, true)));
 }
 
@@ -200,9 +197,7 @@ fn handlers_change_the_gui() {
     gui.set_root(root);
     gui.layout();
     assert!(!gui.needs_layout());
-    let center = gui.get_area(button).unwrap().content_rect.center();
-    send(&mut gui, InputEvent::MouseMotion(center));
-    send(&mut gui, press());
+    click(&mut gui, button);
     // Setting a label's text requests layout, which is still pending after `execute`, so the host knows to draw a
     // frame.
     assert!(gui.needs_layout());
@@ -286,12 +281,6 @@ fn exclusive_group_selects_one() {
     gui.set_root(root);
     gui.layout();
 
-    let click = |gui: &mut Gui, button: WidgetId<Button>| {
-        let center = gui.get_area(button).unwrap().content_rect.center();
-        send(gui, InputEvent::MouseMotion(center));
-        send(gui, press());
-        send(gui, release());
-    };
     click(&mut gui, b);
     // Turning `b` on queues an event that turns the others off, which runs in the same `execute`.
     assert_eq!(selected.get(), Some(1));
@@ -362,7 +351,7 @@ fn widgets_request_layout_during_input() {
     struct Grows;
     impl Widget for Grows {
         fn input(&mut self, input: &GuiInput, executor: &mut EventExecutor, _area: &Area) -> InputAction {
-            if input.clicked {
+            if input.event.is_primary_down() {
                 executor.request_layout();
             }
             InputAction::Pass
@@ -408,17 +397,39 @@ fn dropdown_selects_an_option() {
         .build(&mut gui);
     gui.set_root(root);
     gui.layout();
-    let click = |gui: &mut Gui, node: NodeId| {
-        let center = gui.get_area(node).unwrap().content_rect.center();
-        send(gui, InputEvent::MouseMotion(center));
-        send(gui, press());
-        send(gui, release());
-    };
-    click(&mut gui, dropdown.into());
+    click(&mut gui, dropdown);
     let menu = gui.popups[0].node;
     let second = gui.children[menu][1];
     click(&mut gui, second);
     assert_eq!(selected.get(), Some((dropdown, 2)));
     assert_eq!(dropdown.value(&gui), Some(2));
     assert!(gui.popups.is_empty());
+}
+
+#[test]
+fn click_outside_dropdown_menu_closes_it() {
+    let mut gui = test_gui();
+    let dropdown = DropdownButton::create(&mut gui, [(1, "One"), (2, "Two")], 0, |_, _| {});
+    let clicks = Rc::new(Cell::new(0));
+    let button = {
+        let clicks = clicks.clone();
+        Button::create(&mut gui, "Other", move |_| clicks.set(clicks.get() + 1))
+    };
+    let root = NodeBuilder::new()
+        .modify_style(|style| {
+            style.cross_align = Align::Start;
+            style.gap = 200;
+        })
+        .child(dropdown)
+        .child(button)
+        .build(&mut gui);
+    gui.set_root(root);
+    gui.layout();
+    click(&mut gui, dropdown);
+    assert_eq!(gui.popups.len(), 1);
+    // The menu is modal: the click closes it, and doesn't reach the button below.
+    click(&mut gui, button);
+    assert!(gui.popups.is_empty());
+    assert_eq!(clicks.get(), 0);
+    assert_eq!(dropdown.value(&gui), Some(1));
 }

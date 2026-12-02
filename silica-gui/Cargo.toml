@@ -15,3 +15,4 @@ bytemuck = { workspace = true, features = ["derive"] }
 euclid = { workspace = true, features = ["bytemuck", "serde"] }
 glyphon.workspace = true
 slotmap.workspace = true
+web-time.workspace = true

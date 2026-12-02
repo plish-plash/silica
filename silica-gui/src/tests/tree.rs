@@ -246,19 +246,34 @@ fn popups() {
 }
 
 #[test]
-fn grabbing_popup_gets_next_event() {
+fn modal_popup_blocks_the_tree() {
     let mut gui = test_gui();
     let log = Log::default();
-    let under = Probe::create(&mut gui, &log, "under", Size::new(10, 10), Probe::pass);
+    let under = Probe::create(&mut gui, &log, "under", Size::new(10, 10), Probe::block_over);
     gui.add_child(gui.root(), under);
     let popup = Probe::create(&mut gui, &log, "popup", Size::new(10, 10), Probe::pass);
     gui.layout();
     gui.add_popup(popup, Point::new(100, 100), true);
+    // The pointer is over `under`, but the popup is modal: it sees the event first, and everything below it sees the
+    // event blocked. The event is consumed, so it isn't returned to the host.
+    for _ in 0..2 {
+        let (_, unhandled) = send(&mut gui, motion(1, 1));
+        assert_eq!(unhandled, None);
+        let seen = log
+            .borrow_mut()
+            .drain(..)
+            .map(|s| (s.name, s.blocked))
+            .collect::<Vec<_>>();
+        assert_eq!(seen, [("popup", false), ("under", true)]);
+    }
+    gui.remove_popup(popup);
     send(&mut gui, motion(1, 1));
-    assert_eq!(take_names(&log), ["popup"]);
-    // The popup didn't renew the grab, so the next event goes to the popup first, then to the tree.
-    send(&mut gui, motion(1, 1));
-    assert_eq!(take_names(&log), ["popup", "under"]);
+    let seen = log
+        .borrow_mut()
+        .drain(..)
+        .map(|s| (s.name, s.blocked))
+        .collect::<Vec<_>>();
+    assert_eq!(seen, [("under", false)]);
 }
 
 #[test]
@@ -298,7 +313,7 @@ fn popups_stay_inside_the_area() {
 }
 
 #[test]
-fn deleting_grabbing_popup_is_safe() {
+fn deleting_modal_popup_is_safe() {
     let mut gui = test_gui();
     let popup = gui.create_node(Style::default());
     gui.layout();
@@ -312,28 +327,30 @@ fn deleting_grabbing_popup_is_safe() {
 }
 
 #[test]
-fn clear_removes_popups_and_grab() {
+fn clear_removes_popups_and_capture() {
     let mut gui = test_gui();
     let popup = gui.create_node(Style::default());
     gui.add_popup(popup, Point::new(100, 100), true);
+    gui.captured = Some(popup);
     gui.clear();
     assert!(gui.popups.is_empty());
-    assert_eq!(gui.grabbed_node, None);
+    assert_eq!(gui.captured, None);
 }
 
 #[test]
-fn detaching_releases_grab() {
+fn detaching_releases_capture() {
     let mut gui = test_gui();
     let log = Log::default();
-    let grabber = Probe::create(&mut gui, &log, "grabber", Size::new(10, 10), Probe::grab);
-    let parent = NodeBuilder::new().child(grabber).build(&mut gui);
+    let captor = Probe::create(&mut gui, &log, "captor", Size::new(10, 10), Probe::block_over);
+    let parent = NodeBuilder::new().child(captor).build(&mut gui);
     gui.add_child(gui.root(), parent);
     gui.layout();
     send(&mut gui, motion(1, 1));
-    assert_eq!(gui.grabbed_node, Some(grabber.into()));
-    // Detaching an ancestor takes the grabbing node out of the tree.
+    send(&mut gui, press());
+    assert_eq!(gui.captured, Some(captor.into()));
+    // Detaching an ancestor takes the capturing node out of the tree.
     gui.remove_child(gui.root(), parent);
-    assert_eq!(gui.grabbed_node, None);
+    assert_eq!(gui.captured, None);
 }
 
 #[test]

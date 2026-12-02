@@ -56,6 +56,7 @@
 
 #![warn(missing_docs)]
 
+mod input;
 /// Drawing: the renderer passed to [`Widget::draw`], and the GPU resources it uses.
 pub mod render;
 mod shortcut;
@@ -82,103 +83,7 @@ use silica_wgpu::{Context, ImmediateBatcher, Texture, draw::draw_border, wgpu};
 use slotmap::{SecondaryMap, SlotMap, new_key_type};
 
 use crate::render::{GuiRenderer, ScrollRegion};
-pub use crate::{shortcut::*, theme::Theme, widget::*};
-
-/// A host keyboard event, as seen by silica.
-///
-/// Hosts implement this for their own event type (`silica-window` implements it for winit's).
-pub trait KeyboardEvent {
-    /// The shortcut this event triggers, if it is a key press of a key silica knows. Key releases return `None`.
-    fn shortcut(&self) -> Option<Shortcut>;
-}
-
-/// A host mouse button event, as seen by silica.
-///
-/// Hosts implement this for their own event type (`silica-window` implements it for winit's).
-pub trait MouseButtonEvent {
-    /// Whether this is the primary (usually left) button. Silica ignores the others.
-    fn is_primary_button(&self) -> bool;
-    /// Whether the button went down (`true`) or up (`false`).
-    fn is_pressed(&self) -> bool;
-}
-
-/// An input event passed to [`Gui::handle_input`], generic over the host's keyboard and mouse button events.
-pub enum InputEvent<Keyboard, MouseButton> {
-    /// A key was pressed or released.
-    Keyboard(Keyboard),
-    /// The pointer moved to this position, in the same coordinates as [`Gui::set_area`].
-    MouseMotion(Point),
-    /// The pointer left the window. Until the next `MouseMotion`, it is over no widget.
-    MouseOut,
-    /// A mouse button was pressed or released.
-    MouseButton(MouseButton),
-    /// The wheel was scrolled. Not handled by any widget yet (ROADMAP Phase 4.2).
-    MouseWheel(f32),
-}
-
-/// The input state that [`Widget::input`] sees: persistent pointer state plus flags describing the current event.
-///
-/// The flags (`blocked`, `grabbed`, `clicked`, `double_clicked`, `shortcut`) are reset after each event. DESIGN.md
-/// plans a better representation that separates the two (ROADMAP Phase 4.2).
-#[derive(Default)]
-pub struct GuiInput {
-    /// A widget earlier in the routing already consumed this event. Don't react to it, but do clear hover state.
-    pub blocked: bool,
-    /// This event is being delivered only to the node that grabbed input (see [`InputAction::Grab`]).
-    pub grabbed: bool,
-    /// The last known pointer position, in the layout coordinates of the widget receiving the event: the offsets of
-    /// the scroll areas it is inside are already removed, so compare it with the widget's [`Area`] directly. If the
-    /// pointer is outside those scroll areas' clip regions, the event is marked [`blocked`](Self::blocked) for the
-    /// widget.
-    pub pointer: Point,
-    /// Whether the primary button is held down.
-    pub button_pressed: bool,
-    /// The primary button went down during this event.
-    pub clicked: bool,
-    /// Reserved for double-click detection. Never set yet (ROADMAP Phase 4.2).
-    pub double_clicked: bool,
-    /// The shortcut produced by this event, if it was a key press.
-    pub shortcut: Option<Shortcut>,
-}
-
-impl GuiInput {
-    fn process<K: KeyboardEvent, M: MouseButtonEvent>(&mut self, event: &InputEvent<K, M>) {
-        match event {
-            InputEvent::Keyboard(keyboard_event) => self.shortcut = keyboard_event.shortcut(),
-            InputEvent::MouseMotion(point) => self.pointer = *point,
-            InputEvent::MouseButton(mouse_button_event) => {
-                if mouse_button_event.is_primary_button() {
-                    if !self.button_pressed && mouse_button_event.is_pressed() {
-                        self.clicked = true;
-                    }
-                    self.button_pressed = mouse_button_event.is_pressed();
-                }
-            }
-            InputEvent::MouseOut | InputEvent::MouseWheel(_) => {}
-        }
-    }
-    fn reset(&mut self) {
-        self.blocked = false;
-        self.grabbed = false;
-        self.clicked = false;
-        self.double_clicked = false;
-        self.shortcut = None;
-    }
-}
-
-/// What a widget did with an input event, returned from [`Widget::input`].
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum InputAction {
-    /// The widget didn't consume the event. Routing continues normally.
-    Pass,
-    /// The widget consumed the event. Widgets later in the routing still see it, with [`GuiInput::blocked`] set, so
-    /// they can clear their hover state. The event isn't returned to the host.
-    Block,
-    /// Like `Block`, and the **next** event is routed only to this node and its children, with [`GuiInput::grabbed`]
-    /// set. A grab lasts for one event; return `Grab` again to keep it. Sliders grab while dragged, and popup menus
-    /// grab until clicked.
-    Grab,
-}
+pub use crate::{input::*, shortcut::*, theme::Theme, widget::*};
 
 /// What an event handler receives: access to the GUI, to the app state, to the widget that raised the event, and to
 /// the queue for raising more events.
@@ -417,10 +322,11 @@ pub trait Widget: Upcast + 'static {
     /// Handles an input event.
     ///
     /// Called for every event routed through the tree, on every visible node, including events another widget has
-    /// already consumed ([`GuiInput::blocked`]), so the widget can clear its hover state. Hit-test against `area`
-    /// (usually `area.content_rect`). To run app code, queue an event on `executor`. When the widget's appearance
-    /// changes, call [`EventExecutor::request_redraw`], and when its measured size may change,
-    /// [`EventExecutor::request_layout`].
+    /// already consumed ([`GuiInput::blocked`]), so the widget can clear its hover state. Hit-test with
+    /// [`GuiInput::pointer_over`], against `area` (usually `area.content_rect`). Consuming a press of the primary
+    /// button captures the pointer until it is released (see [`Gui::handle_input`]). To run app code, queue an event on
+    /// `executor`. When the widget's appearance changes, call [`EventExecutor::request_redraw`], and when its measured
+    /// size may change, [`EventExecutor::request_layout`].
     ///
     /// The default passes every event.
     fn input(&mut self, input: &GuiInput, executor: &mut EventExecutor, area: &Area) -> InputAction {
@@ -435,6 +341,21 @@ pub trait Widget: Upcast + 'static {
     /// The default returns `None`: the children are neither moved nor clipped.
     fn scroll_offset(&self, area: &Area) -> Option<Vector> {
         None
+    }
+    /// Handles the mouse wheel, for a widget that scrolls. Returns whether it scrolled (or would have, but is already
+    /// at the end); if not, the event is offered to the node's parent.
+    ///
+    /// Called after [`input`](Self::input), on the topmost widget that consumed the wheel event, then on its ancestors.
+    /// The default returns `false`.
+    fn wheel(&mut self, delta: WheelDelta, executor: &mut EventExecutor, area: &Area) -> bool {
+        false
+    }
+    /// The cursor to show while the pointer is over the widget at `pointer` (in the same coordinates as `area`), or
+    /// while the widget has captured the pointer. Asked after each pointer event the widget consumes.
+    ///
+    /// The default is [`CursorIcon::Default`].
+    fn cursor(&self, pointer: Point, area: &Area) -> CursorIcon {
+        CursorIcon::Default
     }
 }
 
@@ -503,10 +424,11 @@ impl<T> From<WidgetId<T>> for NodeId {
 /// A node in a [`Gui`]'s tree, holding a boxed [`Widget`].
 pub type Node = silica_layout::Node<NodeId, Box<dyn Widget>>;
 
-/// A node shown above the tree, and the point it was shown at.
+/// A node shown above the tree, the point it was shown at, and whether it is modal.
 struct Popup {
     node: NodeId,
     point: Point,
+    modal: bool,
 }
 
 /// The widget tree, plus the state needed to lay it out, route input to it and draw it.
@@ -545,10 +467,15 @@ pub struct Gui {
     children: SecondaryMap<NodeId, Vec<NodeId>>,
     root: NodeId,
     popups: Vec<Popup>,
-    input: GuiInput,
-    grabbed_node: Option<NodeId>,
+    /// The last known pointer position.
+    pointer: Point,
     /// Whether the pointer is in the window: it has moved, and hasn't left since.
     pointer_inside: bool,
+    /// The node that captured the pointer, until the primary button is released.
+    captured: Option<NodeId>,
+    last_press: Option<input::Press>,
+    double_click_time: std::time::Duration,
+    cursor: CursorIcon,
     layout_area: Rect,
     needs_layout: bool,
     needs_redraw: bool,
@@ -572,9 +499,12 @@ impl Gui {
             children: SecondaryMap::new(),
             root,
             popups: Vec::new(),
-            input: GuiInput::default(),
-            grabbed_node: None,
+            pointer: Point::origin(),
             pointer_inside: false,
+            captured: None,
+            last_press: None,
+            double_click_time: std::time::Duration::from_millis(500),
+            cursor: CursorIcon::Default,
             layout_area: Rect::zero(),
             needs_layout: false,
             needs_redraw: true,
@@ -608,7 +538,7 @@ impl Gui {
         self.parents.clear();
         self.children.clear();
         self.popups.clear();
-        self.grabbed_node = None;
+        self.captured = None;
         self.root = self.nodes.insert(Node::default());
         self.needs_layout = true;
     }
@@ -629,11 +559,12 @@ impl Gui {
             }
         }
     }
-    /// Drops the references `Gui` keeps to nodes that were deleted or are no longer shown: popups and the input grab.
+    /// Drops the references `Gui` keeps to nodes that were deleted or are no longer shown: popups and the pointer
+    /// capture.
     fn forget_hidden_nodes(&mut self) {
         self.popups.retain(|popup| self.nodes.contains_key(popup.node));
-        if self.grabbed_node.is_some_and(|node| !self.is_shown(node)) {
-            self.grabbed_node = None;
+        if self.captured.is_some_and(|node| !self.is_shown(node)) {
+            self.captured = None;
         }
     }
 
@@ -692,7 +623,7 @@ impl Gui {
         }
     }
     /// Destroys `node` and its whole subtree, detaching it from its parent first. A deleted popup stops being shown,
-    /// and a deleted node loses its input grab.
+    /// and a deleted node loses the pointer capture.
     ///
     /// Ids for the deleted nodes become stale: accessors return `None` for them and `WidgetId` methods do nothing.
     pub fn delete(&mut self, node: impl Into<NodeId>) {
@@ -749,7 +680,7 @@ impl Gui {
         self.forget_hidden_nodes();
     }
     /// Detaches `child` from `parent`. The child stays allocated and can be attached again. If the child or one of its
-    /// descendants had grabbed input, the grab is released.
+    /// descendants had captured the pointer, the capture is released.
     pub fn remove_child(&mut self, parent: impl Into<NodeId>, child: impl Into<NodeId>) {
         if let Some(children) = self.children.get_mut(parent.into()) {
             let child = child.into();
@@ -768,25 +699,24 @@ impl Gui {
     /// to it as fits inside the area set by [`set_area`](Self::set_area).
     ///
     /// Popups are drawn after the root, in the order they were added, and receive input before it, the most recent
-    /// first. They are laid out again whenever the tree is, so they stay inside the area when it changes. If
-    /// `grab_input` is true, the next event is routed only to the popup (see [`InputAction::Grab`]); the popup keeps
-    /// the grab by returning `Grab`.
+    /// first. They are laid out again whenever the tree is, so they stay inside the area when it changes.
+    ///
+    /// A `modal` popup, such as a menu, receives every event first while it is shown, and everything below it sees the
+    /// events blocked, so nothing below reacts. The popup decides when to close, for example when the user clicks
+    /// outside it.
     ///
     /// Does nothing if the node has been deleted.
-    pub fn add_popup(&mut self, popup: impl Into<NodeId>, point: Point, grab_input: bool) {
+    pub fn add_popup(&mut self, popup: impl Into<NodeId>, point: Point, modal: bool) {
         let node = popup.into();
         if !self.nodes.contains_key(node) {
             return;
         }
-        self.popups.push(Popup { node, point });
+        self.popups.push(Popup { node, point, modal });
         self.layout_popup(self.popups.len() - 1);
-        if grab_input {
-            self.grabbed_node = Some(node);
-        }
         self.needs_redraw = true;
     }
     fn layout_popup(&mut self, index: usize) {
-        let Popup { node, point } = self.popups[index];
+        let Popup { node, point, .. } = self.popups[index];
         let bounds = self.layout_area;
         let size = measure(&mut self.nodes, &self.children, node, bounds.size.into()).min(bounds.size);
         let origin = Point::new(
@@ -795,16 +725,14 @@ impl Gui {
         );
         silica_layout::layout(&mut self.nodes, &self.children, node, Rect::new(origin, size));
     }
-    /// Stops showing `popup`, and releases its input grab. The node is not deleted.
+    /// Stops showing `popup`. The node is not deleted.
     pub fn remove_popup(&mut self, popup: impl Into<NodeId>) {
         let popup = popup.into();
         let count = self.popups.len();
         self.popups.retain(|p| p.node != popup);
         if self.popups.len() != count {
             self.needs_redraw = true;
-        }
-        if self.grabbed_node == Some(popup) {
-            self.grabbed_node = None;
+            self.forget_hidden_nodes();
         }
     }
 
@@ -989,124 +917,5 @@ impl Gui {
         ancestors.iter().rev().fold(self.base_region(), |region, ancestor| {
             Self::child_region(&self.nodes[*ancestor], region)
         })
-    }
-    #[allow(clippy::too_many_arguments)]
-    fn dispatch_input_event(
-        id: NodeId,
-        region: ScrollRegion,
-        nodes: &mut SlotMap<NodeId, Node>,
-        children: &SecondaryMap<NodeId, Vec<NodeId>>,
-        input: &mut GuiInput,
-        grabbed_node: &mut Option<NodeId>,
-        executor: &mut EventExecutor,
-    ) {
-        let node = nodes.get(id).unwrap();
-        if node.area.hidden {
-            return;
-        }
-        if let Some(node_children) = children.get(id) {
-            let child_region = Self::child_region(node, region);
-            for child in node_children.iter().rev() {
-                Self::dispatch_input_event(*child, child_region, nodes, children, input, grabbed_node, executor);
-            }
-        }
-        // The node sees the pointer in its own layout coordinates. Outside the clip, the pointer isn't over anything,
-        // which widgets already handle for blocked events.
-        let pointer = input.pointer;
-        let blocked = input.blocked;
-        input.pointer = pointer - region.offset;
-        input.blocked |= !region.contains(pointer);
-        let node = nodes.get_mut(id).unwrap();
-        let action = if let Some(widget) = node.widget.as_mut() {
-            executor.current = Some(CurrentWidget {
-                node: id,
-                type_id: widget.as_any().type_id(),
-                type_name: widget.type_name(),
-            });
-            widget.input(input, executor, &node.area)
-        } else if !input.blocked
-            && node.style.background_color.is_some()
-            && node.area.background_rect.contains(input.pointer)
-        {
-            InputAction::Block
-        } else {
-            InputAction::Pass
-        };
-        input.pointer = pointer;
-        input.blocked = blocked;
-        match action {
-            InputAction::Pass => {}
-            InputAction::Block => {
-                input.blocked = true;
-            }
-            InputAction::Grab => {
-                input.blocked = true;
-                *grabbed_node = Some(id);
-            }
-        }
-    }
-    /// Routes one input event to the widgets, and returns the events they raised and, if no widget consumed it, the
-    /// input event itself.
-    ///
-    /// Popups are routed to first, the most recent first, then the root. Routing is depth-first, children before their
-    /// parent and later children before earlier ones, so the topmost widget sees the event first. Every visible widget
-    /// sees every event (see [`Widget::input`]). Scroll areas move and clip the pointer for the widgets inside them, as
-    /// they do when drawing. If a node grabbed input, only that node and its children see the event. A container
-    /// without a widget but with a background consumes the event when the pointer is over it, so clicks don't fall
-    /// through panels.
-    ///
-    /// The returned [`EventExecutor`] must be run with [`EventExecutor::execute`]. An unconsumed event can be used by
-    /// the host, for example a game reacting to clicks that missed the GUI.
-    pub fn handle_input<K: KeyboardEvent, M: MouseButtonEvent>(
-        &mut self,
-        event: InputEvent<K, M>,
-    ) -> (EventExecutor, Option<InputEvent<K, M>>) {
-        self.input.process(&event);
-        match event {
-            InputEvent::MouseMotion(_) => self.pointer_inside = true,
-            InputEvent::MouseOut => self.pointer_inside = false,
-            _ => {}
-        }
-        let base_region = self.base_region();
-        let mut executor = EventExecutor::new();
-        if let Some(id) = self.grabbed_node.take() {
-            self.input.grabbed = true;
-            let region = self.region_of(id);
-            Self::dispatch_input_event(
-                id,
-                region,
-                &mut self.nodes,
-                &self.children,
-                &mut self.input,
-                &mut self.grabbed_node,
-                &mut executor,
-            );
-        } else {
-            for popup in self.popups.iter().rev() {
-                Self::dispatch_input_event(
-                    popup.node,
-                    base_region,
-                    &mut self.nodes,
-                    &self.children,
-                    &mut self.input,
-                    &mut self.grabbed_node,
-                    &mut executor,
-                );
-            }
-            Self::dispatch_input_event(
-                self.root,
-                base_region,
-                &mut self.nodes,
-                &self.children,
-                &mut self.input,
-                &mut self.grabbed_node,
-                &mut executor,
-            );
-        }
-        executor.current = None;
-        executor.apply_requests(self);
-        let unhandled_event = if self.input.blocked { None } else { Some(event) };
-        self.input.reset();
-        (executor, unhandled_event)
     }
 }

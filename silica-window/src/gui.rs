@@ -1,11 +1,11 @@
 use std::{path::PathBuf, rc::Rc, sync::Arc};
 
 use silica_asset::DirectorySource;
-use silica_gui::{Gui, NodeId, Point, Rect, render::GuiResources, theme::StandardTheme};
+use silica_gui::{CursorIcon, Gui, NodeId, Point, Rect, render::GuiResources, theme::StandardTheme};
 use silica_wgpu::{Context, SurfaceSize, wgpu};
 use winit::window::{Window, WindowAttributes};
 
-use crate::{App, AppRequest, InputEvent};
+use crate::{App, AppRequest, InputEvent, winit_cursor};
 
 /// An [`App`] whose window shows only a GUI, with app state of type `A` that event handlers reach with
 /// [`EventContext::app`](silica_gui::EventContext::app). Run it with [`run_gui_app`].
@@ -13,20 +13,28 @@ use crate::{App, AppRequest, InputEvent};
 /// Its [`Param`](App::Param) is the theme directory, the app state, and a function that builds the GUI and returns the
 /// root node.
 pub struct GuiApp<A> {
+    window: Arc<Window>,
     gui: Gui,
     resources: GuiResources,
     state: A,
+    cursor: CursorIcon,
 }
 
 impl<A: 'static> App for GuiApp<A> {
     type Param = (PathBuf, A, Box<dyn FnOnce(&mut Gui) -> NodeId>);
-    fn start(_window: Arc<Window>, context: &Context, (theme, state, build_gui): Self::Param) -> Self {
+    fn start(window: Arc<Window>, context: &Context, (theme, state, build_gui): Self::Param) -> Self {
         let resources = GuiResources::new(context);
         let theme = StandardTheme::load(&mut DirectorySource::new(theme)).unwrap_or_else(|e| panic!("{e}"));
         let mut gui = Gui::new(Rc::new(theme));
         let root = build_gui(&mut gui);
         gui.set_root(root);
-        GuiApp { gui, resources, state }
+        GuiApp {
+            window,
+            gui,
+            resources,
+            state,
+            cursor: CursorIcon::Default,
+        }
     }
     fn resize_window(&mut self, context: &Context, size: SurfaceSize) {
         self.gui.set_area(Rect::new(Point::origin(), size.to_i32().cast_unit()));
@@ -35,6 +43,10 @@ impl<A: 'static> App for GuiApp<A> {
     fn input(&mut self, event: InputEvent) -> AppRequest {
         let (executor, _) = self.gui.handle_input(event);
         executor.execute(&mut self.gui, &mut self.state);
+        if self.gui.cursor() != self.cursor {
+            self.cursor = self.gui.cursor();
+            self.window.set_cursor(winit_cursor(self.cursor));
+        }
         if self.gui.exit_requested() {
             AppRequest::Exit
         } else if self.gui.needs_redraw() {
