@@ -175,7 +175,8 @@ impl BatcherPipeline for QuadPipeline {
 pub struct TextResources {
     /// The cache of rasterized glyphs.
     pub swash_cache: glyphon::SwashCache,
-    /// The texture atlas the glyphs are packed into. It is never trimmed yet (ROADMAP Phase 3).
+    /// The texture atlas the glyphs are packed into. [`Gui::render`](crate::Gui::render) trims it at the end of each
+    /// frame, so glyphs not drawn that frame are evicted.
     pub atlas: glyphon::TextAtlas,
     /// The size of the render target, in physical pixels.
     pub viewport: glyphon::Viewport,
@@ -305,6 +306,8 @@ impl GuiRenderer<'_, '_> {
     pub(crate) fn finish(&mut self) {
         self.batcher.draw(self.pass, &self.resources.quad_pipeline);
         self.batcher.finish(self.context);
+        // Free the space of glyphs that weren't drawn this frame.
+        self.resources.text_resources.atlas.trim();
     }
     /// The theme, for drawing with.
     pub fn theme(&self) -> Rc<dyn Theme> {

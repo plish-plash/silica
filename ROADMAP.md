@@ -110,7 +110,7 @@ Tests are concise and each checks one piece of functionality or one regression. 
 - [x] **`CursorLeft` isn't handled**, so hover gets stuck when the cursor leaves the window.
   `silica-window` sends the new `InputEvent::MouseLeft`, after which the pointer is over no widget until it moves again.
 - [x] **Ctrl hotkeys:** build `Hotkey` from the logical key, not from `event.text`.
-- [ ] **The glyph atlas is never trimmed.** Call `atlas.trim()` once per frame.
+- [x] **The glyph atlas is never trimmed.** Call `atlas.trim()` once per frame.
 - [ ] **Slider can divide by zero** when the track length equals the handle size.
 - [ ] **Unsafe tree mutation:** `set_node_children` overwrites existing children silently, and `add_child` allows cycles. Both should panic with a clear message (see DESIGN.md, Nodes and the tree).
 - [ ] **`add_child` loses the parent link when re-parenting.** It records the new parent, then calls `remove_child` on the old parent, which removes the record again. The child is in the new parent's list, but `get_parent` returns `None`, and deleting the child later leaves its id in the new parent's list, so layout, input and rendering panic on it. Adding a child to the parent it already has does the same. Un-ignore `add_child_moves_parent_link`.
