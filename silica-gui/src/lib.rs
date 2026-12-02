@@ -669,11 +669,15 @@ impl Gui {
             );
             ancestor = self.parents.get(node).copied();
         }
-        if let Some(prev_parent) = self.parents.insert(child, parent) {
-            self.remove_child(prev_parent, child);
+        if let Some(prev_parent) = self.parents.remove(child)
+            && let Some(siblings) = self.children.get_mut(prev_parent)
+        {
+            siblings.retain(|c| *c != child);
         }
+        self.parents.insert(child, parent);
         self.children.entry(parent).unwrap().or_default().push(child);
         self.needs_layout = true;
+        self.forget_hidden_nodes();
     }
     /// Detaches `child` from `parent`. The child stays allocated and can be attached again. If the child or one of its
     /// descendants had grabbed input, the grab is released.

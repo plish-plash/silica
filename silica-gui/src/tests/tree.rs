@@ -57,7 +57,6 @@ fn add_child_moves_from_previous_parent() {
 }
 
 #[test]
-#[ignore = "re-parenting with add_child loses the child's new parent link (ROADMAP Phase 3)"]
 fn add_child_moves_parent_link() {
     let mut gui = test_gui();
     let first = node(&mut gui);
@@ -340,4 +339,17 @@ fn builder_rejects_attached_child() {
     let child = node(&mut gui);
     gui.add_child(parent, child);
     let _ = NodeBuilder::new().child(child).build(&mut gui);
+}
+
+#[test]
+fn add_child_to_same_parent_moves_to_end() {
+    let mut gui = test_gui();
+    let parent = node(&mut gui);
+    let a = node(&mut gui);
+    let b = node(&mut gui);
+    gui.add_child(parent, a);
+    gui.add_child(parent, b);
+    gui.add_child(parent, a);
+    assert_eq!(children_of(&gui, parent), [b, a]);
+    assert_eq!(gui.get_parent(a), Some(parent));
 }
