@@ -69,7 +69,7 @@ fn pointer_leaving_clears_hover() {
     assert!(redraw);
     assert_eq!(unhandled, Some(InputEvent::MouseOut));
     // Until the pointer moves again, it isn't over the button, even though its last position is.
-    send(&mut gui, key('x'));
+    send(&mut gui, key(Modifiers::NONE, Key::X));
     assert_eq!(state(&gui, button), ButtonState::Normal);
 }
 
@@ -150,26 +150,37 @@ fn toggle_button() {
 }
 
 #[test]
-fn hotkey() {
+fn shortcut() {
     let mut gui = test_gui();
-    let (button, clicks, _) = button_gui(&mut gui, ButtonBuilder::new().hotkey(Hotkey::new('s')));
+    let save = Shortcut::new(Modifiers::COMMAND, Key::S);
+    let (button, clicks, _) = button_gui(&mut gui, ButtonBuilder::new().shortcut(save));
     send(&mut gui, motion(700, 500));
-    send(&mut gui, key('x'));
+    send(&mut gui, key(Modifiers::COMMAND, Key::X));
     assert_eq!(clicks.get(), 0);
-    send(&mut gui, key('s'));
+    send(&mut gui, key(Modifiers::COMMAND, Key::S));
     assert_eq!(clicks.get(), 1);
     assert_eq!(state(&gui, button), ButtonState::Press);
-    // Any later event that isn't the hotkey releases it.
-    send(&mut gui, InputEvent::Keyboard(Key(None)));
+    // Any later event that isn't the shortcut releases it.
+    send(&mut gui, key_release());
     assert_eq!(state(&gui, button), ButtonState::Normal);
 }
 
 #[test]
-fn hotkey_is_handled() {
+fn shortcut_modifiers_must_match_exactly() {
     let mut gui = test_gui();
-    let (_, clicks, _) = button_gui(&mut gui, ButtonBuilder::new().hotkey(Hotkey::new('s')));
+    let save = Shortcut::new(Modifiers::COMMAND, Key::S);
+    let (_, clicks, _) = button_gui(&mut gui, ButtonBuilder::new().shortcut(save));
+    send(&mut gui, key(Modifiers::NONE, Key::S));
+    send(&mut gui, key(Modifiers::COMMAND.with(Modifiers::SHIFT), Key::S));
+    assert_eq!(clicks.get(), 0);
+}
+
+#[test]
+fn shortcut_is_handled() {
+    let mut gui = test_gui();
+    let (_, clicks, _) = button_gui(&mut gui, ButtonBuilder::new().shortcut(Shortcut::key(Key::S)));
     send(&mut gui, motion(700, 500));
-    let (_, unhandled) = send(&mut gui, key('s'));
+    let (_, unhandled) = send(&mut gui, key(Modifiers::NONE, Key::S));
     assert_eq!(clicks.get(), 1);
     assert_eq!(unhandled, None);
 }
@@ -389,8 +400,8 @@ fn unhandled_events_are_returned() {
     let log = Log::default();
     let probe = Probe::create(&mut gui, &log, "probe", Size::new(10, 10), Probe::pass);
     column_gui(&mut gui, &[probe.into()]);
-    let (_, unhandled) = send(&mut gui, key('q'));
-    assert_eq!(unhandled, Some(key('q')));
+    let (_, unhandled) = send(&mut gui, key(Modifiers::NONE, Key::Q));
+    assert_eq!(unhandled, Some(key(Modifiers::NONE, Key::Q)));
     let (_, unhandled) = send(&mut gui, InputEvent::MouseWheel(1.5));
     assert!(matches!(unhandled, Some(InputEvent::MouseWheel(delta)) if delta == 1.5));
 }

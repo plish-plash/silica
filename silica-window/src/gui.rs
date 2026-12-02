@@ -7,23 +7,26 @@ use winit::window::{Window, WindowAttributes};
 
 use crate::{App, AppRequest, InputEvent};
 
-/// An [`App`] whose window shows only a GUI. Run it with [`run_gui_app`].
+/// An [`App`] whose window shows only a GUI, with app state of type `A` that event handlers reach with
+/// [`EventContext::app`](silica_gui::EventContext::app). Run it with [`run_gui_app`].
 ///
-/// Its [`Param`](App::Param) is the theme directory and a function that builds the GUI and returns the root node.
-pub struct GuiApp {
+/// Its [`Param`](App::Param) is the theme directory, the app state, and a function that builds the GUI and returns the
+/// root node.
+pub struct GuiApp<A> {
     gui: Gui,
     resources: GuiResources,
+    state: A,
 }
 
-impl App for GuiApp {
-    type Param = (PathBuf, Box<dyn FnOnce(&mut Gui) -> NodeId>);
-    fn start(_window: Arc<Window>, context: &Context, (theme, build_gui): Self::Param) -> Self {
+impl<A: 'static> App for GuiApp<A> {
+    type Param = (PathBuf, A, Box<dyn FnOnce(&mut Gui) -> NodeId>);
+    fn start(_window: Arc<Window>, context: &Context, (theme, state, build_gui): Self::Param) -> Self {
         let resources = GuiResources::new(context);
         let theme = StandardTheme::load(&mut DirectorySource::new(theme)).unwrap_or_else(|e| panic!("{e}"));
         let mut gui = Gui::new(Rc::new(theme));
         let root = build_gui(&mut gui);
         gui.set_root(root);
-        GuiApp { gui, resources }
+        GuiApp { gui, resources, state }
     }
     fn resize_window(&mut self, context: &Context, size: SurfaceSize) {
         self.gui.set_area(Rect::new(Point::origin(), size.to_i32().cast_unit()));
@@ -31,7 +34,7 @@ impl App for GuiApp {
     }
     fn input(&mut self, event: InputEvent) -> AppRequest {
         let (executor, _) = self.gui.handle_input(event);
-        let redraw = executor.execute(&mut self.gui);
+        let redraw = executor.execute(&mut self.gui, &mut self.state);
         if self.gui.exit_requested() {
             AppRequest::Exit
         } else if redraw || self.gui.needs_layout() {
@@ -76,15 +79,17 @@ impl App for GuiApp {
 /// Opens a window that shows a GUI, and runs until the window is closed or a handler calls
 /// [`Gui::request_exit`].
 ///
-/// The theme is loaded from the directory `theme`, relative to the current directory. `f` builds the tree and returns
-/// the root node.
+/// The theme is loaded from the directory `theme`, relative to the current directory. `state` is the app state, which
+/// event handlers reach with [`EventContext::app`](silica_gui::EventContext::app); pass `()` if the app has none. `f`
+/// builds the tree and returns the root node.
 ///
 /// # Panics
 ///
 /// Panics if the theme can't be loaded, or if [`run_app`](crate::run_app) panics.
-pub fn run_gui_app<F>(window_attributes: WindowAttributes, theme: &str, f: F)
+pub fn run_gui_app<A, F>(window_attributes: WindowAttributes, theme: &str, state: A, f: F)
 where
+    A: 'static,
     F: FnOnce(&mut Gui) -> NodeId + 'static,
 {
-    crate::run_app::<GuiApp>(window_attributes, (theme.into(), Box::new(f)));
+    crate::run_app::<GuiApp<A>>(window_attributes, (theme.into(), state, Box::new(f)));
 }

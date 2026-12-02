@@ -13,7 +13,7 @@ pub struct Slider {
     value: f32,
     scroll_size: Option<Rc<Cell<Size>>>,
     state: ButtonState,
-    on_changed: EventFn,
+    on_changed: EventFn<f32, Slider>,
 }
 
 impl Slider {
@@ -28,34 +28,34 @@ impl Slider {
     /// A slider widget, for use with [`NodeBuilder::build_widget`]. Prefer [`create`](Self::create).
     pub fn new<F>(vertical: bool, on_changed: F) -> Self
     where
-        F: Fn(EventContext, f32) + 'static,
+        F: Fn(EventContext<Slider>, f32) + 'static,
     {
         Slider {
             vertical,
             value: 0.0,
             scroll_size: None,
             state: ButtonState::Normal,
-            on_changed: EventFn::new_param(on_changed),
+            on_changed: EventFn::new(on_changed),
         }
     }
     /// A scrollbar widget. `scroll_size` is the size of the scrolled content, shared with its [`ScrollArea`], which
     /// sets the size of the handle. Prefer [`ScrollAreaBuilder`].
     pub fn new_scrollbar<F>(vertical: bool, scroll_size: Option<Rc<Cell<Size>>>, on_changed: F) -> Self
     where
-        F: Fn(EventContext, f32) + 'static,
+        F: Fn(EventContext<Slider>, f32) + 'static,
     {
         Slider {
             vertical,
             value: 0.0,
             scroll_size,
             state: ButtonState::Normal,
-            on_changed: EventFn::new_param(on_changed),
+            on_changed: EventFn::new(on_changed),
         }
     }
     /// Creates a detached slider at 0, horizontal unless `vertical` is true.
     pub fn create<F>(gui: &mut Gui, vertical: bool, on_changed: F) -> WidgetId<Self>
     where
-        F: Fn(EventContext, f32) + 'static,
+        F: Fn(EventContext<Slider>, f32) + 'static,
     {
         let slider = Self::new(vertical, on_changed);
         gui.create_widget(Self::style(), slider)
@@ -110,7 +110,7 @@ impl Widget for Slider {
             } else {
                 0.0
             };
-            executor.queue(self.on_changed.clone(), Some(Box::new(self.value)));
+            executor.queue(&self.on_changed, self.value);
             executor.request_redraw();
             InputAction::Grab
         } else {

@@ -2,7 +2,6 @@
 //! requests.
 
 use std::{
-    any::{Any, TypeId},
     cell::{Cell, RefCell},
     rc::Rc,
 };
@@ -12,10 +11,10 @@ use super::*;
 type Calls = Rc<RefCell<Vec<String>>>;
 
 /// A handler that records `name` when it runs.
-fn record(calls: &Calls, name: &str) -> EventFn {
+fn record(calls: &Calls, name: &str) -> EventFn<()> {
     let calls = calls.clone();
     let name = name.to_string();
-    EventFn::new(move |_| calls.borrow_mut().push(name.clone()))
+    EventFn::<()>::new(move |_, ()| calls.borrow_mut().push(name.clone()))
 }
 
 #[test]
@@ -29,11 +28,11 @@ fn handlers_run_only_on_execute() {
     gui.set_root(button);
     gui.layout();
     let center = gui.get_area(button).unwrap().content_rect.center();
-    let _ = gui.handle_input::<Key, Mouse>(InputEvent::MouseMotion(center));
-    let (executor, _) = gui.handle_input::<Key, Mouse>(press());
+    send(&mut gui, InputEvent::MouseMotion(center));
+    let (executor, _) = gui.handle_input::<Keyboard, Mouse>(press());
     // The button was activated during dispatch, but its handler hasn't run.
     assert_eq!(clicks.get(), 0);
-    executor.execute(&mut gui);
+    executor.execute(&mut gui, &mut ());
     assert_eq!(clicks.get(), 1);
 }
 
@@ -42,10 +41,10 @@ fn handlers_run_in_order() {
     let mut gui = test_gui();
     let calls = Calls::default();
     let mut executor = EventExecutor::new();
-    executor.queue(record(&calls, "a"), None);
-    executor.queue(record(&calls, "b"), None);
-    executor.queue(record(&calls, "c"), None);
-    executor.execute(&mut gui);
+    executor.queue(&record(&calls, "a"), ());
+    executor.queue(&record(&calls, "b"), ());
+    executor.queue(&record(&calls, "c"), ());
+    executor.execute(&mut gui, &mut ());
     assert_eq!(*calls.borrow(), ["a", "b", "c"]);
 }
 
@@ -60,20 +59,20 @@ fn events_queued_by_events_run_in_same_execute() {
         let then_again = {
             let calls = calls.clone();
             let last = record(&calls, "a then then");
-            EventFn::new(move |mut context| {
+            EventFn::<()>::new(move |mut context, ()| {
                 calls.borrow_mut().push("a then again".to_string());
-                context.executor().queue(last.clone(), None);
+                context.executor().queue(&last, ());
             })
         };
-        EventFn::new(move |mut context| {
+        EventFn::<()>::new(move |mut context, ()| {
             calls.borrow_mut().push("a".to_string());
-            context.executor().queue(then.clone(), None);
-            context.executor().queue(then_again.clone(), None);
+            context.executor().queue(&then, ());
+            context.executor().queue(&then_again, ());
         })
     };
-    executor.queue(chained, None);
-    executor.queue(record(&calls, "b"), None);
-    executor.execute(&mut gui);
+    executor.queue(&chained, ());
+    executor.queue(&record(&calls, "b"), ());
+    executor.execute(&mut gui, &mut ());
     // Events raised by a handler run after the events that were already queued, and every one runs before `execute`
     // returns.
     assert_eq!(*calls.borrow(), ["a", "b", "a then", "a then again", "a then then"]);
@@ -86,27 +85,17 @@ fn parameters_are_passed_through() {
     let mut executor = EventExecutor::new();
     let number = {
         let received = received.clone();
-        EventFn::new_param(move |_, n: i32| received.borrow_mut().push(format!("number {n}")))
+        EventFn::<i32>::new(move |_, n| received.borrow_mut().push(format!("number {n}")))
     };
     let text = {
         let received = received.clone();
-        EventFn::new_param(move |_, s: String| received.borrow_mut().push(format!("text {s}")))
+        EventFn::<String>::new(move |_, s| received.borrow_mut().push(format!("text {s}")))
     };
-    executor.queue(number.clone(), Some(Box::new(7)));
-    executor.queue(text, Some(Box::new("hi".to_string())));
-    executor.queue(number, Some(Box::new(-1)));
-    executor.execute(&mut gui);
+    executor.queue(&number, 7);
+    executor.queue(&text, "hi".to_string());
+    executor.queue(&number, -1);
+    executor.execute(&mut gui, &mut ());
     assert_eq!(*received.borrow(), ["number 7", "text hi", "number -1"]);
-}
-
-#[test]
-#[should_panic(expected = "event parameter wrong type")]
-fn wrong_parameter_type_panics() {
-    // Parameters are checked at run time until handlers are typed (ROADMAP Phase 4.0).
-    let mut gui = test_gui();
-    let mut executor = EventExecutor::new();
-    executor.queue(EventFn::new_param(|_, _: i32| {}), Some(Box::new("not a number")));
-    executor.execute(&mut gui);
 }
 
 #[test]
@@ -132,9 +121,9 @@ fn context_names_the_raising_widget() {
     let button = {
         let seen = seen.clone();
         Button::create_toggle(&mut gui, "Bold", false, move |mut context, _| {
-            let node = context.node_id();
-            let toggled = context.widget::<Button>().toggled();
-            seen.set(Some((node, toggled)));
+            let button = context.widget();
+            let toggled = button.toggled(context.gui());
+            seen.set(Some((button, toggled)));
         })
     };
     gui.set_root(button);
@@ -142,24 +131,62 @@ fn context_names_the_raising_widget() {
     let center = gui.get_area(button).unwrap().content_rect.center();
     send(&mut gui, InputEvent::MouseMotion(center));
     send(&mut gui, press());
-    assert_eq!(seen.get(), Some((button.into(), true)));
+    assert_eq!(seen.get(), Some((button, true)));
 }
 
 #[test]
-fn queue_node_sets_the_raising_node() {
+fn queue_from_sets_the_raising_widget() {
     let mut gui = test_gui();
-    let a = gui.create_node(Style::default());
-    let b = gui.create_node(Style::default());
+    let a = Button::create(&mut gui, "A", |_| {});
+    let b = Button::create(&mut gui, "B", |_| {});
     let seen = Rc::new(RefCell::new(Vec::new()));
     let event = {
         let seen = seen.clone();
-        EventFn::new(move |context| seen.borrow_mut().push(context.node_id()))
+        EventFn::new(move |context: EventContext<Button>, ()| seen.borrow_mut().push(context.widget()))
     };
     let mut executor = EventExecutor::new();
-    executor.queue_node(a, event.clone(), None);
-    executor.queue_node(b, event, None);
-    executor.execute(&mut gui);
+    executor.queue_from(a, &event, ());
+    executor.queue_from(b, &event, ());
+    executor.execute(&mut gui, &mut ());
     assert_eq!(*seen.borrow(), [a, b]);
+}
+
+#[test]
+fn handlers_raise_events_from_their_widget() {
+    let mut gui = test_gui();
+    let button = Button::create(&mut gui, "A", |_| {});
+    let seen = Rc::new(Cell::new(None));
+    let second = {
+        let seen = seen.clone();
+        EventFn::new(move |context: EventContext<Button>, ()| seen.set(Some(context.widget())))
+    };
+    let first = EventFn::new(move |mut context: EventContext<Button>, ()| context.executor().queue(&second, ()));
+    let mut executor = EventExecutor::new();
+    executor.queue_from(button, &first, ());
+    executor.execute(&mut gui, &mut ());
+    assert_eq!(seen.get(), Some(button));
+}
+
+#[test]
+#[should_panic(expected = "was queued outside its input handling")]
+fn widget_events_need_a_source() {
+    let mut executor = EventExecutor::new();
+    executor.queue(&EventFn::new(|_: EventContext<Button>, ()| {}), ());
+}
+
+#[test]
+#[should_panic(expected = "queued an event raised by a")]
+fn widgets_only_raise_their_own_events() {
+    let mut gui = test_gui();
+    let button = Button::create(&mut gui, "A", |_| {});
+    let slider_event = EventFn::new(|_: EventContext<Slider>, _: f32| {});
+    let mut executor = EventExecutor::new();
+    executor.queue_from(
+        button,
+        &EventFn::new(move |mut context: EventContext<Button>, ()| context.executor().queue(&slider_event, 0.5)),
+        (),
+    );
+    executor.execute(&mut gui, &mut ());
 }
 
 #[test]
@@ -198,61 +225,41 @@ fn widgets_request_redraw_during_input() {
 fn exit_request() {
     let mut gui = test_gui();
     let mut executor = EventExecutor::new();
-    executor.queue(EventFn::new(|mut context| context.gui().request_exit()), None);
+    executor.queue(&EventFn::<()>::new(|mut context, ()| context.gui().request_exit()), ());
     assert!(!gui.exit_requested());
-    executor.execute(&mut gui);
+    executor.execute(&mut gui, &mut ());
     assert!(gui.exit_requested());
 }
 
-/// A host's container for app state, as described on [`EventContainer`].
-struct App {
-    gui: Gui,
-    saves: u32,
-}
-
-impl EventContainer for App {
-    fn get_by_type(&mut self, type_id: TypeId) -> Option<&mut dyn Any> {
-        if type_id == TypeId::of::<Gui>() {
-            Some(&mut self.gui)
-        } else if type_id == TypeId::of::<u32>() {
-            Some(&mut self.saves)
-        } else {
-            None
-        }
-    }
-}
-
 #[test]
-fn app_state_through_container() {
-    let mut app = App {
-        gui: test_gui(),
-        saves: 0,
-    };
+fn app_state_is_passed_to_handlers() {
+    let mut gui = test_gui();
+    let mut saves = 0u32;
     let mut executor = EventExecutor::new();
-    let save = EventFn::new(|mut context| {
-        *context.container::<u32>() += 1;
+    let save = EventFn::<()>::new(|mut context, ()| {
+        *context.app::<u32>() += 1;
         context.gui().request_layout();
     });
-    executor.queue(save.clone(), None);
-    executor.queue(save, None);
-    app.gui.layout();
-    executor.execute(&mut app);
-    assert_eq!(app.saves, 2);
-    assert!(app.gui.needs_layout());
+    executor.queue(&save, ());
+    executor.queue(&save, ());
+    gui.layout();
+    executor.execute(&mut gui, &mut saves);
+    assert_eq!(saves, 2);
+    assert!(gui.needs_layout());
 }
 
 #[test]
-#[should_panic(expected = "doesn't provide requested type")]
-fn missing_app_state_panics() {
+#[should_panic(expected = "asked for app state of type `alloc::string::String`, but the host passed `u32`")]
+fn wrong_app_state_type_panics() {
     let mut gui = test_gui();
     let mut executor = EventExecutor::new();
     executor.queue(
-        EventFn::new(|mut context| {
-            context.container::<String>();
+        &EventFn::<()>::new(|mut context, ()| {
+            context.app::<String>();
         }),
-        None,
+        (),
     );
-    executor.execute(&mut gui);
+    executor.execute(&mut gui, &mut 0u32);
 }
 
 #[test]
@@ -300,10 +307,45 @@ fn exclusive_group_selects_one() {
 fn handlers_request_redraw() {
     let mut gui = test_gui();
     let mut executor = EventExecutor::new();
-    executor.queue(EventFn::new(|mut context| context.executor().request_redraw()), None);
-    assert!(executor.execute(&mut gui));
+    executor.queue(
+        &EventFn::<()>::new(|mut context, ()| context.executor().request_redraw()),
+        (),
+    );
+    assert!(executor.execute(&mut gui, &mut ()));
 
     let mut executor = EventExecutor::new();
-    executor.queue(EventFn::new(|_| {}), None);
-    assert!(!executor.execute(&mut gui));
+    executor.queue(&EventFn::<()>::new(|_, ()| {}), ());
+    assert!(!executor.execute(&mut gui, &mut ()));
+}
+
+#[test]
+fn dropdown_selects_an_option() {
+    // The dropdown raises its own event from a handler of a menu button, a different widget.
+    let mut gui = test_gui();
+    let selected = Rc::new(Cell::new(None));
+    let dropdown = {
+        let selected = selected.clone();
+        DropdownButton::create(&mut gui, [(1, "One"), (2, "Two")], 0, move |context, value| {
+            selected.set(Some((context.widget(), value)));
+        })
+    };
+    let root = NodeBuilder::new()
+        .modify_style(|style| style.cross_align = Align::Start)
+        .child(dropdown)
+        .build(&mut gui);
+    gui.set_root(root);
+    gui.layout();
+    let click = |gui: &mut Gui, node: NodeId| {
+        let center = gui.get_area(node).unwrap().content_rect.center();
+        send(gui, InputEvent::MouseMotion(center));
+        send(gui, press());
+        send(gui, release());
+    };
+    click(&mut gui, dropdown.into());
+    let menu = gui.popups[0].node;
+    let second = gui.children[menu][1];
+    click(&mut gui, second);
+    assert_eq!(selected.get(), Some((dropdown, 2)));
+    assert_eq!(dropdown.value(&gui), Some(2));
+    assert!(gui.popups.is_empty());
 }

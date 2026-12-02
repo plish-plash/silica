@@ -16,7 +16,7 @@
 //! fn main() {
 //!     let window_attributes = Window::default_attributes().with_title("Hello");
 //!     // The theme directory is relative to the current directory.
-//!     run_gui_app(window_attributes, "theme/light_theme", |gui| {
+//!     run_gui_app(window_attributes, "theme/light_theme", (), |gui| {
 //!         let label = Label::create(gui, "Hello, world!");
 //!         NodeBuilder::new()
 //!             .modify_style(|style| style.padding = SideOffsets::new_all_same(16))
@@ -32,13 +32,13 @@ mod gui;
 
 use std::sync::Arc;
 
-use silica_gui::{Hotkey, Point};
+use silica_gui::{Key as ShortcutKey, Modifiers, Point, Shortcut};
 use silica_wgpu::{Context, SurfaceSize, wgpu};
 use winit::{
     application::ApplicationHandler,
     event::{ElementState, WindowEvent},
     event_loop::EventLoop,
-    keyboard::{Key, KeyCode, ModifiersState, PhysicalKey},
+    keyboard::{Key, KeyCode, ModifiersState, NamedKey, PhysicalKey},
     window::WindowId,
 };
 pub use winit::{
@@ -73,17 +73,128 @@ impl KeyboardEvent {
     }
 }
 impl silica_gui::KeyboardEvent for KeyboardEvent {
-    fn to_hotkey(&self) -> Option<Hotkey> {
-        // The logical key, unlike the text the key produces, is still the character when Ctrl is held.
-        match &self.logical_key {
-            Key::Character(text) if self.is_pressed() => text.chars().next().map(|key| Hotkey {
-                key,
-                mod1: self.modifiers.control_key(),
-                mod2: self.modifiers.alt_key(),
-            }),
-            _ => None,
+    fn shortcut(&self) -> Option<Shortcut> {
+        if !self.is_pressed() {
+            return None;
         }
+        let key = shortcut_key(&self.logical_key, self.physical_key)?;
+        let modifiers = Modifiers {
+            shift: self.modifiers.shift_key(),
+            ctrl: self.modifiers.control_key(),
+            alt: self.modifiers.alt_key(),
+            logo: self.modifiers.super_key(),
+        };
+        Some(Shortcut::new(modifiers, key))
     }
+}
+
+/// The shortcut key for a key press.
+///
+/// Letters and digits follow the keyboard layout, so Ctrl+Z is the key labeled Z on any Latin layout. The logical key
+/// is used for them, since unlike the text it produces, it is still the character when Ctrl is held. Keys whose
+/// logical key isn't a Latin letter or digit (on a Cyrillic layout, or a digit with Shift held, for example) use the
+/// physical key instead, so shortcuts work on every layout.
+fn shortcut_key(logical_key: &Key, physical_key: KeyCode) -> Option<ShortcutKey> {
+    let logical = match logical_key {
+        Key::Character(text) => {
+            let mut chars = text.chars();
+            match (chars.next(), chars.next()) {
+                (Some(c), None) => ShortcutKey::from_alphanumeric(c),
+                _ => None,
+            }
+        }
+        Key::Named(named) => named_key(*named),
+        _ => None,
+    };
+    logical.or_else(|| physical_shortcut_key(physical_key))
+}
+
+fn named_key(key: NamedKey) -> Option<ShortcutKey> {
+    use ShortcutKey as K;
+    Some(match key {
+        NamedKey::Enter => K::Enter,
+        NamedKey::Escape => K::Escape,
+        NamedKey::Tab => K::Tab,
+        NamedKey::Space => K::Space,
+        NamedKey::Backspace => K::Backspace,
+        NamedKey::Delete => K::Delete,
+        NamedKey::Insert => K::Insert,
+        NamedKey::Home => K::Home,
+        NamedKey::End => K::End,
+        NamedKey::PageUp => K::PageUp,
+        NamedKey::PageDown => K::PageDown,
+        NamedKey::ArrowUp => K::ArrowUp,
+        NamedKey::ArrowDown => K::ArrowDown,
+        NamedKey::ArrowLeft => K::ArrowLeft,
+        NamedKey::ArrowRight => K::ArrowRight,
+        NamedKey::F1 => K::F1,
+        NamedKey::F2 => K::F2,
+        NamedKey::F3 => K::F3,
+        NamedKey::F4 => K::F4,
+        NamedKey::F5 => K::F5,
+        NamedKey::F6 => K::F6,
+        NamedKey::F7 => K::F7,
+        NamedKey::F8 => K::F8,
+        NamedKey::F9 => K::F9,
+        NamedKey::F10 => K::F10,
+        NamedKey::F11 => K::F11,
+        NamedKey::F12 => K::F12,
+        _ => return None,
+    })
+}
+
+fn physical_shortcut_key(key: KeyCode) -> Option<ShortcutKey> {
+    use ShortcutKey as K;
+    Some(match key {
+        KeyCode::KeyA => K::A,
+        KeyCode::KeyB => K::B,
+        KeyCode::KeyC => K::C,
+        KeyCode::KeyD => K::D,
+        KeyCode::KeyE => K::E,
+        KeyCode::KeyF => K::F,
+        KeyCode::KeyG => K::G,
+        KeyCode::KeyH => K::H,
+        KeyCode::KeyI => K::I,
+        KeyCode::KeyJ => K::J,
+        KeyCode::KeyK => K::K,
+        KeyCode::KeyL => K::L,
+        KeyCode::KeyM => K::M,
+        KeyCode::KeyN => K::N,
+        KeyCode::KeyO => K::O,
+        KeyCode::KeyP => K::P,
+        KeyCode::KeyQ => K::Q,
+        KeyCode::KeyR => K::R,
+        KeyCode::KeyS => K::S,
+        KeyCode::KeyT => K::T,
+        KeyCode::KeyU => K::U,
+        KeyCode::KeyV => K::V,
+        KeyCode::KeyW => K::W,
+        KeyCode::KeyX => K::X,
+        KeyCode::KeyY => K::Y,
+        KeyCode::KeyZ => K::Z,
+        KeyCode::Digit0 => K::Digit0,
+        KeyCode::Digit1 => K::Digit1,
+        KeyCode::Digit2 => K::Digit2,
+        KeyCode::Digit3 => K::Digit3,
+        KeyCode::Digit4 => K::Digit4,
+        KeyCode::Digit5 => K::Digit5,
+        KeyCode::Digit6 => K::Digit6,
+        KeyCode::Digit7 => K::Digit7,
+        KeyCode::Digit8 => K::Digit8,
+        KeyCode::Digit9 => K::Digit9,
+        KeyCode::Minus => K::Minus,
+        KeyCode::Equal => K::Equal,
+        KeyCode::Comma => K::Comma,
+        KeyCode::Period => K::Period,
+        KeyCode::Slash => K::Slash,
+        KeyCode::Backslash => K::Backslash,
+        KeyCode::Semicolon => K::Semicolon,
+        KeyCode::Quote => K::Quote,
+        KeyCode::Backquote => K::Backquote,
+        KeyCode::BracketLeft => K::BracketLeft,
+        KeyCode::BracketRight => K::BracketRight,
+        _ => return None,
+    })
 }
 
 /// A winit mouse button event, as passed to [`App::input`].
@@ -285,26 +396,44 @@ mod tests {
 
     use super::*;
 
-    fn press(key: &str, modifiers: ModifiersState) -> KeyboardEvent {
+    fn press(logical_key: Key, physical_key: KeyCode, modifiers: ModifiersState) -> KeyboardEvent {
         KeyboardEvent {
             state: ElementState::Pressed,
-            physical_key: KeyCode::KeyS,
-            logical_key: Key::Character(key.into()),
+            physical_key,
+            logical_key,
             modifiers,
         }
     }
 
     #[test]
-    fn ctrl_hotkey() {
-        let hotkey = press("s", ModifiersState::CONTROL).to_hotkey();
+    fn ctrl_shortcut() {
+        let event = press(Key::Character("s".into()), KeyCode::KeyS, ModifiersState::CONTROL);
+        assert_eq!(event.shortcut(), Some(Shortcut::new(Modifiers::CTRL, ShortcutKey::S)));
+        let event = press(Key::Character("S".into()), KeyCode::KeyS, ModifiersState::SHIFT);
+        assert_eq!(event.shortcut(), Some(Shortcut::new(Modifiers::SHIFT, ShortcutKey::S)));
+    }
+
+    #[test]
+    fn letters_follow_the_layout() {
+        // Z is where Y is on a German keyboard.
+        let event = press(Key::Character("z".into()), KeyCode::KeyY, ModifiersState::CONTROL);
+        assert_eq!(event.shortcut(), Some(Shortcut::new(Modifiers::CTRL, ShortcutKey::Z)));
+    }
+
+    #[test]
+    fn non_latin_keys_use_the_physical_key() {
+        let event = press(Key::Character("я".into()), KeyCode::KeyZ, ModifiersState::CONTROL);
+        assert_eq!(event.shortcut(), Some(Shortcut::new(Modifiers::CTRL, ShortcutKey::Z)));
+        let event = press(Key::Character("!".into()), KeyCode::Digit1, ModifiersState::SHIFT);
         assert_eq!(
-            hotkey,
-            Some(Hotkey {
-                key: 's',
-                mod1: true,
-                mod2: false
-            })
+            event.shortcut(),
+            Some(Shortcut::new(Modifiers::SHIFT, ShortcutKey::Digit1))
         );
-        assert_eq!(press("s", ModifiersState::empty()).to_hotkey(), Some(Hotkey::new('s')));
+    }
+
+    #[test]
+    fn named_keys() {
+        let event = press(Key::Named(NamedKey::Escape), KeyCode::Escape, ModifiersState::empty());
+        assert_eq!(event.shortcut(), Some(Shortcut::key(ShortcutKey::Escape)));
     }
 }

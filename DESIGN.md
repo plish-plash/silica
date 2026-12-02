@@ -207,7 +207,7 @@ The host converts platform events into silica input events and passes them to `G
 
 **Unhandled input:** any event that no widget consumed is returned to the host. This lets a game, for example, use clicks that didn't land on the GUI.
 
-> **Current state:** pointer routing exists, but clicks activate on press, there is no pointer capture, and the wheel isn't handled (Phase 4.2). There is no focus, and hotkeys are per-button characters (Phases 4.0 and 4.4).
+> **Current state:** pointer routing exists, but clicks activate on press, there is no pointer capture, and the wheel isn't handled (Phase 4.2). There is no focus, and shortcuts belong to buttons rather than being routed after the focused widget (Phase 4.4).
 
 ### Events and callbacks
 Widgets don't call application code directly. They queue an event, and the host runs the queue after dispatch.
@@ -220,7 +220,9 @@ Widgets don't call application code directly. They queue an event, and the host 
 - **Application state.** The host passes one application state value when it runs the queue. Handlers reach it with `ctx.app::<A>()`. **This is the one deliberate run-time type check in the event system.** Checking it at compile time would need a type parameter on `Gui`, on every widget and on every handle, which would make the whole API cumbersome. A mismatch can only come from the host passing the wrong type, and the first handler that runs reports it with a message naming both types.
 - Handlers may queue more events. The queue runs until it is empty.
 
-> **Current state:** parameters are passed as `Box<dyn Any>` and downcast at run time. The widget that raised the event is reached through a run-time type check. App state is reached through an `EventContainer` type map (Phase 4).
+- **Raising events.** A widget queues its own events from `Widget::input` with `EventExecutor::queue`, without naming itself: the source is the widget handling input. A handler can raise further events from the same widget the same way, or name any widget as the source with `queue_from`. Events that no widget raises (`EventFn<P>`, with no widget type) have no source.
+
+> **Current state:** as described.
 
 ### Rendering
 - Rendering is split into two steps, following the usual wgpu pattern:
@@ -334,6 +336,7 @@ A step-by-step guide will be written once the `Widget` trait and theme API are s
 | Literal colors are allowed only for content. | A color that *is* the data (a user's chosen color, an image) has no meaningful role. |
 | Roles are typed constants; theme data is checked when it loads. | Theme files are data, so the compiler can't check them. Load time is the earliest possible point. |
 | Event parameters are typed (`EventFn<P>`). | Removes the run-time downcast with no cost to ergonomics, and apps can still use their own parameter types. |
+| Widgets queue their own events without naming themselves, and the source's type is checked when the event is queued. | A widget doesn't know its own id while handling input, and passing it in would add a parameter to every `input`. A mismatch is a bug in the widget, not the app, and panics the first time the event is raised, like other construction bugs. |
 | App state is reached with one run-time type check (`ctx.app::<A>()`). | A compile-time check would put a type parameter on `Gui`, every widget and every handle. The check is in one place and fails on first use with a clear message. |
 | `Gui` accessors return `Option`; `WidgetId` convenience methods do nothing for deleted widgets. | Deferred callbacks can legitimately outlive their widget, so this isn't treated as an error. |
 | Corrupting tree operations (cycles) panic. | These are construction bugs, found immediately in development, and silently ignoring them would hide them. |

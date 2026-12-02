@@ -8,12 +8,12 @@
 //!
 //! It shows how to:
 //! - lay out a form with nested boxes, using `grow` to push controls to the right and buttons to the end;
-//! - keep application state outside the GUI and update it from event handlers;
+//! - keep application state outside the GUI, passed to `run_gui_app`, and update it from event handlers with
+//!   `context.app()`;
 //! - switch tab pages by detaching one page and attaching another (detached nodes stay allocated);
 //! - change a label from a handler, and request layout when its size may change;
-//! - use the `Confirm` style for the main action and the `Delete` style for a destructive one.
-
-use std::{cell::RefCell, rc::Rc};
+//! - use the `Confirm` style for the main action and the `Delete` style for a destructive one;
+//! - give the main action a keyboard shortcut (Ctrl+S, or Command+S on macOS).
 
 use silica_gui::*;
 use silica_window::{Window, run_gui_app};
@@ -25,7 +25,7 @@ enum Language {
     French,
 }
 
-/// The application's state. The GUI only displays it; handlers keep it up to date.
+/// The application's state, passed to `run_gui_app`. The GUI only displays it; handlers keep it up to date.
 #[derive(Debug)]
 struct Settings {
     language: Language,
@@ -92,21 +92,16 @@ fn page(rows: impl IntoIterator<Item = NodeId>) -> NodeBuilder {
 }
 
 fn build_gui(gui: &mut Gui) -> NodeId {
-    let settings = Rc::new(RefCell::new(Settings::default()));
     let initial = Settings::default();
 
     let status = Label::create(gui, "");
 
     // Every control does the same two things when it changes: update the state and say there is something to save.
     // `update` returns a handler that does both, given what to change.
-    let update = {
-        let settings = settings.clone();
-        move |change: fn(&mut Settings, bool)| {
-            let settings = settings.clone();
-            move |mut context: EventContext, value: bool| {
-                change(&mut settings.borrow_mut(), value);
-                status.set_text(context.gui(), "You have unsaved changes.");
-            }
+    let update = move |change: fn(&mut Settings, bool)| {
+        move |mut context: EventContext<Button>, value: bool| {
+            change(context.app(), value);
+            status.set_text(context.gui(), "You have unsaved changes.");
         }
     };
 
@@ -119,12 +114,9 @@ fn build_gui(gui: &mut Gui) -> NodeId {
             (Language::French, "Français"),
         ],
         0,
-        {
-            let settings = settings.clone();
-            move |mut context, language| {
-                settings.borrow_mut().language = language;
-                status.set_text(context.gui(), "You have unsaved changes.");
-            }
+        move |mut context, language| {
+            context.app::<Settings>().language = language;
+            status.set_text(context.gui(), "You have unsaved changes.");
         },
     );
     let check_for_updates = Button::create_checkbox(
@@ -133,15 +125,12 @@ fn build_gui(gui: &mut Gui) -> NodeId {
         update(|settings, value| settings.check_for_updates = value),
     );
     let autosave_value = Label::create(gui, &minutes_text(initial.autosave_minutes));
-    let autosave_slider = Slider::create(gui, false, {
-        let settings = settings.clone();
-        move |mut context, value| {
-            let minutes = slider_to_minutes(value);
-            settings.borrow_mut().autosave_minutes = minutes;
-            let gui = context.gui();
-            autosave_value.set_text(gui, &minutes_text(minutes));
-            status.set_text(gui, "You have unsaved changes.");
-        }
+    let autosave_slider = Slider::create(gui, false, move |mut context, value| {
+        let minutes = slider_to_minutes(value);
+        context.app::<Settings>().autosave_minutes = minutes;
+        let gui = context.gui();
+        autosave_value.set_text(gui, &minutes_text(minutes));
+        status.set_text(gui, "You have unsaved changes.");
     });
     autosave_slider.set_value(gui, minutes_to_slider(initial.autosave_minutes));
     gui.modify_style(autosave_slider, |style| style.min_size.width = 200);
@@ -210,15 +199,17 @@ fn build_gui(gui: &mut Gui) -> NodeId {
         .build(gui);
     gui.modify_style(tabs, |style| style.grow = true);
 
-    // Dialog buttons, at the end of the row. The main action uses the Confirm style.
+    // Dialog buttons, at the end of the row. The main action uses the Confirm style, and has the platform's usual
+    // shortcut.
     let spacer = NodeBuilder::new().modify_style(|style| style.grow = true).build(gui);
     let close = Button::create(gui, "Close", |mut context| context.gui().request_exit());
     let save = ButtonBuilder::new()
         .button_style(ButtonStyle::Confirm)
         .label(gui, "Save")
+        .shortcut(Shortcut::new(Modifiers::COMMAND, Key::S))
         .build(gui, move |mut context| {
             // A real app would write the settings to disk here.
-            println!("Saved {:?}", settings.borrow());
+            println!("Saved {:?}", context.app::<Settings>());
             status.set_text(context.gui(), "Settings saved.");
         });
     let buttons = NodeBuilder::new()
@@ -247,5 +238,5 @@ fn build_gui(gui: &mut Gui) -> NodeId {
 
 fn main() {
     let window_attributes = Window::default_attributes().with_title("Preferences");
-    run_gui_app(window_attributes, "theme/light_theme", build_gui);
+    run_gui_app(window_attributes, "theme/light_theme", Settings::default(), build_gui);
 }

@@ -29,7 +29,7 @@ pub enum ButtonState {
     Normal,
     /// The pointer is over the button.
     Hover,
-    /// The button is being pressed, by the pointer or by its hotkey.
+    /// The button is being pressed, by the pointer or by its shortcut.
     Press,
     /// The button is disabled and ignores input.
     Disable,
@@ -49,9 +49,9 @@ impl ButtonState {
     /// Updates the state for an input event, for widgets that behave like a button.
     ///
     /// The pointer is over the widget if it is inside `rect` and the event isn't blocked. The widget is activated when
-    /// the primary button goes down over it, or when `hotkey` is pressed, which consumes the key event. Disabled
-    /// widgets still block the pointer but never change state or react to their hotkey.
-    pub fn handle_input(&mut self, input: &GuiInput, hotkey: Option<Hotkey>, rect: Rect) -> ButtonStateInput {
+    /// the primary button goes down over it, or when `shortcut` is pressed, which consumes the key event. Disabled
+    /// widgets still block the pointer but never change state or react to their shortcut.
+    pub fn handle_input(&mut self, input: &GuiInput, shortcut: Option<Shortcut>, rect: Rect) -> ButtonStateInput {
         let pointer_over = !input.blocked && rect.contains(input.pointer);
         let action = if pointer_over {
             InputAction::Block
@@ -66,8 +66,8 @@ impl ButtonState {
             };
         }
         let mut changed = false;
-        let hotkey_pressed = input.hotkey.is_some() && input.hotkey == hotkey;
-        if !hotkey_pressed && !input.grabbed && !pointer_over {
+        let shortcut_pressed = input.shortcut.is_some() && input.shortcut == shortcut;
+        if !shortcut_pressed && !input.grabbed && !pointer_over {
             if *self != ButtonState::Normal {
                 *self = ButtonState::Normal;
                 changed = true;
@@ -78,7 +78,7 @@ impl ButtonState {
                 clicked: false,
             };
         }
-        let state = if hotkey_pressed || input.button_pressed {
+        let state = if shortcut_pressed || input.button_pressed {
             ButtonState::Press
         } else if pointer_over {
             ButtonState::Hover
@@ -89,9 +89,9 @@ impl ButtonState {
             *self = state;
             changed = true;
         }
-        let clicked = *self == ButtonState::Press && (hotkey_pressed || (input.clicked && pointer_over));
-        // A hotkey press is consumed, wherever the pointer is.
-        let action = if hotkey_pressed { InputAction::Block } else { action };
+        let clicked = *self == ButtonState::Press && (shortcut_pressed || (input.clicked && pointer_over));
+        // A shortcut press is consumed, wherever the pointer is.
+        let action = if shortcut_pressed { InputAction::Block } else { action };
         ButtonStateInput {
             action,
             changed,
@@ -104,8 +104,8 @@ type CustomButtonEventFn = Rc<dyn Fn(&mut EventExecutor, &Area, &mut bool)>;
 
 #[derive(Clone)]
 enum ButtonEvent {
-    Normal(EventFn),
-    Toggle(EventFn),
+    Normal(EventFn<(), Button>),
+    Toggle(EventFn<bool, Button>),
     Exclusive(Rc<ExclusiveGroup>, usize),
     Custom(CustomButtonEventFn),
 }
@@ -133,7 +133,7 @@ pub struct ButtonBuilder {
     button_style: ButtonStyle,
     enabled: bool,
     toggled: bool,
-    hotkey: Option<Hotkey>,
+    shortcut: Option<Shortcut>,
 }
 
 impl ButtonBuilder {
@@ -182,8 +182,8 @@ impl ButtonBuilder {
         self
     }
     /// Sets a keyboard shortcut that activates the button.
-    pub fn hotkey(mut self, hotkey: Hotkey) -> Self {
-        self.hotkey = Some(hotkey);
+    pub fn shortcut(mut self, shortcut: Shortcut) -> Self {
+        self.shortcut = Some(shortcut);
         self
     }
     /// Adds a centered text label as the button's next child.
@@ -195,22 +195,22 @@ impl ButtonBuilder {
     /// Creates a push button that calls `on_clicked` each time it is activated.
     pub fn build<F>(self, gui: &mut Gui, on_clicked: F) -> WidgetId<Button>
     where
-        F: Fn(EventContext) + 'static,
+        F: Fn(EventContext<Button>) + 'static,
     {
         let mut button = Button::new(self.button_style, on_clicked);
         button.set_enabled(self.enabled);
-        button.hotkey = self.hotkey;
+        button.shortcut = self.shortcut;
         self.node.build_widget(gui, button)
     }
     /// Creates a button that switches between on and off each time it is activated, and calls `on_clicked` with the
     /// new state.
     pub fn build_toggle<F>(self, gui: &mut Gui, on_clicked: F) -> WidgetId<Button>
     where
-        F: Fn(EventContext, bool) + 'static,
+        F: Fn(EventContext<Button>, bool) + 'static,
     {
         let mut button = Button::new_toggle(self.button_style, self.toggled, on_clicked);
         button.set_enabled(self.enabled);
-        button.hotkey = self.hotkey;
+        button.shortcut = self.shortcut;
         self.node.build_widget(gui, button)
     }
     /// Creates a button in `group`, where at most one button is on. Its index in the group is the number of buttons
@@ -218,7 +218,7 @@ impl ButtonBuilder {
     pub fn build_exclusive(self, gui: &mut Gui, group: &Rc<ExclusiveGroup>) -> WidgetId<Button> {
         let mut button = Button::new_exclusive(self.button_style, self.toggled, group.clone());
         button.set_enabled(self.enabled);
-        button.hotkey = self.hotkey;
+        button.shortcut = self.shortcut;
         let widget = self.node.build_widget(gui, button);
         group.buttons.borrow_mut().push(widget);
         widget
@@ -231,7 +231,7 @@ impl Default for ButtonBuilder {
             button_style: ButtonStyle::default(),
             enabled: true,
             toggled: false,
-            hotkey: None,
+            shortcut: None,
         }
     }
 }
@@ -240,12 +240,12 @@ impl Default for ButtonBuilder {
 ///
 /// Create one with [`ButtonBuilder`], or with [`create`](Self::create), [`create_toggle`](Self::create_toggle) or
 /// [`create_checkbox`](Self::create_checkbox). Its content (usually a label) is its children. It is activated when the
-/// primary button is pressed over it, or when its hotkey is pressed; DESIGN.md plans to activate on release instead
+/// primary button is pressed over it, or when its shortcut is pressed; DESIGN.md plans to activate on release instead
 /// (ROADMAP Phase 4.2).
 pub struct Button {
     button_style: ButtonStyle,
     state: ButtonState,
-    hotkey: Option<Hotkey>,
+    shortcut: Option<Shortcut>,
     toggled: bool,
     on_clicked: ButtonEvent,
 }
@@ -275,27 +275,27 @@ impl Button {
     /// A push button widget, for use with [`NodeBuilder::build_widget`]. Prefer [`ButtonBuilder`].
     pub fn new<F>(button_style: ButtonStyle, on_clicked: F) -> Self
     where
-        F: Fn(EventContext) + 'static,
+        F: Fn(EventContext<Button>) + 'static,
     {
         Button {
             button_style,
             state: ButtonState::Normal,
-            hotkey: None,
+            shortcut: None,
             toggled: false,
-            on_clicked: ButtonEvent::Normal(EventFn::new(on_clicked)),
+            on_clicked: ButtonEvent::Normal(EventFn::new(move |context, ()| on_clicked(context))),
         }
     }
     /// A toggle button widget, for use with [`NodeBuilder::build_widget`]. Prefer [`ButtonBuilder`].
     pub fn new_toggle<F>(button_style: ButtonStyle, toggled: bool, on_clicked: F) -> Self
     where
-        F: Fn(EventContext, bool) + 'static,
+        F: Fn(EventContext<Button>, bool) + 'static,
     {
         Button {
             button_style,
             state: ButtonState::Normal,
-            hotkey: None,
+            shortcut: None,
             toggled,
-            on_clicked: ButtonEvent::Toggle(EventFn::new_param(on_clicked)),
+            on_clicked: ButtonEvent::Toggle(EventFn::new(on_clicked)),
         }
     }
     fn new_exclusive(button_style: ButtonStyle, toggled: bool, group: Rc<ExclusiveGroup>) -> Self {
@@ -303,7 +303,7 @@ impl Button {
         Button {
             button_style,
             state: ButtonState::Normal,
-            hotkey: None,
+            shortcut: None,
             toggled,
             on_clicked: ButtonEvent::Exclusive(group, index),
         }
@@ -319,7 +319,7 @@ impl Button {
         Button {
             button_style,
             state: ButtonState::Normal,
-            hotkey: None,
+            shortcut: None,
             toggled: false,
             on_clicked: ButtonEvent::Custom(Rc::new(on_clicked)),
         }
@@ -327,14 +327,14 @@ impl Button {
     /// Creates a detached push button with a text label.
     pub fn create<F>(gui: &mut Gui, label: &str, on_clicked: F) -> WidgetId<Self>
     where
-        F: Fn(EventContext) + 'static,
+        F: Fn(EventContext<Button>) + 'static,
     {
         ButtonBuilder::new().label(gui, label).build(gui, on_clicked)
     }
     /// Creates a detached toggle button with a text label.
     pub fn create_toggle<F>(gui: &mut Gui, label: &str, toggled: bool, on_clicked: F) -> WidgetId<Self>
     where
-        F: Fn(EventContext, bool) + 'static,
+        F: Fn(EventContext<Button>, bool) + 'static,
     {
         ButtonBuilder::new()
             .label(gui, label)
@@ -344,7 +344,7 @@ impl Button {
     /// Creates a detached check box: a square toggle button that shows a check mark when on.
     pub fn create_checkbox<F>(gui: &mut Gui, toggled: bool, on_clicked: F) -> WidgetId<Self>
     where
-        F: Fn(EventContext, bool) + 'static,
+        F: Fn(EventContext<Button>, bool) + 'static,
     {
         ButtonBuilder::new()
             .modify_style(|style| style.min_size = Size::splat(Self::MIN_SIZE.height))
@@ -382,27 +382,27 @@ impl Button {
 }
 impl Widget for Button {
     fn input(&mut self, input: &GuiInput, executor: &mut EventExecutor, area: &Area) -> InputAction {
-        let state_input = self.state.handle_input(input, self.hotkey, area.content_rect);
+        let state_input = self.state.handle_input(input, self.shortcut, area.content_rect);
         if state_input.changed {
             executor.request_redraw();
         }
         if state_input.clicked {
             match &self.on_clicked {
-                ButtonEvent::Normal(event) => executor.queue(event.clone(), None),
+                ButtonEvent::Normal(event) => executor.queue(event, ()),
                 ButtonEvent::Toggle(event) => {
                     self.toggled = !self.toggled;
-                    executor.queue(event.clone(), Some(Box::new(self.toggled)));
+                    executor.queue(event, self.toggled);
                 }
                 ButtonEvent::Exclusive(group, index) => {
                     if !self.toggled || group.allow_deselect {
                         self.toggled = !self.toggled;
                         let param = if self.toggled {
-                            executor.queue(group.deselect_others.clone(), Some(Box::new((group.clone(), *index))));
+                            executor.queue(&group.deselect_others, (group.clone(), *index));
                             Some(*index)
                         } else {
                             None
                         };
-                        executor.queue(group.on_selected.clone(), Some(Box::new(param)));
+                        executor.queue(&group.on_selected, param);
                     }
                 }
                 ButtonEvent::Custom(func) => func(executor, area, &mut self.toggled),
@@ -442,11 +442,12 @@ impl WidgetId<Button> {
 /// A group of buttons where at most one is on at a time, like radio buttons or tabs.
 ///
 /// Add buttons with [`ButtonBuilder::build_exclusive`] or [`TabsBuilder`]. Activating a button turns it on and the
-/// others off, then calls the group's handler with the button's index.
+/// others off, then calls the group's handler with the button's index. The handler's
+/// [`widget`](EventContext::widget) is the button that was activated.
 pub struct ExclusiveGroup {
     allow_deselect: bool,
-    deselect_others: EventFn,
-    on_selected: EventFn,
+    deselect_others: EventFn<(Rc<ExclusiveGroup>, usize), Button>,
+    on_selected: EventFn<Option<usize>, Button>,
     buttons: RefCell<Vec<WidgetId<Button>>>,
 }
 
@@ -457,9 +458,9 @@ impl ExclusiveGroup {
     /// Otherwise activating it does nothing.
     pub fn new<F>(allow_deselect: bool, on_selected: F) -> Rc<Self>
     where
-        F: Fn(EventContext, Option<usize>) + 'static,
+        F: Fn(EventContext<Button>, Option<usize>) + 'static,
     {
-        let deselect_others = EventFn::new_param(|mut context, (group, index): (Rc<ExclusiveGroup>, usize)| {
+        let deselect_others = EventFn::new(|mut context: EventContext<Button>, (group, index): (Rc<Self>, usize)| {
             for (other_index, other_button) in group.buttons.borrow().iter().enumerate() {
                 if other_index != index {
                     other_button.set_toggled(context.gui(), false);
@@ -469,7 +470,7 @@ impl ExclusiveGroup {
         Rc::new(ExclusiveGroup {
             allow_deselect,
             deselect_others,
-            on_selected: EventFn::new_param(on_selected),
+            on_selected: EventFn::new(on_selected),
             buttons: RefCell::new(Vec::new()),
         })
     }
@@ -563,12 +564,12 @@ impl Widget for DropdownArrow {
     }
 }
 
-struct PopupMenu(EventFn);
+struct PopupMenu(EventFn<(), PopupMenu>);
 
 impl Widget for PopupMenu {
     fn input(&mut self, input: &GuiInput, executor: &mut EventExecutor, _area: &Area) -> InputAction {
         if !input.blocked && input.clicked {
-            executor.queue(self.0.clone(), None);
+            executor.queue(&self.0, ());
             InputAction::Pass
         } else {
             InputAction::Grab
@@ -583,7 +584,7 @@ impl Widget for PopupMenu {
 pub struct DropdownButton<T> {
     button: Button,
     value: T,
-    on_selected: EventFn,
+    on_selected: EventFn<T, Self>,
     options: Vec<T>,
     option_labels: Rc<Vec<String>>,
     label: WidgetId<Label>,
@@ -616,14 +617,14 @@ impl<T: Clone + 'static> DropdownButton<T> {
                         let gui = context.gui();
                         dropdown.hide_menu(gui);
                         if let Some((event, param)) = dropdown.set_value_event(gui, index) {
-                            context.executor().queue_node(dropdown, event, Some(Box::new(param)));
+                            context.executor().queue_from(dropdown, &event, param);
                         }
                     }),
             );
         }
         Some(builder.build_widget(
             gui,
-            PopupMenu(EventFn::new(move |mut context| dropdown.hide_menu(context.gui()))),
+            PopupMenu(EventFn::new(move |mut context, ()| dropdown.hide_menu(context.gui()))),
         ))
     }
 
@@ -643,7 +644,7 @@ impl<T: Clone + 'static> DropdownButton<T> {
         on_selected: F,
     ) -> WidgetId<Self>
     where
-        F: Fn(EventContext, T) + 'static,
+        F: Fn(EventContext<Self>, T) + 'static,
         S: Into<String>,
     {
         let (options, labels): (Vec<T>, Vec<String>) = options
@@ -655,8 +656,8 @@ impl<T: Clone + 'static> DropdownButton<T> {
             "dropdown selected index {selected_index} is out of range for {} options",
             options.len()
         );
-        let show_fn = EventFn::new_param(move |mut context, rect: Rect| {
-            let dropdown = context.widget_id();
+        let show_fn = EventFn::new(move |mut context: EventContext<Self>, rect: Rect| {
+            let dropdown = context.widget();
             let gui = context.gui();
             // An earlier handler may have deleted the dropdown.
             let Some(menu) = Self::create_menu(gui, dropdown) else {
@@ -678,13 +679,13 @@ impl<T: Clone + 'static> DropdownButton<T> {
         );
         let button = Button::new_custom(ButtonStyle::Normal, move |executor, area, toggled| {
             *toggled = true;
-            executor.queue(show_fn.clone(), Some(Box::new(area.content_rect)));
+            executor.queue(&show_fn, area.content_rect);
         });
         let value = options[selected_index].clone();
         let dropdown = DropdownButton {
             button,
             value,
-            on_selected: EventFn::new_param(on_selected),
+            on_selected: EventFn::new(on_selected),
             options,
             option_labels: Rc::new(labels),
             label,
@@ -716,7 +717,7 @@ impl<T: Clone + 'static> WidgetId<DropdownButton<T>> {
             gui.delete(menu);
         }
     }
-    fn set_value_event(&self, gui: &mut Gui, index: usize) -> Option<(EventFn, T)> {
+    fn set_value_event(&self, gui: &mut Gui, index: usize) -> Option<(EventFn<T, DropdownButton<T>>, T)> {
         let dropdown = gui.get_widget_mut(*self)?;
         let value = dropdown.options[index].clone();
         dropdown.value = value.clone();

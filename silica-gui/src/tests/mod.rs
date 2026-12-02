@@ -29,12 +29,12 @@ pub(crate) fn test_gui() -> Gui {
     gui
 }
 
-/// A synthetic keyboard event: a key press producing `Some(hotkey)`, or a release.
+/// A synthetic keyboard event: a key press producing `Some(shortcut)`, or a release.
 #[derive(Debug, PartialEq)]
-pub(crate) struct Key(Option<Hotkey>);
+pub(crate) struct Keyboard(Option<Shortcut>);
 
-impl KeyboardEvent for Key {
-    fn to_hotkey(&self) -> Option<Hotkey> {
+impl KeyboardEvent for Keyboard {
+    fn shortcut(&self) -> Option<Shortcut> {
         self.0
     }
 }
@@ -55,7 +55,7 @@ impl MouseButtonEvent for Mouse {
     }
 }
 
-pub(crate) type Event = InputEvent<Key, Mouse>;
+pub(crate) type Event = InputEvent<Keyboard, Mouse>;
 
 impl std::fmt::Debug for Event {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -97,14 +97,19 @@ pub(crate) fn release() -> Event {
         pressed: false,
     })
 }
-pub(crate) fn key(key: char) -> Event {
-    InputEvent::Keyboard(Key(Some(Hotkey::new(key))))
+/// A press of `key` with `modifiers`.
+pub(crate) fn key(modifiers: Modifiers, key: Key) -> Event {
+    InputEvent::Keyboard(Keyboard(Some(Shortcut::new(modifiers, key))))
+}
+/// A key release.
+pub(crate) fn key_release() -> Event {
+    InputEvent::Keyboard(Keyboard(None))
 }
 
 /// Routes `event`, runs the events it raised, and returns whether a redraw was requested and the unhandled event.
 pub(crate) fn send(gui: &mut Gui, event: Event) -> (bool, Option<Event>) {
     let (executor, unhandled) = gui.handle_input(event);
-    let redraw = executor.execute(gui);
+    let redraw = executor.execute(gui, &mut ());
     (redraw, unhandled)
 }
 

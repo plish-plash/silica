@@ -58,6 +58,7 @@
 
 /// Drawing: the renderer passed to [`Widget::draw`], and the GPU resources it uses.
 pub mod render;
+mod shortcut;
 #[cfg(test)]
 mod tests;
 /// Themes, which own the appearance of every widget.
@@ -81,38 +82,14 @@ use silica_wgpu::{Context, ImmediateBatcher, Texture, draw::draw_border, wgpu};
 use slotmap::{SecondaryMap, SlotMap, new_key_type};
 
 use crate::render::{GuiRenderer, ScrollRegion};
-pub use crate::{theme::Theme, widget::*};
-
-/// A keyboard shortcut that activates a button.
-///
-/// This is a character plus modifiers. DESIGN.md plans to replace it with a typed key (ROADMAP Phase 4.0).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Hotkey {
-    /// The character the key produces.
-    pub key: char,
-    /// The primary modifier (Ctrl in `silica-window`).
-    pub mod1: bool,
-    /// The secondary modifier (Alt in `silica-window`).
-    pub mod2: bool,
-}
-
-impl Hotkey {
-    /// A shortcut for `key` with no modifiers.
-    pub fn new(key: char) -> Self {
-        Hotkey {
-            key,
-            mod1: false,
-            mod2: false,
-        }
-    }
-}
+pub use crate::{shortcut::*, theme::Theme, widget::*};
 
 /// A host keyboard event, as seen by silica.
 ///
 /// Hosts implement this for their own event type (`silica-window` implements it for winit's).
 pub trait KeyboardEvent {
-    /// The shortcut this event triggers, if it is a key press. Key releases return `None`.
-    fn to_hotkey(&self) -> Option<Hotkey>;
+    /// The shortcut this event triggers, if it is a key press of a key silica knows. Key releases return `None`.
+    fn shortcut(&self) -> Option<Shortcut>;
 }
 
 /// A host mouse button event, as seen by silica.
@@ -141,8 +118,8 @@ pub enum InputEvent<Keyboard, MouseButton> {
 
 /// The input state that [`Widget::input`] sees: persistent pointer state plus flags describing the current event.
 ///
-/// The flags (`blocked`, `grabbed`, `clicked`, `double_clicked`, `hotkey`) are reset after each event. DESIGN.md plans
-/// a better representation that separates the two (ROADMAP Phase 4.2).
+/// The flags (`blocked`, `grabbed`, `clicked`, `double_clicked`, `shortcut`) are reset after each event. DESIGN.md
+/// plans a better representation that separates the two (ROADMAP Phase 4.2).
 #[derive(Default)]
 pub struct GuiInput {
     /// A widget earlier in the routing already consumed this event. Don't react to it, but do clear hover state.
@@ -161,13 +138,13 @@ pub struct GuiInput {
     /// Reserved for double-click detection. Never set yet (ROADMAP Phase 4.2).
     pub double_clicked: bool,
     /// The shortcut produced by this event, if it was a key press.
-    pub hotkey: Option<Hotkey>,
+    pub shortcut: Option<Shortcut>,
 }
 
 impl GuiInput {
     fn process<K: KeyboardEvent, M: MouseButtonEvent>(&mut self, event: &InputEvent<K, M>) {
         match event {
-            InputEvent::Keyboard(keyboard_event) => self.hotkey = keyboard_event.to_hotkey(),
+            InputEvent::Keyboard(keyboard_event) => self.shortcut = keyboard_event.shortcut(),
             InputEvent::MouseMotion(point) => self.pointer = *point,
             InputEvent::MouseButton(mouse_button_event) => {
                 if mouse_button_event.is_primary_button() {
@@ -185,7 +162,7 @@ impl GuiInput {
         self.grabbed = false;
         self.clicked = false;
         self.double_clicked = false;
-        self.hotkey = None;
+        self.shortcut = None;
     }
 }
 
@@ -203,106 +180,98 @@ pub enum InputAction {
     Grab,
 }
 
-/// Provides values to event handlers by type, through [`EventContext::container`].
+/// What an event handler receives: access to the GUI, to the app state, to the widget that raised the event, and to
+/// the queue for raising more events.
 ///
-/// [`Gui`] implements this and provides only itself. A host with application state implements it on a struct that
-/// holds both the `Gui` and that state, and passes that to [`EventExecutor::execute`]. DESIGN.md plans to replace this
-/// with a single app state value reached with `ctx.app::<A>()` (ROADMAP Phase 4.0).
-pub trait EventContainer {
-    /// Returns the value whose type has `type_id`, or `None`. The value's type must match `type_id` exactly.
-    fn get_by_type(&mut self, type_id: TypeId) -> Option<&mut dyn Any>;
-}
-
-/// What an event handler receives: access to the GUI, to app state, to the node that raised the event, and to the
-/// queue for raising more events.
-pub struct EventContext<'a> {
-    container: &'a mut dyn EventContainer,
+/// `W` is the type of the widget that raised the event, such as [`Button`] or [`Slider`], and [`widget`](Self::widget)
+/// returns a handle to it. Events that no widget raised have `W = ()`, and no `widget` method.
+pub struct EventContext<'a, W = ()> {
+    gui: &'a mut Gui,
+    app: &'a mut dyn Any,
+    app_type: &'static str,
     executor: &'a mut EventExecutor,
+    source: NodeId,
+    widget: PhantomData<W>,
 }
 
-impl<'a> EventContext<'a> {
-    /// The node whose widget queued this event (or the node passed to [`EventExecutor::queue_node`]).
-    pub fn node_id(&self) -> NodeId {
-        self.executor.current_node
-    }
-    /// The node that raised this event, as a typed handle.
-    ///
-    /// The type isn't checked here. If `T` is wrong, using the handle panics.
-    pub fn widget_id<T>(&self) -> WidgetId<T> {
-        WidgetId(self.node_id(), PhantomData)
-    }
-    /// The widget that raised this event.
-    ///
-    /// # Panics
-    ///
-    /// Panics if the node has been deleted or its widget isn't a `T`.
-    pub fn widget<T: Widget>(&mut self) -> &mut T {
-        let id = self.widget_id();
-        self.gui().get_widget_mut(id).unwrap()
-    }
-    /// The value of type `C` provided by the [`EventContainer`] passed to [`EventExecutor::execute`].
-    ///
-    /// # Panics
-    ///
-    /// Panics if the container doesn't provide a `C`.
-    pub fn container<C: 'static>(&mut self) -> &mut C {
-        self.container
-            .get_by_type(TypeId::of::<C>())
-            .expect("EventContext doesn't provide requested type")
-            .downcast_mut()
-            .expect("EventContext::get_by_type return type mismatch")
-    }
+impl<W> EventContext<'_, W> {
     /// The GUI.
+    pub fn gui(&mut self) -> &mut Gui {
+        self.gui
+    }
+    /// The application state passed to [`EventExecutor::execute`].
     ///
     /// # Panics
     ///
-    /// Panics if the [`EventContainer`] doesn't provide the [`Gui`].
-    pub fn gui(&mut self) -> &mut Gui {
-        self.container()
+    /// Panics if the host passed app state of another type, with a message naming both types.
+    pub fn app<A: 'static>(&mut self) -> &mut A {
+        let type_name = self.app_type;
+        self.app.downcast_mut().unwrap_or_else(|| {
+            panic!(
+                "an event handler asked for app state of type `{}`, but the host passed `{type_name}`",
+                std::any::type_name::<A>()
+            )
+        })
     }
     /// The event queue, for raising further events. They run before [`EventExecutor::execute`] returns.
     pub fn executor(&mut self) -> &mut EventExecutor {
         self.executor
     }
 }
-
-/// An event handler, shared between the widget that raises it and the queue.
-///
-/// Cloning is cheap. Widgets take handlers as closures and wrap them in an `EventFn`; apps rarely build one directly.
-#[allow(clippy::type_complexity)]
-#[derive(Clone)]
-pub struct EventFn(Rc<dyn Fn(EventContext, Option<Box<dyn Any>>)>);
-
-impl EventFn {
-    /// A handler that takes no parameter. Queue it with `None` as the parameter.
-    pub fn new<F>(f: F) -> Self
-    where
-        F: Fn(EventContext) + 'static,
-    {
-        EventFn(Rc::new(move |context, _param| {
-            f(context);
-        }))
-    }
-    /// A handler that takes a parameter of type `P`. Queue it with `Some(Box::new(value))`.
-    ///
-    /// The parameter's type is checked when the handler runs, which panics if it is missing or isn't a `P`. DESIGN.md
-    /// plans typed handlers checked at compile time (ROADMAP Phase 4.0).
-    pub fn new_param<P, F>(f: F) -> Self
-    where
-        P: 'static,
-        F: Fn(EventContext, P) + 'static,
-    {
-        EventFn(Rc::new(move |context, param| {
-            let param = param
-                .expect("no parameter for event")
-                .downcast()
-                .expect("event parameter wrong type");
-            f(context, *param);
-        }))
+impl<W: Widget> EventContext<'_, W> {
+    /// The widget that raised this event. It may have been deleted by an earlier handler, in which case its
+    /// `WidgetId` methods do nothing.
+    pub fn widget(&self) -> WidgetId<W> {
+        WidgetId(self.source, PhantomData)
     }
 }
 
-type NodeEventFn = (NodeId, EventFn, Option<Box<dyn Any>>);
+/// The app state passed to [`EventExecutor::execute`], with its type's name for error messages.
+struct AppState<'a> {
+    value: &'a mut dyn Any,
+    type_name: &'static str,
+}
+
+/// An event handler that takes a parameter of type `P`, raised by a widget of type `W`.
+///
+/// Widgets take handlers as closures and wrap them in an `EventFn`; apps rarely build one directly. A widget that
+/// raises an event binds the handler to its parameter when it queues it with [`EventExecutor::queue`], so the handler
+/// always gets a `P`. Use `P = ()` for an event without a parameter, and `W = ()` for one that no widget raises.
+///
+/// Cloning is cheap: the handler is shared between the widget and the queue.
+///
+/// When the closure doesn't say what raised it, name the types: `EventFn::<()>::new(|context, ()| ...)` for an event
+/// that no widget raises.
+pub struct EventFn<P, W = ()>(Rc<Handler<P, W>>);
+
+type Handler<P, W> = dyn Fn(EventContext<W>, P);
+
+impl<P, W> EventFn<P, W> {
+    /// A handler that runs `f`.
+    pub fn new<F>(f: F) -> Self
+    where
+        F: Fn(EventContext<W>, P) + 'static,
+    {
+        EventFn(Rc::new(f))
+    }
+}
+impl<P, W> Clone for EventFn<P, W> {
+    fn clone(&self) -> Self {
+        EventFn(self.0.clone())
+    }
+}
+
+/// A queued event: a handler bound to its parameter and source.
+type QueuedEvent = Box<dyn FnOnce(&mut Gui, &mut AppState, &mut EventExecutor)>;
+
+/// The widget currently handling input or raising events, which events queued with [`EventExecutor::queue`] come
+/// from.
+#[derive(Clone, Copy)]
+struct CurrentWidget {
+    node: NodeId,
+    type_id: TypeId,
+    type_name: &'static str,
+}
 
 /// The queue of events raised while routing one input event.
 ///
@@ -311,8 +280,8 @@ type NodeEventFn = (NodeId, EventFn, Option<Box<dyn Any>>);
 #[must_use]
 #[derive(Default)]
 pub struct EventExecutor {
-    current_node: NodeId,
-    funcs: Vec<NodeEventFn>,
+    current: Option<CurrentWidget>,
+    events: Vec<QueuedEvent>,
     redraw: bool,
 }
 
@@ -321,29 +290,73 @@ impl EventExecutor {
     pub fn new() -> Self {
         EventExecutor::default()
     }
-    /// Queues `event` with `param`, raised by the node currently handling input (or running a handler).
-    pub fn queue(&mut self, event: EventFn, param: Option<Box<dyn Any>>) {
-        self.queue_node(self.current_node, event, param);
+    /// Queues `event` with `param`.
+    ///
+    /// For an event raised by a widget (`W` is a widget type), the source is the widget currently handling input, or
+    /// the widget that raised the event whose handler is running.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `W` is a widget type that isn't the type of the current widget, or if there is no current widget: a
+    /// widget may only raise its own events. Use [`queue_from`](Self::queue_from) to raise an event for another widget.
+    pub fn queue<P: 'static, W: 'static>(&mut self, event: &EventFn<P, W>, param: P) {
+        let source = if TypeId::of::<W>() == TypeId::of::<()>() {
+            NodeId::default()
+        } else {
+            match self.current {
+                Some(current) if current.type_id == TypeId::of::<W>() => current.node,
+                Some(current) => panic!(
+                    "a `{}` queued an event raised by a `{}`; use `queue_from` to raise another widget's events",
+                    current.type_name,
+                    std::any::type_name::<W>()
+                ),
+                None => panic!(
+                    "an event raised by a `{}` was queued outside its input handling; use `queue_from`",
+                    std::any::type_name::<W>()
+                ),
+            }
+        };
+        self.push(source, event, param);
     }
-    /// Queues `event` with `param`, raised by `node`.
-    pub fn queue_node(&mut self, node: impl Into<NodeId>, event: EventFn, param: Option<Box<dyn Any>>) {
-        self.funcs.push((node.into(), event, param));
+    /// Queues `event` with `param`, raised by `widget`.
+    pub fn queue_from<P: 'static, W: Widget>(&mut self, widget: WidgetId<W>, event: &EventFn<P, W>, param: P) {
+        self.push(widget.into(), event, param);
     }
-    /// Runs every queued handler in order, passing `container` to each. Handlers may queue more events, which also run
-    /// before this returns.
+    fn push<P: 'static, W: 'static>(&mut self, source: NodeId, event: &EventFn<P, W>, param: P) {
+        let handler = event.0.clone();
+        let current = (source != NodeId::default()).then(|| CurrentWidget {
+            node: source,
+            type_id: TypeId::of::<W>(),
+            type_name: std::any::type_name::<W>(),
+        });
+        self.events.push(Box::new(move |gui, app, executor| {
+            executor.current = current;
+            let context = EventContext {
+                gui,
+                app: &mut *app.value,
+                app_type: app.type_name,
+                executor,
+                source,
+                widget: PhantomData,
+            };
+            handler(context, param);
+        }));
+    }
+    /// Runs every queued handler in order, passing each the `gui` and the app state `app`, which handlers reach with
+    /// [`EventContext::app`]. Pass `&mut ()` if the app keeps no state there. Handlers may queue more events, which
+    /// also run before this returns.
     ///
     /// Returns whether a redraw was requested, either by a widget during input or by a handler through
     /// [`EventContext::executor`]. The host should also check [`Gui::needs_layout`] afterwards, since handlers that
     /// change the tree request layout rather than redraw.
-    pub fn execute(mut self, container: &mut impl EventContainer) -> bool {
-        while !self.funcs.is_empty() {
-            for func in std::mem::take(&mut self.funcs) {
-                self.current_node = func.0;
-                let context = EventContext {
-                    container,
-                    executor: &mut self,
-                };
-                func.1.0(context, func.2);
+    pub fn execute<A: 'static>(mut self, gui: &mut Gui, app: &mut A) -> bool {
+        let mut app = AppState {
+            value: app,
+            type_name: std::any::type_name::<A>(),
+        };
+        while !self.events.is_empty() {
+            for event in std::mem::take(&mut self.events) {
+                event(gui, &mut app, &mut self);
             }
         }
         self.redraw
@@ -368,6 +381,8 @@ pub trait Upcast {
     fn as_any(&self) -> &dyn Any;
     /// `self` as `&mut dyn Any`.
     fn as_any_mut(&mut self) -> &mut dyn Any;
+    /// The name of the concrete type, for error messages.
+    fn type_name(&self) -> &'static str;
 }
 
 /// The behavior of a node: its intrinsic size, its response to input and how it draws.
@@ -421,6 +436,9 @@ impl<T: Widget> Upcast for T {
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self
     }
+    fn type_name(&self) -> &'static str {
+        std::any::type_name::<T>()
+    }
 }
 impl LayoutWidget for Box<dyn Widget> {
     fn measure(&mut self, available_space: SizeLimit) -> Size {
@@ -443,7 +461,6 @@ new_key_type! {
 /// Only [`Gui`] creates these, so the type is always correct. Widgets add their own methods to their `WidgetId`, such
 /// as `WidgetId<Label>::set_text`, and those methods do nothing if the node has been deleted. A `WidgetId` converts
 /// into a [`NodeId`] wherever one is expected.
-#[derive(PartialEq, Eq, Hash)]
 pub struct WidgetId<T>(NodeId, PhantomData<T>);
 
 impl<T> Clone for WidgetId<T> {
@@ -452,6 +469,22 @@ impl<T> Clone for WidgetId<T> {
     }
 }
 impl<T> Copy for WidgetId<T> {}
+impl<T> PartialEq for WidgetId<T> {
+    fn eq(&self, other: &Self) -> bool {
+        self.0 == other.0
+    }
+}
+impl<T> Eq for WidgetId<T> {}
+impl<T> std::hash::Hash for WidgetId<T> {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.0.hash(state);
+    }
+}
+impl<T> std::fmt::Debug for WidgetId<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "WidgetId<{}>({:?})", std::any::type_name::<T>(), self.0)
+    }
+}
 impl<T> From<WidgetId<T>> for NodeId {
     fn from(value: WidgetId<T>) -> Self {
         value.0
@@ -932,7 +965,11 @@ impl Gui {
         input.blocked |= !region.contains(pointer);
         let node = nodes.get_mut(id).unwrap();
         let action = if let Some(widget) = node.widget.as_mut() {
-            executor.current_node = id;
+            executor.current = Some(CurrentWidget {
+                node: id,
+                type_id: widget.as_any().type_id(),
+                type_name: widget.type_name(),
+            });
             widget.input(input, executor, &node.area)
         } else if !input.blocked
             && node.style.background_color.is_some()
@@ -1016,14 +1053,5 @@ impl Gui {
         let unhandled_event = if self.input.blocked { None } else { Some(event) };
         self.input.reset();
         (executor, unhandled_event)
-    }
-}
-impl EventContainer for Gui {
-    fn get_by_type(&mut self, type_id: TypeId) -> Option<&mut dyn Any> {
-        if type_id == TypeId::of::<Gui>() {
-            Some(self)
-        } else {
-            None
-        }
     }
 }

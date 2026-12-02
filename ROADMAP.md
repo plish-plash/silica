@@ -159,10 +159,14 @@ These change `Style`, so they come before Phase 6 adds widgets that depend on it
 
 ### 4.0 Compile-time checking
 These change callback signatures everywhere, so they come first.
-- [ ] Make event handlers typed (`EventFn<P>`), binding the handler and its parameter together when the event is queued. Remove the `Box<dyn Any>` parameters.
-- [ ] Give event handlers a typed handle to the widget that raised the event, instead of `EventContext::widget::<T>()`.
-- [ ] Replace the `EventContainer` type map with a single application state value passed to the event queue and reached with `ctx.app::<A>()`.
-- [ ] Use a typed key plus modifiers for shortcuts instead of `Hotkey { key: char }`.
+- [x] Make event handlers typed (`EventFn<P>`), binding the handler and its parameter together when the event is queued. Remove the `Box<dyn Any>` parameters.
+  `EventFn<P, W>` also names the type `W` of the widget that raises it (`()` for events no widget raises). `EventExecutor::queue` takes the handler by reference with its parameter.
+- [x] Give event handlers a typed handle to the widget that raised the event, instead of `EventContext::widget::<T>()`.
+  Handlers get an `EventContext<W>`, whose `widget()` returns a `WidgetId<W>`. A widget queues its own events with `queue`, which checks that the widget handling input is a `W`; `queue_from` names the source explicitly.
+- [x] Replace the `EventContainer` type map with a single application state value passed to the event queue and reached with `ctx.app::<A>()`.
+  `execute(&mut gui, &mut app)`, and `run_gui_app` takes the app state. The `settings` example keeps its settings there.
+- [x] Use a typed key plus modifiers for shortcuts instead of `Hotkey { key: char }`.
+  `Shortcut { modifiers, key }`, with `Modifiers::COMMAND` for the platform's command key. `silica-window` maps letters and digits by the keyboard layout, falling back to the physical key on non-Latin layouts.
 
 ### 4.1 Invalidation model
 - [ ] Give widgets a way to request redraw and layout for themselves, from inside and outside input handling. For example, `Gui` keeps dirty flags, and the `WidgetId` setters set them.
