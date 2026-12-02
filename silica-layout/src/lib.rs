@@ -223,19 +223,26 @@ impl Direction {
     }
 }
 
-/// How a child is positioned on an axis when it is smaller than the space it was given.
+/// How children are positioned on an axis when they are smaller than the space they were given.
 ///
-/// See [`Layout`] for which axis each of [`Style::main_align`] and [`Style::cross_align`] controls.
+/// See [`Layout`] for which axis each of [`Style::main_align`] and [`Style::cross_align`] controls. Where the start
+/// and end are depends on the axis:
+///
+/// - On the main axis of a [`Layout::Box`] or [`Layout::Grid`], they follow [`Style::direction`], like the order of the
+///   children. In [`Direction::RowReverse`] the start is the right edge, and in [`Direction::ColumnReverse`] it is the
+///   bottom edge.
+/// - On the cross axis, and on both axes of a [`Layout::Stack`], the start is always the left or top edge.
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
 pub enum Align {
-    /// Fill the available space.
+    /// Fill the available space. On the main axis of a box or grid, children keep their measured size unless they
+    /// [grow](Style::grow), so this packs them at the start, like `Start`.
     #[default]
     Stretch,
-    /// Keep the measured size, at the left or top.
+    /// Keep the measured size, at the start.
     Start,
-    /// Keep the measured size, at the right or bottom.
+    /// Keep the measured size, at the end.
     End,
-    /// Keep the measured size, centered. Odd leftover pixels go after the child.
+    /// Keep the measured size, centered. An odd leftover pixel goes after the children, towards the end.
     Center,
 }
 
