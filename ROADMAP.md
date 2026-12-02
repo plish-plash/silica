@@ -123,7 +123,28 @@ Tests are concise and each checks one piece of functionality or one regression. 
 - [x] **Dropdown:** validate that `labels.len() == options.len()` and that the index is in range, and replace the placeholder arrow.
   `DropdownButton::create` takes options and labels as pairs, so they can't differ in length, and panics with a clear message for an index out of range. The arrow is a new `dropdown_arrow` theme image, drawn by `Theme::draw_dropdown_arrow`; the separator, which was drawn as a single pixel, is gone.
 
-**Done when:** every item above is fixed and has a regression test.
+**Done when:** every item above is fixed, with a regression test wherever the fix can be tested without a window or a GPU.
+
+---
+
+## Phase 3.5: Layout consistency
+
+**Goal:** the measure and layout passes follow the same rules, and `Style` has one clear way to say each thing. Layout stays at two passes: one bottom-up measure and one top-down layout, with each widget measured once per pass.
+
+These change `Style`, so they come before Phase 6 adds widgets that depend on it.
+
+- [ ] **`min_size` and `max_size` only affect measuring.** Stretching, `grow` and stack placement ignore them, so a child with a maximum size can be laid out larger and one with a minimum size smaller. Clamp the content box in `layout`, and place the clamped box with the parent's alignment.
+- [ ] **Measure and layout count gaps differently.** `measure` adds no gap after a child of zero size, while `layout` does, and a `Layout::None` child takes no space but still gets a gap on each side. Use one rule in both passes: gaps go between the children that take part in layout.
+- [ ] **"Unbounded" doesn't survive the box model.** Subtracting margin, border or padding from `i32::MAX` gives a large finite value, which widgets and `Box` then treat as a real limit. Use a constraint type in which each axis is either a size or unbounded, so arithmetic can't turn unbounded into a number.
+- [ ] **Children are measured greedily, in order.** Each child is offered whatever the earlier ones left, which can be too little or even negative, so later children overflow their parent. Measure the children that don't grow first, then offer the growing ones the space that is left. Order then only decides placement, and `ScrollAreaBuilder` no longer needs to put the scrollbar first in a reversed direction.
+- [ ] **Two ways to hide a node.** `Style::hidden` keeps the node's space, and `Layout::None` takes none. Replace both with one field, such as `visibility: Visible | Hidden | Collapsed`, so `Layout` only says how children are arranged. A collapsed node takes no space and no gaps.
+- [ ] **Alignment comes from different places in different layouts.** A `Box` places every child by the parent's `cross_align`, and ignores the child's own. A `Stack` uses the parent's `main_align` on one axis and the child's own `cross_align` on the other, with `direction` choosing which. Use the parent's alignments everywhere, plus one optional per-child override (`align_self`) that works the same in every layout.
+- [ ] **No defined behavior when content doesn't fit.** A `Box` never gives a child less than its measured size, so overflow spills over the parent's siblings, unclipped, while a `Stack` shrinks children to its own size, which can hide them. Pick one policy and document it, for example: children keep their minimum size, overflow is clipped to the parent, and debug builds log a warning naming the node. Do this after the greedy measuring fix above, which changes how space is shared.
+- [ ] **`Grid` overwrites its children's measured sizes** with the size of their column, so `Area::measured_size` no longer says what the child asked for. Keep the column sizes in the grid's own pass instead.
+- [ ] Document that the `shrink` parameter of `measure_and_layout` is for sizing a window to its content.
+- [ ] *(After Phase 5)* Make `Style::gap` unsigned. Negative gaps exist only so tabs can overlap, which the tab visual should handle once the theme is redesigned.
+
+**Done when:** every item above is done, with a regression test for each behavior change.
 
 ---
 
