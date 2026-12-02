@@ -141,6 +141,8 @@ A widget also declares whether it can take focus and what it exposes to accessib
 - **Two passes:**
   - `measure` runs bottom-up. A node's size is the larger of its children's combined size and its widget's intrinsic size, clamped to `min_size` and `max_size`, plus the box offsets.
   - `layout` runs top-down. Each container assigns rectangles to its children.
+- **One set of rules for both passes:**
+  - Gaps go between each pair of adjacent children, whatever their size.
 - **Layouts:**
   - `Box`: children in a row or column, with `direction`, `gap`, `main_align`, `cross_align` and per-child `grow`. Extra space is shared equally between children that grow, and leftover pixels are distributed so none are lost.
   - `Stack`: children overlap, each aligned within the parent.

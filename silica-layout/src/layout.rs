@@ -41,11 +41,11 @@ impl BoxLayout {
         let direction = style.direction;
         let gap = style.gap;
         let mut size = Size::zero();
-        for child_id in child_ids.iter() {
+        for (index, child_id) in child_ids.iter().enumerate() {
             let child_size = measure(nodes, children, *child_id, available_space);
             if direction.horizontal() {
                 available_space.width = available_space.width.shrink(child_size.width + gap);
-                if size.width > 0 {
+                if index > 0 {
                     size.width += gap;
                 }
                 size.width += child_size.width;
@@ -53,7 +53,7 @@ impl BoxLayout {
             } else {
                 available_space.height = available_space.height.shrink(child_size.height + gap);
                 size.width = size.width.max(child_size.width);
-                if size.height > 0 {
+                if index > 0 {
                     size.height += gap;
                 }
                 size.height += child_size.height;
@@ -184,7 +184,8 @@ impl GridLayout {
         let direction = style.direction;
         let gap = style.gap;
         let mut size = Size::zero();
-        for column in 0..columns {
+        // Empty columns take no space and no gaps.
+        for column in 0..columns.min(child_ids.len()) {
             let mut child_size = Size::zero();
             for i in (column..child_ids.len()).step_by(columns) {
                 child_size = child_size.max(measure(nodes, children, child_ids[i], available_space));
@@ -194,7 +195,7 @@ impl GridLayout {
             }
             if direction.horizontal() {
                 available_space.width = available_space.width.shrink(child_size.width + gap);
-                if size.width > 0 {
+                if column > 0 {
                     size.width += gap;
                 }
                 size.width += child_size.width;
@@ -202,7 +203,7 @@ impl GridLayout {
             } else {
                 available_space.height = available_space.height.shrink(child_size.height + gap);
                 size.width = size.width.max(child_size.width);
-                if size.height > 0 {
+                if column > 0 {
                     size.height += gap;
                 }
                 size.height += child_size.height;

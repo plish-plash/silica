@@ -663,6 +663,20 @@ fn negative_gap_overlaps_children() {
     assert_eq!(tree.rect(b), rect(15, 0, 30, 50));
 }
 
+// Gaps
+
+#[test]
+fn zero_size_child_gets_gaps() {
+    let mut tree = Tree::default();
+    let a = tree.leaf(0, 0);
+    let b = tree.leaf(20, 10);
+    let root = tree.container(style(|s| s.gap = 5), &[a, b]);
+    tree.layout(root, 100, 50);
+    // Measuring and layout agree: one gap after the empty child.
+    assert_eq!(tree.area(root).measured_size, Size::new(25, 10));
+    assert_eq!(tree.rect(b), rect(5, 0, 20, 50));
+}
+
 // Limits
 
 #[test]

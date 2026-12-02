@@ -16,6 +16,10 @@
 //! 2. [`layout`] runs top-down. Each container gives its children rectangles according to its [`Layout`], and each node
 //!    stores its final rectangles in its [`Area`].
 //!
+//! Both passes follow the same rules:
+//!
+//! - [`Style::gap`] goes between each pair of adjacent children, whatever their size.
+//!
 //! There is no absolute positioning: a node's position always comes from its parent's layout.
 //!
 //! # Box model
