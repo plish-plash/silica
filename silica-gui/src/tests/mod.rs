@@ -1,5 +1,6 @@
 //! Tests that run without a GPU device or a window.
 
+mod events;
 mod input;
 
 use std::{cell::RefCell, path::Path, rc::Rc};

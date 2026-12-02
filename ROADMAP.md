@@ -78,7 +78,9 @@ The phases are listed in the order they should be done. Within a phase, tasks ar
 - [x] Add input tests in `silica-gui`: build a tree, feed synthetic `InputEvent`s, and assert on hover, press and click state, `Block`/`Grab` behavior, the unhandled event that is returned, and dispatch order between overlapping widgets.
 
   They are in `silica-gui/src/tests/input.rs`, with shared helpers (a test `Gui`, synthetic events, and a `Probe` widget that records what it sees) in `silica-gui/src/tests/mod.rs`.
-- [ ] Add event tests: callbacks are deferred, events queued by events run in the same `execute`, parameters are passed through correctly, and `request_redraw` / `request_layout` propagate.
+- [x] Add event tests: callbacks are deferred, events queued by events run in the same `execute`, parameters are passed through correctly, and `request_redraw` / `request_layout` propagate.
+
+  They are in `silica-gui/src/tests/events.rs`. A redraw requested from inside a handler can't be observed at all yet, because `execute` consumes the executor and its flag; add that test with the Phase 3 fix.
 - [ ] Add tree tests: `add_child` re-parenting, `delete` and `delete_children`, `clear`, stale `WidgetId`s.
 - [ ] *(Later)* Rendering snapshot tests: render the gallery to an offscreen texture and compare it against a stored image, with a tolerance.
 
