@@ -2,7 +2,7 @@ use std::{path::PathBuf, rc::Rc, sync::Arc};
 
 use silica_asset::DirectorySource;
 use silica_gui::{Gui, NodeId, Point, Rect, render::GuiResources, theme::StandardTheme};
-use silica_wgpu::{Context, SurfaceSize, TextureConfig, wgpu};
+use silica_wgpu::{Context, SurfaceSize, wgpu};
 use winit::window::{Window, WindowAttributes};
 
 use crate::{App, AppRequest, InputEvent};
@@ -18,9 +18,8 @@ pub struct GuiApp {
 impl App for GuiApp {
     type Param = (PathBuf, Box<dyn FnOnce(&mut Gui) -> NodeId>);
     fn start(_window: Arc<Window>, context: &Context, (theme, build_gui): Self::Param) -> Self {
-        let texture_config = TextureConfig::new(context, wgpu::FilterMode::Linear);
-        let resources = GuiResources::new(context, &texture_config);
-        let theme = StandardTheme::load(context, &texture_config, &mut DirectorySource::new(theme)).unwrap();
+        let resources = GuiResources::new(context);
+        let theme = StandardTheme::load(&mut DirectorySource::new(theme)).unwrap_or_else(|e| panic!("{e}"));
         let mut gui = Gui::new(Rc::new(theme));
         let root = build_gui(&mut gui);
         gui.set_root(root);

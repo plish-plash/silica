@@ -47,7 +47,7 @@ jobs:
       # Checking the whole workspace unifies features across crates, which can hide a crate that forgets to
       # enable a feature it uses. Check each crate separately so that each gets only its own features.
       - run: |
-          for crate in silica-color silica-layout silica-wgpu silica-asset silica-gui silica-window; do
+          for crate in silica-color silica-layout silica-wgpu silica-asset silica-theme silica-gui silica-window; do
             echo "::group::$crate"
             cargo check -p "$crate" --all-targets
             echo "::endgroup::"
@@ -63,7 +63,7 @@ jobs:
         with:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
-      - run: cargo check --target wasm32-unknown-unknown -p silica-color -p silica-layout -p silica-wgpu -p silica-asset -p silica-gui
+      - run: cargo check --target wasm32-unknown-unknown -p silica-color -p silica-layout -p silica-wgpu -p silica-asset -p silica-theme -p silica-gui
 
   docs:
     name: Docs

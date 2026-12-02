@@ -38,7 +38,7 @@ The phases are listed in the order they should be done. Within a phase, tasks ar
 - [x] Add crate-level docs (`//!`) to every crate: what it is for, how it relates to the others, and a minimal example.
 - [x] Add doc comments to every public item in `silica-gui` and `silica-layout`. Prioritize `Widget`, `InputAction`, `EventExecutor`, `EventContext`, `Style` and `Area`, since their semantics aren't obvious from their names.
 - [x] Document the theme format (`config.yaml`): every key, which ones are optional, and what the fallbacks are. Ideally generate this from the config structs.
-  It is in [theme/README.md](theme/README.md), which rustdoc also includes in the docs for `StandardTheme`. The config structs are private, so it is written by hand rather than generated; a comment on `StandardThemeConfig` asks for both to be kept in sync.
+  It is in [silica-theme/src/format.md](silica-theme/src/format.md) (originally `theme/README.md`), which rustdoc also includes in the docs for `StandardTheme`. The config structs are private, so it is written by hand rather than generated; a comment on `StandardThemeConfig` asks for both to be kept in sync.
 - [x] Enable `#![warn(missing_docs)]` in each crate as soon as that crate's docs are complete. CI runs clippy with `-D warnings`, so from then on an undocumented public item fails the build and the crate stays fully documented.
   Enabled in all six crates. CI also runs `cargo doc` with `-D warnings`, so broken doc links fail the build.
 - [x] Turn `gallery` and `text` into documented examples, and add one that shows a realistic small app (a settings form, for instance).
@@ -57,11 +57,13 @@ The phases are listed in the order they should be done. Within a phase, tasks ar
   - Put zip archives (`ArchiveSource`) behind a cargo feature.
 
   `ArchiveSource` is behind the `zip` feature, which is off by default. `TextureAtlas` and the texture helpers on `Image` were only used by the game, so they were removed rather than moved; the game can keep its own copy.
-- [ ] **Create `silica-theme` and split theme data from GPU resources.** At the moment `Gui::new` needs an `Rc<dyn Theme>`, and the theme owns a wgpu `Texture`. Split this into:
+- [x] **Create `silica-theme` and split theme data from GPU resources.** At the moment `Gui::new` needs an `Rc<dyn Theme>`, and the theme owns a wgpu `Texture`. Split this into:
   - theme *data* (palette, metrics, nine-slice rects, the theme file format and its loading, the font system), in a new `silica-theme` crate with no GPU types;
   - theme *GPU resources* (the uploaded atlas), which only the renderer in `silica-gui` needs.
 
   `Gui` should then be constructible in a test with fonts but no device. Move the theme format documentation (`theme/README.md`) into the crate's docs.
+
+  `silica_theme::StandardTheme` holds the parsed config, the atlas as an `Image` and the `FontSystem`, and checks at load time that every rectangle is inside the atlas. The `Theme` trait (which draws) stays in `silica-gui` until Phase 5; its `texture()` became `atlas()`, and `Gui` uploads the atlas on its first `render`. `GuiResources` now owns the `TextureConfig`. The format documentation is `silica-theme/src/format.md`.
 - [ ] Add layout unit tests in `silica-layout`, covering:
   - every `Direction`, including the reverse directions;
   - `main_align` and `cross_align` for every `Align` value;

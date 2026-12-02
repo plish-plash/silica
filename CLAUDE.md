@@ -20,7 +20,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo +nightly fmt            # must be nightly: stable rustfmt errors on the unstable options in rustfmt.toml
 cargo test --workspace        # only doctests so far
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps   # broken doc links fail CI
-cargo check --target wasm32-unknown-unknown -p silica-color -p silica-layout -p silica-wgpu -p silica-asset -p silica-gui   # core crates must keep building for the web
+cargo check --target wasm32-unknown-unknown -p silica-color -p silica-layout -p silica-wgpu -p silica-asset -p silica-theme -p silica-gui   # core crates must keep building for the web
 cargo test -p silica-layout <test_name>   # a single test in one crate
 cargo check -p silica-gui --all-targets   # one crate on its own, without features unified from the others
 
@@ -37,7 +37,8 @@ CI (`.github/workflows/ci.yml`) runs `cargo +nightly fmt --check`, then clippy w
 
 How the crates depend on each other:
 - `silica-wgpu`, `silica-layout` and `silica-asset` each depend only on `silica-color`. `silica-asset` has no GPU types; zip archives are behind its `zip` feature.
-- `silica-gui` depends on all four.
+- `silica-theme` depends on `silica-asset` and `silica-color`.
+- `silica-gui` depends on all five.
 - `silica-window` is built on `silica-gui`.
 
  `silica-gui` re-exports `silica_color::*` and `silica_layout::*`, so examples only need `use silica_gui::*`.
@@ -49,14 +50,14 @@ Key ideas that span several files:
 - **Input.** `Gui::handle_input` folds each event into a `GuiInput` snapshot and dispatches it depth-first, children first and in reverse order, so the topmost widget sees it first. Each widget returns `InputAction::{Pass, Block, Grab}`. Widgets after a `Block` still see the event, with `input.blocked = true`, so they can clear hover. `Grab` routes the next event only to that node. Events nobody consumed are returned to the caller (this is the hook for embedding in a game). Input is generic over the `KeyboardEvent` and `MouseButtonEvent` traits; `silica-window` implements them for winit.
 - **Deferred events.** Widgets never call app code during dispatch. They queue `EventFn`s on the `EventExecutor`, and the host then calls `executor.execute(&mut gui)`. Callbacks get an `EventContext` with `gui()`, `widget::<T>()` and `container::<C>()`. Parameters are currently `Box<dyn Any>`; DESIGN.md plans typed `EventFn<P>`.
 - **Rendering.** `Gui::render` walks the tree inside a render pass that the host provides. Quads go through `silica_wgpu::ImmediateBatcher`, which flushes whenever the texture changes. Each `Label` owns a glyphon `TextRenderer`, and drawing it flushes the quad batch. Scroll areas push a scissor and offset on `GuiRenderer.scroll`.
-- **Theming.** The `Theme` trait (`silica-gui/src/theme.rs`) draws widgets itself (`draw_button(style, state)`). `StandardTheme::load` reads `config.yaml` (format in `theme/README.md`), an atlas PNG and fonts from an `AssetSource`. The theme directories are in `theme/`. Colors are semantic (`Color::Background`, …). DESIGN.md plans to replace this with typed roles and app theme extensions, so avoid adding new literal colors or appearance constants.
+- **Theming.** Theme *data* lives in `silica-theme`, which has no GPU types: `StandardTheme::load` reads `config.yaml` (format in `silica-theme/src/format.md`), decodes the atlas PNG into an `Image` and loads the fonts into a `FontSystem`, from any `AssetSource`. The `Theme` trait (`silica-gui/src/theme.rs`) draws widgets itself (`draw_button(style, state)`); `Gui` uploads the theme's atlas on its first `render`, so a `Gui` can be built in tests without a device. The theme directories are in `theme/`. Colors are semantic (`Color::Background`, …). DESIGN.md plans to replace this with typed roles and app theme extensions, so avoid adding new literal colors or appearance constants.
 - **Hosting.** `silica-window` provides the `App` trait and `run_app`, with `GuiApp`/`run_gui_app` for a GUI-only window. `silica_wgpu::Context` currently owns the device, the queue *and* the window surface.
 
 ## Conventions
 
 - Dependency versions and shared package metadata (version, edition, license) live in the workspace `Cargo.toml`. Crates refer to them with `workspace = true`, and each crate enables the features it uses itself (for example `bytemuck = { workspace = true, features = ["derive"] }`), never relying on another crate to enable them.
 - Every crate has `#![warn(missing_docs)]`, and CI denies warnings, so every new public item needs a doc comment. Doc comments say what an item means and its contract (panics, units, what `None` means), and point to the ROADMAP phase where behavior is known to be wrong or temporary.
-- The theme format is documented in `theme/README.md`. Update it whenever the config structs in `silica-gui/src/theme.rs` change.
+- The theme format is documented in `silica-theme/src/format.md`, which rustdoc includes in the docs of `StandardTheme`. Update it whenever the config structs in `silica-theme/src/lib.rs` change.
 - Rust edition 2024, maximum line width 120. Imports are grouped as std, external, then crate, and merged per crate (enforced by `cargo +nightly fmt`).
 - Widgets come with builders (`ButtonBuilder`, `LabelBuilder`, `NodeBuilder`) that repeat the `style` / `modify_style` / `parent` / `child` methods. Follow that pattern for new widgets.
 - Colors are linear `Rgba`, and the surface format is forced to sRGB. Gamma-encoded `Rgba32Gamma` is used only for image and hex input (see the `silica-color` crate docs).

@@ -9,11 +9,9 @@ repository.workspace = true
 silica-asset.workspace = true
 silica-color.workspace = true
 silica-layout.workspace = true
+silica-theme.workspace = true
 silica-wgpu.workspace = true
 bytemuck = { workspace = true, features = ["derive"] }
 euclid = { workspace = true, features = ["bytemuck", "serde"] }
 glyphon.workspace = true
-log.workspace = true
-serde = { workspace = true, features = ["derive"] }
 slotmap.workspace = true
-sys-locale.workspace = true

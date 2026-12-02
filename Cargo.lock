@@ -2101,14 +2101,12 @@ dependencies = [
  "bytemuck",
  "euclid",
  "glyphon",
- "log",
- "serde",
  "silica-asset",
  "silica-color",
  "silica-layout",
+ "silica-theme",
  "silica-wgpu",
  "slotmap",
- "sys-locale",
 ]
 
 [[package]]
@@ -2118,6 +2116,19 @@ dependencies = [
  "euclid",
  "silica-color",
  "slotmap",
+]
+
+[[package]]
+name = "silica-theme"
+version = "0.1.0"
+dependencies = [
+ "cosmic-text",
+ "euclid",
+ "log",
+ "serde",
+ "silica-asset",
+ "silica-color",
+ "sys-locale",
 ]
 
 [[package]]

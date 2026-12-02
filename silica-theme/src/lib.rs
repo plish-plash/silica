@@ -1,0 +1,323 @@
+//! Theme data for silica: the palette, the images in the theme's atlas, and the fonts, loaded from any
+//! [`AssetSource`].
+//!
+//! This crate has no GPU types, so a theme can be loaded (and a `silica_gui::Gui` built with it) without a wgpu
+//! device, for example in tests. `silica-gui` uploads the atlas when it first renders and draws the widgets. It depends
+//! on `silica-asset` (for loading) and `silica-color`.
+//!
+//! The theme format is described in the docs of [`StandardTheme`]. It will be replaced when themes move to typed roles
+//! (DESIGN.md, Theming, and ROADMAP Phase 5).
+//!
+//! # Example
+//!
+//! ```no_run
+//! use silica_asset::DirectorySource;
+//! use silica_theme::StandardTheme;
+//!
+//! let theme = StandardTheme::load(&mut DirectorySource::new("theme/light_theme".into()))?;
+//! println!("background: {:?}", theme.palette().background_color);
+//! # Ok::<(), silica_asset::AssetError>(())
+//! ```
+
+#![warn(missing_docs)]
+
+use std::{
+    cell::RefCell,
+    io::{Error as IoError, ErrorKind},
+    rc::Rc,
+};
+
+/// The text library whose font system [`FontSystem`] wraps. It is the one `glyphon` uses.
+pub use cosmic_text;
+use euclid::{Box2D, SideOffsets2D};
+use serde::Deserialize;
+use silica_asset::{AssetError, AssetSource, Image};
+use silica_color::Rgba;
+
+/// A rectangle in a theme's atlas, in pixels: `min` is inclusive and `max` exclusive.
+pub type AtlasRect = Box2D<u32, Image>;
+/// The size of a nine-slice's corners on each side, in atlas pixels.
+pub type AtlasInsets = SideOffsets2D<u32, Image>;
+
+/// A shared handle to a font system: the loaded fonts and the shaping caches.
+///
+/// Cloning is cheap and shares the same fonts. The theme owns the font system, and every label keeps a handle.
+#[derive(Clone)]
+pub struct FontSystem(Rc<RefCell<cosmic_text::FontSystem>>);
+
+impl FontSystem {
+    /// The user's locale (for example `en-US`), used for text shaping. Falls back to `en-US`, with a warning, if it
+    /// can't be found.
+    pub fn get_system_locale() -> String {
+        sys_locale::get_locale().unwrap_or_else(|| {
+            log::warn!("failed to get system locale, falling back to en-US");
+            "en-US".to_string()
+        })
+    }
+    /// Creates a font system with the fonts in `db` and the user's locale. System fonts are not loaded.
+    pub fn new(db: cosmic_text::fontdb::Database) -> Self {
+        FontSystem(Rc::new(RefCell::new(cosmic_text::FontSystem::new_with_locale_and_db(
+            Self::get_system_locale(),
+            db,
+        ))))
+    }
+    /// Creates a font system with the fonts loaded from `paths` in `asset_source`.
+    pub fn with_font_assets<'a, S: AssetSource>(
+        asset_source: &mut S,
+        paths: impl IntoIterator<Item = &'a str>,
+    ) -> Result<Self, AssetError> {
+        let mut db = cosmic_text::fontdb::Database::new();
+        for path in paths {
+            db.load_font_data(silica_asset::load_bytes(asset_source, path)?);
+        }
+        Ok(Self::new(db))
+    }
+    /// Borrows the font system mutably.
+    ///
+    /// # Panics
+    ///
+    /// Panics if it is already borrowed.
+    pub fn borrow_mut(&self) -> std::cell::RefMut<'_, cosmic_text::FontSystem> {
+        self.0.borrow_mut()
+    }
+}
+
+/// The theme's colors. See the format description on [`StandardTheme`] for what each is used for.
+#[derive(Clone, Debug, Deserialize)]
+#[allow(missing_docs)]
+pub struct Palette {
+    pub background_color: Rgba,
+    pub border_color: Rgba,
+    pub gutter_color: Rgba,
+    pub text_color: Rgba,
+    pub accent_color: Rgba,
+    pub accent_background_color: Rgba,
+    /// How much brighter a hovered button is when its visual has no `hover` image: red, green and blue are multiplied
+    /// by this.
+    pub highlight_modifier: f32,
+}
+
+/// An image in the atlas that stretches to any size without stretching its corners.
+#[derive(Clone, Copy, Debug, Deserialize)]
+pub struct NineSliceRect {
+    /// The whole image.
+    pub rect: AtlasRect,
+    /// The size of the corners on each side.
+    pub insets: AtlasInsets,
+}
+
+/// A nine-slice for each state of a button-like widget. A missing state is drawn by tinting `normal` (see the format
+/// description on [`StandardTheme`]).
+#[derive(Clone, Copy, Debug, Deserialize)]
+pub struct ButtonVisual {
+    /// Enabled, with the pointer elsewhere.
+    pub normal: NineSliceRect,
+    /// The pointer is over the button.
+    pub hover: Option<NineSliceRect>,
+    /// The button is being pressed.
+    pub press: Option<NineSliceRect>,
+    /// The button is disabled.
+    pub disable: Option<NineSliceRect>,
+}
+
+impl ButtonVisual {
+    fn rects(&self) -> impl Iterator<Item = &NineSliceRect> {
+        [
+            Some(&self.normal),
+            self.hover.as_ref(),
+            self.press.as_ref(),
+            self.disable.as_ref(),
+        ]
+        .into_iter()
+        .flatten()
+    }
+}
+
+#[derive(Deserialize)]
+struct ImageConfig {
+    rect: AtlasRect,
+}
+
+/// The contents of `config.yaml`. format.md documents this format: keep it in sync.
+#[derive(Deserialize)]
+struct StandardThemeConfig {
+    fonts: Vec<String>,
+    texture: String,
+    palette: Palette,
+    gutter: NineSliceRect,
+    button: ButtonVisual,
+    button_toggled: ButtonVisual,
+    button_confirm: Option<ButtonVisual>,
+    button_delete: Option<ButtonVisual>,
+    tab: ButtonVisual,
+    tab_active: NineSliceRect,
+    checkmark: ImageConfig,
+}
+
+/// The theme silica provides: a palette, nine-slice images from an atlas, and fonts, loaded from a theme directory
+/// with [`load`](Self::load).
+///
+/// This is only data. `silica-gui` implements its `Theme` trait for it, which is what draws the widgets.
+///
+/// The format of the theme directory follows.
+#[doc = include_str!("format.md")]
+pub struct StandardTheme {
+    font_system: FontSystem,
+    atlas: Image,
+    palette: Palette,
+    gutter: NineSliceRect,
+    button: ButtonVisual,
+    button_toggled: ButtonVisual,
+    button_confirm: ButtonVisual,
+    button_delete: ButtonVisual,
+    tab: ButtonVisual,
+    tab_active: NineSliceRect,
+    checkmark: AtlasRect,
+}
+
+impl StandardTheme {
+    /// Loads a theme from `asset_source`, whose root holds `config.yaml`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a file is missing, `config.yaml` is invalid, or one of its rectangles isn't inside the
+    /// atlas. The error names the file.
+    pub fn load<S: AssetSource>(asset_source: &mut S) -> Result<Self, AssetError> {
+        let config: StandardThemeConfig = silica_asset::load_yaml(asset_source, "config.yaml")?;
+        let font_system = FontSystem::with_font_assets(asset_source, config.fonts.iter().map(String::as_str))?;
+        let atlas = silica_asset::load_image(asset_source, &config.texture)?;
+        let theme = StandardTheme {
+            font_system,
+            atlas,
+            palette: config.palette,
+            gutter: config.gutter,
+            button: config.button,
+            button_toggled: config.button_toggled,
+            button_confirm: config.button_confirm.unwrap_or(config.button),
+            button_delete: config.button_delete.unwrap_or(config.button),
+            tab: config.tab,
+            tab_active: config.tab_active,
+            checkmark: config.checkmark.rect,
+        };
+        theme.check_rects().map_err(|message| {
+            AssetError::with_path(
+                &*asset_source,
+                "config.yaml",
+                IoError::new(ErrorKind::InvalidData, message),
+            )
+        })?;
+        Ok(theme)
+    }
+    fn check_rects(&self) -> Result<(), String> {
+        let bounds = AtlasRect::from_size(self.atlas.size());
+        let check = |name: &str, rect: &AtlasRect| {
+            if rect.is_empty() || !bounds.contains_box(rect) {
+                Err(format!(
+                    "{name}: rect {rect:?} is empty or outside the {:?} atlas",
+                    self.atlas.size()
+                ))
+            } else {
+                Ok(())
+            }
+        };
+        let check_nine_slice = |name: &str, nine_slice: &NineSliceRect| {
+            check(name, &nine_slice.rect)?;
+            let insets = nine_slice.insets;
+            let size = nine_slice.rect.size();
+            if insets.horizontal() > size.width || insets.vertical() > size.height {
+                return Err(format!("{name}: insets {insets:?} are larger than the rect {size:?}"));
+            }
+            Ok(())
+        };
+        let buttons = [
+            ("button", &self.button),
+            ("button_toggled", &self.button_toggled),
+            ("button_confirm", &self.button_confirm),
+            ("button_delete", &self.button_delete),
+            ("tab", &self.tab),
+        ];
+        for (name, visual) in buttons {
+            for rect in visual.rects() {
+                check_nine_slice(name, rect)?;
+            }
+        }
+        check_nine_slice("gutter", &self.gutter)?;
+        check_nine_slice("tab_active", &self.tab_active)?;
+        check("checkmark", &self.checkmark)
+    }
+
+    /// The fonts that labels are measured and drawn with.
+    pub fn font_system(&self) -> &FontSystem {
+        &self.font_system
+    }
+    /// The atlas image, which every rectangle in the theme refers to.
+    pub fn atlas(&self) -> &Image {
+        &self.atlas
+    }
+    /// The colors.
+    pub fn palette(&self) -> &Palette {
+        &self.palette
+    }
+    /// A recessed track, such as behind a slider. Not drawn by any built-in widget yet.
+    pub fn gutter(&self) -> &NineSliceRect {
+        &self.gutter
+    }
+    /// Normal buttons that are off, slider and scrollbar handles, and check boxes that are off.
+    pub fn button(&self) -> &ButtonVisual {
+        &self.button
+    }
+    /// Normal buttons that are on, and the box of a check box that is on.
+    pub fn button_toggled(&self) -> &ButtonVisual {
+        &self.button_toggled
+    }
+    /// Buttons that confirm an action. The same as [`button`](Self::button) if the theme doesn't define it.
+    pub fn button_confirm(&self) -> &ButtonVisual {
+        &self.button_confirm
+    }
+    /// Buttons for destructive actions. The same as [`button`](Self::button) if the theme doesn't define it.
+    pub fn button_delete(&self) -> &ButtonVisual {
+        &self.button_delete
+    }
+    /// Tabs that aren't active.
+    pub fn tab(&self) -> &ButtonVisual {
+        &self.tab
+    }
+    /// The active tab.
+    pub fn tab_active(&self) -> &NineSliceRect {
+        &self.tab_active
+    }
+    /// The check mark, drawn at its size in the atlas.
+    pub fn checkmark(&self) -> &AtlasRect {
+        &self.checkmark
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use silica_asset::DirectorySource;
+
+    use super::*;
+
+    fn theme_dir(name: &str) -> DirectorySource {
+        DirectorySource::new(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../theme")
+                .join(name),
+        )
+    }
+
+    #[test]
+    fn load_bundled_themes() {
+        for name in ["light_theme", "dark_theme"] {
+            let theme = StandardTheme::load(&mut theme_dir(name)).unwrap_or_else(|e| panic!("{e}"));
+            assert!(theme.atlas().width() > 0);
+            assert!(theme.font_system().borrow_mut().db().faces().count() > 0);
+        }
+    }
+
+    #[test]
+    fn missing_theme_names_the_file() {
+        let error = StandardTheme::load(&mut theme_dir("no_such_theme")).err().unwrap();
+        assert!(error.to_string().contains("config.yaml"), "{error}");
+    }
+}

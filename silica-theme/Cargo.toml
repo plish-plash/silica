@@ -1,0 +1,16 @@
+[package]
+name = "silica-theme"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+silica-asset.workspace = true
+silica-color.workspace = true
+# No `fontconfig`: silica-theme never loads system fonts (DESIGN.md, Theming).
+cosmic-text = { workspace = true, default-features = false, features = ["std"] }
+euclid = { workspace = true, features = ["serde"] }
+log.workspace = true
+serde = { workspace = true, features = ["derive"] }
+sys-locale.workspace = true

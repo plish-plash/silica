@@ -3,6 +3,7 @@ use std::{num::NonZeroU64, ops::Range, rc::Rc};
 use bytemuck::{Pod, Zeroable};
 use euclid::{Box2D, point2, size2};
 use glyphon::TextRenderer;
+use silica_asset::Image;
 use silica_layout::{Rect, Vector};
 use silica_wgpu::{
     BatcherPipeline, Context, ImmediateBatcher, SurfaceSize, Texture, TextureConfig, UvRect, draw::DrawQuad, wgpu,
@@ -203,25 +204,42 @@ impl TextResources {
     }
 }
 
-/// The GPU resources the GUI renders with: the quad pipeline and the text resources.
+/// The GPU resources the GUI renders with: the quad pipeline, the texture configuration and the text resources.
 ///
 /// Create one per render target format, and call [`surface_resize`](Self::surface_resize) whenever the target's size
 /// changes, including once before the first frame.
 pub struct GuiResources {
+    texture_config: TextureConfig,
     quad_pipeline: QuadPipeline,
     text_resources: TextResources,
 }
 
 impl GuiResources {
-    /// Creates the resources for the context's surface format. Textures drawn with them must be created with
-    /// `texture_config`.
-    pub fn new(context: &Context, texture_config: &TextureConfig) -> Self {
-        let quad_pipeline = QuadPipeline::new(context, texture_config);
+    /// Creates the resources for the context's surface format.
+    pub fn new(context: &Context) -> Self {
+        let texture_config = TextureConfig::new(context, wgpu::FilterMode::Linear);
+        let quad_pipeline = QuadPipeline::new(context, &texture_config);
         let text_resources = TextResources::new(context);
         GuiResources {
+            texture_config,
             quad_pipeline,
             text_resources,
         }
+    }
+
+    /// The texture configuration that textures drawn with [`GuiRenderer::draw_quad`] must be created with.
+    pub fn texture_config(&self) -> &TextureConfig {
+        &self.texture_config
+    }
+    /// Uploads `image` to a new texture that can be drawn with [`GuiRenderer::draw_quad`].
+    pub fn upload_image(&self, context: &Context, image: &Image) -> Texture {
+        Texture::new_with_data(
+            context,
+            &self.texture_config,
+            image.size().cast_unit(),
+            wgpu::TextureFormat::Rgba8UnormSrgb,
+            image.data(),
+        )
     }
 
     /// Updates the resources for a new render target size, in physical pixels.
@@ -248,6 +266,7 @@ pub(crate) struct ScrollArea {
 /// needs to be drawn in order. Everything drawn is offset by the innermost scroll area.
 pub struct GuiRenderer<'a, 'b> {
     pub(crate) theme: Rc<dyn Theme>,
+    pub(crate) theme_texture: Texture,
     pub(crate) resources: &'a mut GuiResources,
     pub(crate) batcher: ImmediateBatcher<Quad>,
     pub(crate) context: &'a Context,
@@ -269,7 +288,7 @@ impl GuiRenderer<'_, '_> {
     /// Draws a quad from the theme's texture, or a solid color.
     pub fn draw_theme_quad(&mut self, quad: Quad) {
         self.batcher
-            .set_texture(self.pass, &self.resources.quad_pipeline, self.theme.texture());
+            .set_texture(self.pass, &self.resources.quad_pipeline, &self.theme_texture);
         self.batcher.queue(
             self.context,
             self.pass,
@@ -278,7 +297,7 @@ impl GuiRenderer<'_, '_> {
         );
     }
     /// Draws a quad from another texture, such as an image that is content. The texture must have been created with
-    /// the same [`TextureConfig`] as the theme's.
+    /// [`GuiResources::texture_config`], for example by [`GuiResources::upload_image`].
     pub fn draw_quad(&mut self, texture: &Texture, quad: Quad) {
         self.batcher
             .set_texture(self.pass, &self.resources.quad_pipeline, texture);

@@ -15,7 +15,7 @@ cargo run -p silica-window --example text      # scroll area with long text
 cargo run -p silica-window --example settings  # a small preferences window
 ```
 
-The API documentation is generated with `cargo doc --workspace --no-deps --open`. The theme file format is described in [theme/README.md](theme/README.md).
+The API documentation is generated with `cargo doc --workspace --no-deps --open`. The theme file format is described in the docs of `silica_theme::StandardTheme` ([source](silica-theme/src/format.md)).
 
 ## Development
 

@@ -23,7 +23,8 @@
 //!   [`EventExecutor`], and the host runs them afterwards with [`EventExecutor::execute`]. Handlers get an
 //!   [`EventContext`] with mutable access to the [`Gui`] and to app state.
 //! - **Theming.** Widgets don't choose colors or images; the [`Theme`] draws them, and colors are semantic
-//!   ([`Color::Foreground`], ...). [`theme::StandardTheme`] loads a theme from a directory or archive.
+//!   ([`Color::Foreground`], ...). [`theme::StandardTheme`] (from `silica-theme`) loads a theme from any asset source,
+//!   without a GPU device.
 //!
 //! # Example
 //!
@@ -57,23 +58,26 @@
 
 /// Drawing: the renderer passed to [`Widget::draw`], and the GPU resources it uses.
 pub mod render;
+#[cfg(test)]
+mod tests;
 /// Themes, which own the appearance of every widget.
 pub mod theme;
 mod widget;
 
 use std::{
     any::{Any, TypeId},
-    cell::RefCell,
     marker::PhantomData,
     rc::Rc,
 };
 
 /// The text library used by [`Label`], re-exported for font and text attributes.
 pub use glyphon;
-use silica_asset::{AssetError, AssetSource};
 pub use silica_color::*;
 pub use silica_layout::*;
-use silica_wgpu::{Context, ImmediateBatcher, draw::draw_border, wgpu};
+/// Theme data, re-exported for [`StandardTheme`](theme::StandardTheme) and the theme's value types.
+pub use silica_theme;
+pub use silica_theme::FontSystem;
+use silica_wgpu::{Context, ImmediateBatcher, Texture, draw::draw_border, wgpu};
 use slotmap::{SecondaryMap, SlotMap, new_key_type};
 
 use crate::render::GuiRenderer;
@@ -347,49 +351,6 @@ impl EventExecutor {
     }
 }
 
-/// A shared handle to the glyphon font system: the loaded fonts and the shaping caches.
-///
-/// Cloning is cheap and shares the same fonts. The theme owns the font system, and every label keeps a handle.
-#[derive(Clone)]
-pub struct FontSystem(Rc<RefCell<glyphon::FontSystem>>);
-
-impl FontSystem {
-    /// The user's locale (for example `en-US`), used for text shaping. Falls back to `en-US`, with a warning, if it
-    /// can't be found.
-    pub fn get_system_locale() -> String {
-        sys_locale::get_locale().unwrap_or_else(|| {
-            log::warn!("failed to get system locale, falling back to en-US");
-            "en-US".to_string()
-        })
-    }
-    /// Creates a font system with the fonts in `db` and the user's locale. System fonts are not loaded.
-    pub fn new(db: glyphon::fontdb::Database) -> Self {
-        FontSystem(Rc::new(RefCell::new(glyphon::FontSystem::new_with_locale_and_db(
-            Self::get_system_locale(),
-            db,
-        ))))
-    }
-    /// Creates a font system with the fonts loaded from `paths` in `asset_source`.
-    pub fn with_font_assets<'a, S: AssetSource>(
-        asset_source: &mut S,
-        paths: impl IntoIterator<Item = &'a str>,
-    ) -> Result<Self, AssetError> {
-        let mut db = glyphon::fontdb::Database::new();
-        for path in paths {
-            db.load_font_data(silica_asset::load_bytes(asset_source, path)?);
-        }
-        Ok(Self::new(db))
-    }
-    /// Borrows the font system mutably.
-    ///
-    /// # Panics
-    ///
-    /// Panics if it is already borrowed.
-    pub fn borrow_mut(&self) -> std::cell::RefMut<'_, glyphon::FontSystem> {
-        self.0.borrow_mut()
-    }
-}
-
 /// Conversion to [`Any`], so that [`Gui`] can downcast widgets to their concrete type.
 ///
 /// Implemented automatically for every [`Widget`]; you never need to implement it.
@@ -513,11 +474,15 @@ pub struct Gui {
     layout_area: Rect,
     needs_layout: bool,
     batcher: Option<ImmediateBatcher<render::Quad>>,
+    theme_texture: Option<Texture>,
     exit_requested: bool,
 }
 
 impl Gui {
     /// Creates a GUI with an empty root node, drawn with `theme`.
+    ///
+    /// This needs no GPU device: the theme's atlas is uploaded the first time the GUI [renders](Self::render). So a
+    /// `Gui` can be built, laid out and sent input in tests.
     pub fn new(theme: Rc<dyn Theme>) -> Self {
         let mut nodes = SlotMap::with_key();
         let root = nodes.insert(Node::default());
@@ -533,6 +498,7 @@ impl Gui {
             layout_area: Rect::zero(),
             needs_layout: false,
             batcher: None,
+            theme_texture: None,
             exit_requested: false,
         }
     }
@@ -793,13 +759,19 @@ impl Gui {
     }
     /// Lays out the tree if needed, then draws the root and the popups into `pass`.
     ///
-    /// `resources` must have been created with the same [`TextureConfig`](silica_wgpu::TextureConfig) as the theme's
-    /// texture, and kept up to date with the surface size.
+    /// `resources` must be kept up to date with the surface size. The first call uploads the theme's atlas to a texture
+    /// created with `resources`' [`TextureConfig`](silica_wgpu::TextureConfig), so always render a `Gui` with
+    /// resources for the same device.
     pub fn render(&mut self, context: &Context, pass: &mut wgpu::RenderPass, resources: &mut render::GuiResources) {
         self.layout();
         let batcher = self.batcher.take().unwrap_or_else(|| ImmediateBatcher::new(context));
+        let theme_texture = self
+            .theme_texture
+            .get_or_insert_with(|| resources.upload_image(context, self.theme.atlas()))
+            .clone();
         let mut renderer = GuiRenderer {
             theme: self.theme.clone(),
+            theme_texture,
             resources,
             batcher,
             context,

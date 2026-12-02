@@ -103,7 +103,7 @@ It's better to have fewer widgets that are complete (keyboard, accessibility, di
 | `silica-gui` | Widget tree, input routing, focus, events, the renderer (which draws theme roles and uploads theme images), built-in widgets. | color, layout, wgpu, theme | yes |
 | `silica-window` | Desktop host built on winit: event loop, windows, `run_gui_app`. Enables system themes. | gui, wgpu, theme | no |
 
-> **Current state:** there is no `silica-theme` yet; themes live in `silica-gui` and own a GPU texture. `silica-asset` has no memory source yet (Phase 4.7). `silica-layout` depends on `silica-color` because the semantic `Color` enum and the visual fields (`background_color`, `border_color`) live in its `Style`; these move to `silica-theme` in Phase 5. CI checks that the core crates build for wasm.
+> **Current state:** `silica-theme` holds the current theme format (`StandardTheme`) and the font system, but none of the role-based design below yet (Phase 5); the `Theme` trait that draws widgets is still in `silica-gui`. `silica-asset` has no memory source yet (Phase 4.7). `silica-layout` depends on `silica-color` because the semantic `Color` enum and the visual fields (`background_color`, `border_color`) live in its `Style`; these move to `silica-theme` in Phase 5. CI checks that the core crates build for wasm.
 
 ---
 
@@ -278,7 +278,7 @@ visuals:
 
 **Fonts.** A theme lists font files that it bundles, system font families, or both. A theme that bundles its fonts never touches system fonts, so a bundled or built-in theme works the same everywhere. System fonts, including fallback to them for characters the theme's fonts don't cover, are loaded only with the `system` feature and only when the host enables them. Loading a theme that names a system font without them fails, naming the font. System fonts are never required: some antivirus software flags games that load them on Windows.
 
-> **Current state:** a `Theme` trait with methods for specific widgets (`draw_button`); a fixed palette of five colors plus `Color::Custom` for anything else; metrics hard-coded in widgets; no extensions, validation, variants, runtime switching, built-in or system themes; fonts are always bundled (Phases 2, 4.7, 5 and 8). The current `config.yaml` format will be replaced; until then it is documented in [theme/README.md](theme/README.md).
+> **Current state:** a `Theme` trait with methods for specific widgets (`draw_button`); a fixed palette of five colors plus `Color::Custom` for anything else; metrics hard-coded in widgets; no extensions, validation, variants, runtime switching, built-in or system themes; fonts are always bundled (Phases 2, 4.7, 5 and 8). The current `config.yaml` format will be replaced; until then it is documented in the docs of `silica_theme::StandardTheme` ([source](silica-theme/src/format.md)).
 
 ### Embedding
 Silica can run inside a host that owns the window, such as a game engine. The responsibilities are split as follows.

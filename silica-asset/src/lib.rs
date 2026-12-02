@@ -6,7 +6,7 @@
 //!
 //! This crate has no GPU types: PNGs are decoded into CPU [`Image`]s, and the crates that draw them upload them.
 //! It depends only on `silica-color`. `silica-gui` uses it to load themes (see
-//! `silica_gui::theme::StandardTheme::load`).
+//! `silica_theme::StandardTheme::load`).
 //!
 //! # Cargo features
 //!
