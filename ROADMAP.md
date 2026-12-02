@@ -84,7 +84,8 @@ The phases are listed in the order they should be done. Within a phase, tasks ar
 - [x] Add tree tests: `add_child` re-parenting, `delete` and `delete_children`, `clear`, stale `WidgetId`s.
 
   They are in `silica-gui/src/tests/tree.rs`, along with popups and layout invalidation by style changes.
-- [ ] *(Later)* Rendering snapshot tests: render the gallery to an offscreen texture and compare it against a stored image, with a tolerance.
+
+Tests are concise and each checks one piece of functionality or one regression. Visual checks and whole-application behavior are checked by running the examples, not in CI, so there are no rendering snapshot tests for now.
 
 **Done when:** `cargo test` covers layout, input and events, and every bug fixed in Phase 3 has a regression test.
 
