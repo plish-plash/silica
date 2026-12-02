@@ -129,8 +129,8 @@ pub trait App {
     fn close_window(&mut self) -> bool {
         true
     }
-    /// The window was resized to `size` in physical pixels. winit normally also reports the initial size this way,
-    /// before the first frame. A redraw follows.
+    /// The window was resized to `size` in physical pixels. Also called with the initial size right after
+    /// [`start`](Self::start), before the first frame. A redraw follows.
     fn resize_window(&mut self, context: &Context, size: SurfaceSize);
     /// Handles an input event. Pointer positions are in physical pixels from the window's top left.
     fn input(&mut self, event: InputEvent) -> AppRequest;
@@ -192,8 +192,13 @@ impl<T: App> ApplicationHandler for AppContainer<T> {
         let window = Arc::new(event_loop.create_window(self.window_attributes.clone()).unwrap());
         let size = window.inner_size();
         let display = Box::new(event_loop.owned_display_handle());
-        let context = Context::init(display, window.clone(), SurfaceSize::new(size.width, size.height));
-        let app = T::start(window.clone(), &context, self.param.take().unwrap());
+        let size = SurfaceSize::new(size.width, size.height);
+        let context = Context::init(display, window.clone(), size);
+        let mut app = T::start(window.clone(), &context, self.param.take().unwrap());
+        // Some platforms never send an initial `Resized` (X11 without a window manager, for example), so report the
+        // initial size here.
+        app.resize_window(&context, size);
+        window.request_redraw();
         self.window = Some(AppWindow { app, context, window });
     }
 

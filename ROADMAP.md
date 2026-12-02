@@ -106,7 +106,7 @@ Tests are concise and each checks one piece of functionality or one regression. 
 - [x] **Dangling ids after `delete` and `clear`.** Clean up `grabbed_node` and `popups`, or make dispatch and render tolerate missing nodes. Un-ignore `deleting_grabbing_popup_is_safe`.
   Deleting or detaching nodes now drops popups that were deleted and releases a grab held by a node that is no longer shown.
 - [x] **Popups:** dispatch input to popups that don't grab, re-lay-out popups when the window resizes, and keep them inside the window bounds.
-- [ ] **Blank window if winit sends no initial `Resized`.** `GuiApp` only sets the layout area in `resize_window`, so if the platform doesn't report the initial size (as under Xvfb with no window manager), nothing but the background is drawn. Call `resize_window` with the initial size in `resumed`.
+- [x] **Blank window if winit sends no initial `Resized`.** `GuiApp` only sets the layout area in `resize_window`, so if the platform doesn't report the initial size (as under Xvfb with no window manager), nothing but the background is drawn. Call `resize_window` with the initial size in `resumed`.
 - [ ] **`CursorLeft` isn't handled**, so hover gets stuck when the cursor leaves the window.
 - [ ] **Ctrl hotkeys:** build `Hotkey` from the logical key, not from `event.text`.
 - [ ] **The glyph atlas is never trimmed.** Call `atlas.trim()` once per frame.
