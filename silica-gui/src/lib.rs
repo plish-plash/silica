@@ -80,7 +80,7 @@ pub use silica_theme::FontSystem;
 use silica_wgpu::{Context, ImmediateBatcher, Texture, draw::draw_border, wgpu};
 use slotmap::{SecondaryMap, SlotMap, new_key_type};
 
-use crate::render::{GuiRenderer, View};
+use crate::render::{GuiRenderer, ScrollRegion};
 pub use crate::{theme::Theme, widget::*};
 
 /// A keyboard shortcut that activates a button.
@@ -872,37 +872,37 @@ impl Gui {
         self.batcher = Some(renderer.batcher);
     }
 
-    /// The view the children of `node` are seen through.
-    fn child_view(node: &Node, view: View) -> View {
+    /// The region the children of `node` are seen through.
+    fn child_region(node: &Node, region: ScrollRegion) -> ScrollRegion {
         match node.widget.as_ref().and_then(|widget| widget.scroll_offset(&node.area)) {
-            Some(offset) => view.enter(node.area.content_rect, offset),
-            None => view,
+            Some(offset) => region.enter(node.area.content_rect, offset),
+            None => region,
         }
     }
-    /// The view the root and popups are seen through. When the pointer is outside the window, it clips everything, so
+    /// The region the root and popups are seen through. When the pointer is outside the window, it clips everything, so
     /// the pointer is over no widget.
-    fn base_view(&self) -> View {
-        View {
+    fn base_region(&self) -> ScrollRegion {
+        ScrollRegion {
             clip: (!self.pointer_inside).then(Rect::zero),
             offset: Vector::zero(),
         }
     }
-    /// The view `id` is seen through: the combination of the scroll areas among its ancestors.
-    fn view_of(&self, id: NodeId) -> View {
+    /// The region `id` is seen through: the combination of the scroll areas among its ancestors.
+    fn region_of(&self, id: NodeId) -> ScrollRegion {
         let mut ancestors = Vec::new();
         let mut node = id;
         while let Some(parent) = self.parents.get(node) {
             ancestors.push(*parent);
             node = *parent;
         }
-        ancestors.iter().rev().fold(self.base_view(), |view, ancestor| {
-            Self::child_view(&self.nodes[*ancestor], view)
+        ancestors.iter().rev().fold(self.base_region(), |region, ancestor| {
+            Self::child_region(&self.nodes[*ancestor], region)
         })
     }
     #[allow(clippy::too_many_arguments)]
     fn dispatch_input_event(
         id: NodeId,
-        view: View,
+        region: ScrollRegion,
         nodes: &mut SlotMap<NodeId, Node>,
         children: &SecondaryMap<NodeId, Vec<NodeId>>,
         input: &mut GuiInput,
@@ -914,17 +914,17 @@ impl Gui {
             return;
         }
         if let Some(node_children) = children.get(id) {
-            let child_view = Self::child_view(node, view);
+            let child_region = Self::child_region(node, region);
             for child in node_children.iter().rev() {
-                Self::dispatch_input_event(*child, child_view, nodes, children, input, grabbed_node, executor);
+                Self::dispatch_input_event(*child, child_region, nodes, children, input, grabbed_node, executor);
             }
         }
         // The node sees the pointer in its own layout coordinates. Outside the clip, the pointer isn't over anything,
         // which widgets already handle for blocked events.
         let pointer = input.pointer;
         let blocked = input.blocked;
-        input.pointer = pointer - view.offset;
-        input.blocked |= !view.contains(pointer);
+        input.pointer = pointer - region.offset;
+        input.blocked |= !region.contains(pointer);
         let node = nodes.get_mut(id).unwrap();
         let action = if let Some(widget) = node.widget.as_mut() {
             executor.current_node = id;
@@ -972,14 +972,14 @@ impl Gui {
             InputEvent::MouseLeft => self.pointer_inside = false,
             _ => {}
         }
-        let base_view = self.base_view();
+        let base_region = self.base_region();
         let mut executor = EventExecutor::new();
         if let Some(id) = self.grabbed_node.take() {
             self.input.grabbed = true;
-            let view = self.view_of(id);
+            let region = self.region_of(id);
             Self::dispatch_input_event(
                 id,
-                view,
+                region,
                 &mut self.nodes,
                 &self.children,
                 &mut self.input,
@@ -990,7 +990,7 @@ impl Gui {
             for popup in self.popups.iter().rev() {
                 Self::dispatch_input_event(
                     popup.node,
-                    base_view,
+                    base_region,
                     &mut self.nodes,
                     &self.children,
                     &mut self.input,
@@ -1000,7 +1000,7 @@ impl Gui {
             }
             Self::dispatch_input_event(
                 self.root,
-                base_view,
+                base_region,
                 &mut self.nodes,
                 &self.children,
                 &mut self.input,

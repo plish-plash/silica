@@ -3,15 +3,15 @@
 use std::marker::PhantomData;
 
 use super::*;
-use crate::render::View;
+use crate::render::ScrollRegion;
 
 fn rect(x: i32, y: i32, width: i32, height: i32) -> Rect {
     Rect::new(Point::new(x, y), Size::new(width, height))
 }
 
 #[test]
-fn nested_views_combine() {
-    let outer = View::default().enter(rect(10, 10, 100, 100), Vector::new(0, -50));
+fn nested_scroll_regions_combine() {
+    let outer = ScrollRegion::default().enter(rect(10, 10, 100, 100), Vector::new(0, -50));
     assert_eq!(outer.clip, Some(rect(10, 10, 100, 100)));
     // The inner scroll area is laid out at y = 80, so it is drawn at y = 30, and clipped by the outer one.
     let inner = outer.enter(rect(20, 80, 50, 200), Vector::new(-5, -20));

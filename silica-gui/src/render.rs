@@ -260,21 +260,21 @@ impl GuiResources {
 /// `offset` is added to layout coordinates to get the position on the render target. `clip` is in render target
 /// coordinates; `None` means nothing clips.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(crate) struct View {
+pub(crate) struct ScrollRegion {
     pub clip: Option<Rect>,
     pub offset: Vector,
 }
 
-impl View {
-    /// The view inside a scroll area whose content box is `content_rect` (in layout coordinates, seen through `self`)
-    /// and which offsets its children by `offset`. The clips intersect and the offsets add up.
-    pub fn enter(self, content_rect: Rect, offset: Vector) -> View {
+impl ScrollRegion {
+    /// The scroll region inside a scroll area whose content box is `content_rect` (in layout coordinates, seen through
+    /// `self`) and which offsets its children by `offset`. The clips intersect and the offsets add up.
+    pub fn enter(self, content_rect: Rect, offset: Vector) -> ScrollRegion {
         let clip = content_rect.translate(self.offset);
         let clip = match self.clip {
             Some(parent) => parent.intersection(&clip).unwrap_or_default(),
             None => clip,
         };
-        View {
+        ScrollRegion {
             clip: Some(clip),
             offset: self.offset + offset,
         }
@@ -297,7 +297,7 @@ pub struct GuiRenderer<'a, 'b> {
     pub(crate) batcher: ImmediateBatcher<Quad>,
     pub(crate) context: &'a Context,
     pub(crate) pass: &'a mut wgpu::RenderPass<'b>,
-    pub(crate) scroll: Vec<View>,
+    pub(crate) scroll: Vec<ScrollRegion>,
 }
 
 impl GuiRenderer<'_, '_> {
@@ -389,17 +389,17 @@ impl GuiRenderer<'_, '_> {
             .unwrap();
     }
 
-    fn view(&self) -> View {
+    fn region(&self) -> ScrollRegion {
         self.scroll.last().copied().unwrap_or_default()
     }
     fn scroll_offset(&self) -> Vector {
-        self.view().offset
+        self.region().offset
     }
     fn set_scissor_rect(&mut self) {
         let res = self.resources.text_resources.viewport.resolution();
         let target = Rect::new(point2(0, 0), size2(res.width as i32, res.height as i32));
         // Clamp to the render target, which wgpu requires, so the rectangle is never negative.
-        let rect = match self.view().clip {
+        let rect = match self.region().clip {
             Some(clip) => clip.intersection(&target).unwrap_or_default(),
             None => target,
         };
@@ -416,8 +416,8 @@ impl GuiRenderer<'_, '_> {
     /// its children.
     pub fn push_scroll_area(&mut self, clip: Rect, offset: Vector) {
         self.batcher.draw(self.pass, &self.resources.quad_pipeline);
-        let view = self.view().enter(clip, offset);
-        self.scroll.push(view);
+        let region = self.region().enter(clip, offset);
+        self.scroll.push(region);
         self.set_scissor_rect();
     }
     /// Ends the innermost scroll area, restoring the previous clip and offset.
