@@ -169,9 +169,12 @@ These change callback signatures everywhere, so they come first.
   `Shortcut { modifiers, key }`, with `Modifiers::COMMAND` for the platform's command key. `silica-window` maps letters and digits by the keyboard layout, falling back to the physical key on non-Latin layouts.
 
 ### 4.1 Invalidation model
-- [ ] Give widgets a way to request redraw and layout for themselves, from inside and outside input handling. For example, `Gui` keeps dirty flags, and the `WidgetId` setters set them.
-- [ ] Give the host an API it can use to ask whether a frame is needed, for timers, async results and animations.
-- [ ] *(Later)* Re-lay-out only dirty subtrees instead of the whole tree.
+- [x] Give widgets a way to request redraw and layout for themselves, from inside and outside input handling. For example, `Gui` keeps dirty flags, and the `WidgetId` setters set them.
+  `Gui` keeps both flags until it is laid out or rendered. During input, widgets call `request_redraw` or `request_layout` on the `EventExecutor`, which passes them on to `Gui`. Outside input, `get_widget_mut` requests a redraw, so every `WidgetId` setter does too (`Button::set_enabled` and `set_toggled` used to request nothing), and `Gui::request_layout(node)` requests layout. Showing or removing a popup requests a redraw.
+- [x] Give the host an API it can use to ask whether a frame is needed, for timers, async results and animations.
+  `Gui::needs_redraw`, which the host can ask at any time. `execute` no longer returns a flag.
+- [ ] *(Phase 6, with the list view)* Re-lay-out only dirty subtrees instead of the whole tree.
+  Not needed yet: cosmic-text caches shaping, so laying out an unchanged label again only re-wraps it (and not even that if its width is the same), and the trees silica builds today are small. Doing it now would also mean reworking it soon: Phase 4.3 changes what `measure` depends on (the scale factor), and Phase 5 adds theme metrics and runtime theme switching, which invalidate everything. The list view, table and tree view in Phase 6 are the first widgets with large trees, so do it then, against a benchmark of one of them. `request_layout` already takes the node, so callers won't change.
 
 ### 4.2 Pointer model
 - [ ] Activate buttons on **release** inside the widget, so dragging off cancels the click. This is a desktop convention silica should enforce.
@@ -247,6 +250,7 @@ See DESIGN.md, Theming, for the target design.
 - [ ] Group box / labeled section.
 - [ ] Tooltip.
 - [ ] List view (virtualized for long lists).
+- [ ] Re-lay-out only dirty subtrees instead of the whole tree (moved from Phase 4.1), measured against a benchmark of a long list or a large table. A node's measured size can be reused while it and its descendants are unchanged and it is offered the same `SizeLimit`.
 - [ ] Tree view.
 - [ ] Table.
 - [ ] Splitter.

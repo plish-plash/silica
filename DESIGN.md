@@ -182,7 +182,7 @@ How a change is signaled:
 
 Layout currently covers the whole tree. A later optimization can limit it to the changed node and its ancestors, up to the first ancestor whose size can't change.
 
-> **Current state:** handlers request a redraw through their executor, and `execute` returns whether one was requested. The `WidgetId<Label>` setters request layout for the whole tree. The general model arrives in Phase 4.1.
+> **Current state:** as described, except that layout always covers the whole tree. `request_layout` already names the node, so limiting layout later won't change any callers (ROADMAP Phase 6).
 
 ### Input
 The host converts platform events into silica input events and passes them to `Gui`. Each event is routed in one of two ways.
@@ -308,7 +308,7 @@ Silica can run inside a host that owns the window, such as a game engine. The re
 
 `silica-window` is itself a host that follows this contract. Silica keeps one embedding example (a wgpu scene with a GUI overlay), so the contract is tested without the game.
 
-> **Current state:** input and unhandled events work as described. Rendering needs a `Context` that owns the surface, there is no prepare step, and redraw requests are incomplete (Phase 4).
+> **Current state:** input and unhandled events work as described. Rendering needs a `Context` that owns the surface, and there is no prepare step (Phase 4.7).
 
 ---
 

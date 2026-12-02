@@ -306,7 +306,7 @@ fn deleting_grabbing_popup_is_safe() {
     gui.delete(popup);
     // Neither input nor layout may touch the deleted node.
     send(&mut gui, motion(1, 1));
-    gui.request_layout();
+    gui.request_layout(gui.root());
     gui.layout();
     assert!(gui.popups.is_empty());
 }

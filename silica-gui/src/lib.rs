@@ -283,6 +283,7 @@ pub struct EventExecutor {
     current: Option<CurrentWidget>,
     events: Vec<QueuedEvent>,
     redraw: bool,
+    layout: bool,
 }
 
 impl EventExecutor {
@@ -346,10 +347,8 @@ impl EventExecutor {
     /// [`EventContext::app`]. Pass `&mut ()` if the app keeps no state there. Handlers may queue more events, which
     /// also run before this returns.
     ///
-    /// Returns whether a redraw was requested, either by a widget during input or by a handler through
-    /// [`EventContext::executor`]. The host should also check [`Gui::needs_layout`] afterwards, since handlers that
-    /// change the tree request layout rather than redraw.
-    pub fn execute<A: 'static>(mut self, gui: &mut Gui, app: &mut A) -> bool {
+    /// Afterwards, ask [`Gui::needs_redraw`] whether a frame is needed.
+    pub fn execute<A: 'static>(mut self, gui: &mut Gui, app: &mut A) {
         let mut app = AppState {
             value: app,
             type_name: std::any::type_name::<A>(),
@@ -357,19 +356,28 @@ impl EventExecutor {
         while !self.events.is_empty() {
             for event in std::mem::take(&mut self.events) {
                 event(gui, &mut app, &mut self);
+                self.apply_requests(gui);
             }
         }
-        self.redraw
     }
-    /// Asks the host to draw a new frame. Widgets call this from [`Widget::input`] when their appearance changes, and
-    /// handlers can call it through [`EventContext::executor`].
+    /// Asks for a new frame, because the current widget's appearance changed. Widgets call this from
+    /// [`Widget::input`]. (Handlers can call [`Gui::request_redraw`] instead.)
     pub fn request_redraw(&mut self) {
         self.redraw = true;
     }
-    /// Whether a redraw has been requested so far. [`execute`](Self::execute) returns the final answer, including
-    /// requests made by handlers.
-    pub fn needs_redraw(&self) -> bool {
-        self.redraw
+    /// Asks for layout, because the current widget's measured size may have changed. Widgets call this from
+    /// [`Widget::input`]. Layout implies a redraw. (Handlers can call [`Gui::request_layout`] instead.)
+    pub fn request_layout(&mut self) {
+        self.layout = true;
+    }
+    /// Passes the requests made so far on to `gui`, which keeps them until it is laid out or rendered.
+    fn apply_requests(&mut self, gui: &mut Gui) {
+        if std::mem::take(&mut self.layout) {
+            gui.needs_layout = true;
+        }
+        if std::mem::take(&mut self.redraw) {
+            gui.needs_redraw = true;
+        }
     }
 }
 
@@ -410,8 +418,9 @@ pub trait Widget: Upcast + 'static {
     ///
     /// Called for every event routed through the tree, on every visible node, including events another widget has
     /// already consumed ([`GuiInput::blocked`]), so the widget can clear its hover state. Hit-test against `area`
-    /// (usually `area.content_rect`). To run app code, queue an event on `executor`; to get a new frame, call
-    /// [`EventExecutor::request_redraw`].
+    /// (usually `area.content_rect`). To run app code, queue an event on `executor`. When the widget's appearance
+    /// changes, call [`EventExecutor::request_redraw`], and when its measured size may change,
+    /// [`EventExecutor::request_layout`].
     ///
     /// The default passes every event.
     fn input(&mut self, input: &GuiInput, executor: &mut EventExecutor, area: &Area) -> InputAction {
@@ -514,8 +523,21 @@ struct Popup {
 /// # Each frame
 ///
 /// 1. Pass input to [`handle_input`](Self::handle_input), then run the returned [`EventExecutor`].
-/// 2. If a redraw or layout is needed, call [`render`](Self::render) inside a render pass. It lays out the tree first
-///    if anything changed.
+/// 2. If [`needs_redraw`](Self::needs_redraw) is true, call [`render`](Self::render) inside a render pass. It lays out
+///    the tree first if anything changed.
+///
+/// # Invalidation
+///
+/// `Gui` keeps track of whether a frame is needed, so the host never has to guess. Changes made through `Gui` (and so
+/// through `WidgetId` methods, which take `&mut Gui`) request a redraw or a layout themselves:
+///
+/// - getting a widget mutably with [`get_widget_mut`](Self::get_widget_mut) requests a redraw;
+/// - changing the tree or a style, and widget methods that can change a size, such as `WidgetId<Label>::set_text`,
+///   request layout, which implies a redraw.
+///
+/// During input, widgets request them through the [`EventExecutor`]. The host can ask
+/// [`needs_redraw`](Self::needs_redraw) at any time: after input, after running events, or after app code changed the
+/// GUI in response to a timer or an async result.
 pub struct Gui {
     theme: Rc<dyn Theme>,
     nodes: SlotMap<NodeId, Node>,
@@ -529,6 +551,7 @@ pub struct Gui {
     pointer_inside: bool,
     layout_area: Rect,
     needs_layout: bool,
+    needs_redraw: bool,
     batcher: Option<ImmediateBatcher<render::Quad>>,
     theme_texture: Option<Texture>,
     exit_requested: bool,
@@ -554,6 +577,7 @@ impl Gui {
             pointer_inside: false,
             layout_area: Rect::zero(),
             needs_layout: false,
+            needs_redraw: true,
             batcher: None,
             theme_texture: None,
             exit_requested: false,
@@ -621,11 +645,19 @@ impl Gui {
             .map(|widget| widget.as_any().downcast_ref().expect("WidgetId has incorrect type"))
     }
     /// The widget of `id` mutably, or `None` if the node has been deleted.
+    ///
+    /// This requests a redraw, since the widget may be changed. If the change can affect the widget's measured size,
+    /// also call [`request_layout`](Self::request_layout).
     pub fn get_widget_mut<W: Widget>(&mut self, id: WidgetId<W>) -> Option<&mut W> {
-        self.nodes
+        let widget = self
+            .nodes
             .get_mut(id.into())
             .and_then(|node| node.widget.as_mut())
-            .map(|widget| widget.as_any_mut().downcast_mut().expect("WidgetId has incorrect type"))
+            .map(|widget| widget.as_any_mut().downcast_mut().expect("WidgetId has incorrect type"));
+        if widget.is_some() {
+            self.needs_redraw = true;
+        }
+        widget
     }
     /// Creates a detached node holding `widget`.
     #[must_use]
@@ -751,6 +783,7 @@ impl Gui {
         if grab_input {
             self.grabbed_node = Some(node);
         }
+        self.needs_redraw = true;
     }
     fn layout_popup(&mut self, index: usize) {
         let Popup { node, point } = self.popups[index];
@@ -765,7 +798,11 @@ impl Gui {
     /// Stops showing `popup`, and releases its input grab. The node is not deleted.
     pub fn remove_popup(&mut self, popup: impl Into<NodeId>) {
         let popup = popup.into();
+        let count = self.popups.len();
         self.popups.retain(|p| p.node != popup);
+        if self.popups.len() != count {
+            self.needs_redraw = true;
+        }
         if self.grabbed_node == Some(popup) {
             self.grabbed_node = None;
         }
@@ -794,14 +831,28 @@ impl Gui {
         self.nodes.get(node.into()).map(|node| &node.area)
     }
 
-    /// Whether the tree has changed since the last layout. Hosts should redraw when this is true.
+    /// Whether a frame is needed: something's appearance or layout changed since the last [`render`](Self::render).
+    pub fn needs_redraw(&self) -> bool {
+        self.needs_redraw || self.needs_layout
+    }
+    /// Asks for a new frame, for a change in appearance that `Gui` can't see, such as app data that a custom widget
+    /// draws.
+    pub fn request_redraw(&mut self) {
+        self.needs_redraw = true;
+    }
+    /// Whether the tree needs layout: something that can change a measured size or a position changed since the last
+    /// [`layout`](Self::layout).
     pub fn needs_layout(&self) -> bool {
         self.needs_layout
     }
-    /// Marks the tree as needing layout. Call this after changing something that affects a widget's measured size
-    /// directly on the widget, rather than through its `WidgetId` methods, until widgets can do it themselves (ROADMAP
-    /// Phase 4.1).
-    pub fn request_layout(&mut self) {
+    /// Asks for layout because the measured size of `node` may have changed. Widget methods that can change a size
+    /// call this, so apps only need it after changing a widget directly (through
+    /// [`get_widget_mut`](Self::get_widget_mut)).
+    ///
+    /// The whole tree is laid out again for now. Naming the node lets a later version lay out only what changed
+    /// (ROADMAP Phase 6).
+    pub fn request_layout(&mut self, node: impl Into<NodeId>) {
+        let _ = node.into();
         self.needs_layout = true;
     }
     /// Whether [`request_exit`](Self::request_exit) has been called.
@@ -828,6 +879,7 @@ impl Gui {
                 self.layout_popup(index);
             }
             self.needs_layout = false;
+            self.needs_redraw = true;
         }
     }
 
@@ -902,6 +954,7 @@ impl Gui {
         }
         renderer.finish();
         self.batcher = Some(renderer.batcher);
+        self.needs_redraw = false;
     }
 
     /// If the children of `node` are clipped to its content box, the offset they are moved by: the scroll offset of a
@@ -1050,6 +1103,8 @@ impl Gui {
                 &mut executor,
             );
         }
+        executor.current = None;
+        executor.apply_requests(self);
         let unhandled_event = if self.input.blocked { None } else { Some(event) };
         self.input.reset();
         (executor, unhandled_event)

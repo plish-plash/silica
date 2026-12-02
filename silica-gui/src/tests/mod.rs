@@ -106,11 +106,20 @@ pub(crate) fn key_release() -> Event {
     InputEvent::Keyboard(Keyboard(None))
 }
 
-/// Routes `event`, runs the events it raised, and returns whether a redraw was requested and the unhandled event.
+/// Does what [`Gui::render`] does to the invalidation flags, without a GPU: lays out if needed, and clears the redraw
+/// request.
+pub(crate) fn draw(gui: &mut Gui) {
+    gui.layout();
+    gui.needs_redraw = false;
+}
+
+/// Draws a frame, as a host would before the next event, then routes `event` and runs the events it raised. Returns
+/// whether a new frame is needed and the unhandled event.
 pub(crate) fn send(gui: &mut Gui, event: Event) -> (bool, Option<Event>) {
+    draw(gui);
     let (executor, unhandled) = gui.handle_input(event);
-    let redraw = executor.execute(gui, &mut ());
-    (redraw, unhandled)
+    executor.execute(gui, &mut ());
+    (gui.needs_redraw(), unhandled)
 }
 
 /// What a [`Probe`] saw: its name and the flags of the event.

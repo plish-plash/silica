@@ -34,10 +34,10 @@ impl<A: 'static> App for GuiApp<A> {
     }
     fn input(&mut self, event: InputEvent) -> AppRequest {
         let (executor, _) = self.gui.handle_input(event);
-        let redraw = executor.execute(&mut self.gui, &mut self.state);
+        executor.execute(&mut self.gui, &mut self.state);
         if self.gui.exit_requested() {
             AppRequest::Exit
-        } else if redraw || self.gui.needs_layout() {
+        } else if self.gui.needs_redraw() {
             AppRequest::Redraw
         } else {
             AppRequest::None

@@ -254,14 +254,14 @@ impl WidgetId<Label> {
     pub fn set_text(&self, gui: &mut Gui, text: &str) {
         if let Some(label) = gui.get_widget_mut(*self) {
             label.set_text(text);
-            gui.request_layout();
+            gui.request_layout(*self);
         }
     }
     /// Replaces the text and its color. Does nothing if the label has been deleted. See [`set_text`](Self::set_text).
     pub fn set_text_and_color(&self, gui: &mut Gui, text: &str, color: Option<Rgba>) {
         if let Some(label) = gui.get_widget_mut(*self) {
             label.set_text_and_color(text, color);
-            gui.request_layout();
+            gui.request_layout(*self);
         }
     }
     /// Replaces the text with attributed spans. Does nothing if the label has been deleted. See
@@ -272,7 +272,7 @@ impl WidgetId<Label> {
     {
         if let Some(label) = gui.get_widget_mut(*self) {
             label.set_rich_text(spans);
-            gui.request_layout();
+            gui.request_layout(*self);
         }
     }
 }

@@ -238,7 +238,8 @@ fn app_state_is_passed_to_handlers() {
     let mut executor = EventExecutor::new();
     let save = EventFn::<()>::new(|mut context, ()| {
         *context.app::<u32>() += 1;
-        context.gui().request_layout();
+        let gui = context.gui();
+        gui.request_layout(gui.root());
     });
     executor.queue(&save, ());
     executor.queue(&save, ());
@@ -306,16 +307,88 @@ fn exclusive_group_selects_one() {
 #[test]
 fn handlers_request_redraw() {
     let mut gui = test_gui();
+    draw(&mut gui);
+    let mut executor = EventExecutor::new();
+    executor.queue(&EventFn::<()>::new(|_, ()| {}), ());
+    executor.execute(&mut gui, &mut ());
+    assert!(!gui.needs_redraw());
+
+    let mut executor = EventExecutor::new();
+    executor.queue(
+        &EventFn::<()>::new(|mut context, ()| context.gui().request_redraw()),
+        (),
+    );
+    executor.execute(&mut gui, &mut ());
+    assert!(gui.needs_redraw());
+
+    // Requests through the executor reach the `Gui` too.
+    draw(&mut gui);
     let mut executor = EventExecutor::new();
     executor.queue(
         &EventFn::<()>::new(|mut context, ()| context.executor().request_redraw()),
         (),
     );
-    assert!(executor.execute(&mut gui, &mut ()));
+    executor.execute(&mut gui, &mut ());
+    assert!(gui.needs_redraw());
+}
 
-    let mut executor = EventExecutor::new();
-    executor.queue(&EventFn::<()>::new(|_, ()| {}), ());
-    assert!(!executor.execute(&mut gui, &mut ()));
+#[test]
+fn widget_setters_request_redraw() {
+    // Changing a widget outside input, from app code or a handler, needs no explicit request.
+    let mut gui = test_gui();
+    let button = Button::create(&mut gui, "OK", |_| {});
+    gui.set_root(button);
+    draw(&mut gui);
+    button.set_enabled(&mut gui, false);
+    assert!(gui.needs_redraw());
+    assert!(!gui.needs_layout(), "the button's size can't change");
+}
+
+#[test]
+fn label_setters_request_layout() {
+    let mut gui = test_gui();
+    let label = Label::create(&mut gui, "Short");
+    gui.set_root(label);
+    draw(&mut gui);
+    label.set_text(&mut gui, "Much longer text");
+    assert!(gui.needs_layout());
+    assert!(gui.needs_redraw(), "layout implies a redraw");
+    gui.layout();
+    assert!(gui.needs_redraw(), "laying out doesn't draw the new layout");
+}
+
+#[test]
+fn widgets_request_layout_during_input() {
+    struct Grows;
+    impl Widget for Grows {
+        fn input(&mut self, input: &GuiInput, executor: &mut EventExecutor, _area: &Area) -> InputAction {
+            if input.clicked {
+                executor.request_layout();
+            }
+            InputAction::Pass
+        }
+        fn draw(&mut self, _renderer: &mut render::GuiRenderer, _area: &Area) {}
+    }
+    let mut gui = test_gui();
+    let widget = gui.create_widget(Style::default(), Grows);
+    gui.set_root(widget);
+    send(&mut gui, press());
+    assert!(gui.needs_layout());
+}
+
+#[test]
+fn popups_request_redraw() {
+    let mut gui = test_gui();
+    let popup = Label::create(&mut gui, "Popup");
+    draw(&mut gui);
+    gui.add_popup(popup, Point::origin(), false);
+    assert!(gui.needs_redraw());
+    draw(&mut gui);
+    gui.remove_popup(popup);
+    assert!(gui.needs_redraw());
+    draw(&mut gui);
+    gui.remove_popup(popup);
+    assert!(!gui.needs_redraw(), "it wasn't shown");
 }
 
 #[test]
