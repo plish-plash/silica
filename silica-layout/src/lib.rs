@@ -18,7 +18,8 @@
 //!
 //! Both passes follow the same rules:
 //!
-//! - [`Style::gap`] goes between each pair of adjacent children, whatever their size.
+//! - Only the children that take part in layout count: a [collapsed](Visibility::Collapsed) child takes no space and no
+//!   gaps. [`Style::gap`] goes between each pair of adjacent children that do take part, whatever their size.
 //!
 //! There is no absolute positioning: a node's position always comes from its parent's layout.
 //!
@@ -215,11 +216,21 @@ pub enum Color {
     Custom(Rgba),
 }
 
+/// Whether a node is shown, and whether it takes up space.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum Visibility {
+    /// The node is shown.
+    #[default]
+    Visible,
+    /// The node and its children are not shown, but take up the same space as if they were.
+    Hidden,
+    /// The node and its children are not shown, and take no space and no gaps, as if they weren't in the tree.
+    Collapsed,
+}
+
 /// How a node arranges its children.
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
 pub enum Layout {
-    /// The node and all its children are hidden.
-    None,
     /// Children are placed one after another along [`Style::direction`], separated by [`Style::gap`].
     ///
     /// - On the main axis, children with [`Style::grow`] share the free space equally. If no child grows,
@@ -252,7 +263,6 @@ impl Layout {
         available_space: SizeLimit,
     ) -> Size {
         match self {
-            Layout::None => Size::zero(),
             Layout::Box => BoxLayout::measure(nodes, children, id, available_space),
             Layout::Stack => StackLayout::measure(nodes, children, id, available_space),
             Layout::Grid(columns) => GridLayout::measure(nodes, children, id, available_space, columns),
@@ -266,7 +276,6 @@ impl Layout {
         rect: Rect,
     ) {
         match self {
-            Layout::None => (),
             Layout::Box => BoxLayout::layout(nodes, children, id, rect),
             Layout::Stack => StackLayout::layout(nodes, children, id, rect),
             Layout::Grid(columns) => GridLayout::layout(nodes, children, id, rect, columns),
@@ -372,15 +381,16 @@ impl Align {
 
 /// The layout inputs of a node: its size constraints, its box model and how it arranges its children.
 ///
-/// Fields that describe the node itself ([`min_size`](Self::min_size), [`grow`](Self::grow), margins, and so on)
-/// are read by the parent's layout. Fields that describe the children ([`layout`](Self::layout),
-/// [`direction`](Self::direction), [`gap`](Self::gap), the alignments) are read by the node's own layout.
+/// Fields that describe the node itself ([`visibility`](Self::visibility), [`min_size`](Self::min_size),
+/// [`grow`](Self::grow), margins, and so on) are read by the parent's layout. Fields that describe the children
+/// ([`layout`](Self::layout), [`direction`](Self::direction), [`gap`](Self::gap), the alignments) are read by the node's
+/// own layout.
 ///
 /// Build one with struct update syntax: `Style { gap: 8, ..Default::default() }`.
 #[derive(Clone)]
 pub struct Style {
-    /// Hides the node and its children. A hidden node still takes up its measured space.
-    pub hidden: bool,
+    /// Whether the node is shown, and whether it takes up space.
+    pub visibility: Visibility,
     /// The color drawn behind the node, filling [`Area::background_rect`]. In `silica-gui`, a container without a
     /// widget but with a background also blocks pointer input to whatever is behind it.
     ///
@@ -442,7 +452,7 @@ impl Style {
 impl Default for Style {
     fn default() -> Self {
         Style {
-            hidden: false,
+            visibility: Visibility::default(),
             background_color: None,
             border_color: Some(Color::Border),
             min_size: Size::zero(),
@@ -471,11 +481,12 @@ pub struct Area {
     /// The size the node asked for, including margin, border and padding. Containers use it when laying out their
     /// children.
     pub measured_size: Size,
-    /// Whether the node is hidden: because [`Style::hidden`] is set, its layout is [`Layout::None`], or it was
+    /// Whether the node is hidden: because its [`Style::visibility`] isn't [`Visibility::Visible`], or because it was
     /// given no more space than its margin, border and padding. Hidden nodes and their children are not drawn and
     /// don't receive input.
     ///
-    /// When a node is hidden for lack of space, its rectangles keep their values from the previous layout.
+    /// When a node is hidden for lack of space or is collapsed, its rectangles keep their values from the previous
+    /// layout.
     pub hidden: bool,
     /// The content box: where the widget draws and where children are placed.
     pub content_rect: Rect,
@@ -543,14 +554,21 @@ impl<Id, Widget> Default for Node<Id, Widget> {
 /// Measures `id` and its subtree bottom-up, storing each node's [`Area::measured_size`] and
 /// [`Area::children_size`], and returns `id`'s measured size.
 ///
-/// `available_space` is the space the parent offers, including margin, border and padding.
+/// `available_space` is the space the parent offers, including margin, border and padding. A
+/// [collapsed](Visibility::Collapsed) node measures as zero, and its subtree isn't measured.
 pub fn measure<Id: Key, Widget: LayoutWidget>(
     nodes: &mut SlotMap<Id, Node<Id, Widget>>,
     children: &SecondaryMap<Id, Vec<Id>>,
     id: Id,
     available_space: SizeLimit,
 ) -> Size {
-    let style = &nodes[id].style;
+    let node = &mut nodes[id];
+    if node.style.visibility == Visibility::Collapsed {
+        node.area.measured_size = Size::zero();
+        node.area.children_size = Size::zero();
+        return Size::zero();
+    }
+    let style = &node.style;
     let box_size = style.box_size();
     let available_space = available_space
         .shrink(box_size)
@@ -591,12 +609,15 @@ pub fn layout<Id: Key, Widget: LayoutWidget>(
 ) {
     let node = &mut nodes[id];
     let box_offsets = node.style.box_offsets();
-    if rect.width() <= box_offsets.horizontal() || rect.height() <= box_offsets.vertical() {
+    if node.style.visibility == Visibility::Collapsed
+        || rect.width() <= box_offsets.horizontal()
+        || rect.height() <= box_offsets.vertical()
+    {
         node.area.hidden = true;
         return;
     }
     rect = rect.inner_rect(box_offsets);
-    node.area.hidden = node.style.hidden || node.style.layout == Layout::None;
+    node.area.hidden = node.style.visibility == Visibility::Hidden;
     node.area.content_rect = rect;
     node.area.background_rect = rect.outer_rect(node.style.padding);
     if node.area.hidden {
@@ -606,6 +627,13 @@ pub fn layout<Id: Key, Widget: LayoutWidget>(
         widget.layout(&node.area);
     }
     node.style.layout.layout(nodes, children, id, rect);
+    // Collapsed children aren't laid out, so they are marked hidden here.
+    for child_id in children.get(id).into_iter().flatten() {
+        let child = &mut nodes[*child_id];
+        if child.style.visibility == Visibility::Collapsed {
+            child.area.hidden = true;
+        }
+    }
 }
 /// Measures and lays out `id` in `rect`.
 ///

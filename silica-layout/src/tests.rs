@@ -462,7 +462,7 @@ fn overflow() {
 #[test]
 fn hidden_node_keeps_its_space() {
     let mut tree = Tree::default();
-    let a = tree.leaf_with(style(|s| s.hidden = true), 20, 10);
+    let a = tree.leaf_with(style(|s| s.visibility = Visibility::Hidden), 20, 10);
     let b = tree.leaf(30, 10);
     let root = tree.container(Style::default(), &[a, b]);
     tree.layout(root, 100, 50);
@@ -473,15 +473,32 @@ fn hidden_node_keeps_its_space() {
 }
 
 #[test]
-fn layout_none_hides_subtree() {
+fn collapsed_node_takes_no_space_or_gaps() {
     let mut tree = Tree::default();
     let a = tree.leaf(20, 10);
-    let parent = tree.container(style(|s| s.layout = Layout::None), &[a]);
-    let root = tree.container(Style::default(), &[parent]);
+    let inner = tree.leaf(5, 5);
+    let collapsed = tree.container(style(|s| s.visibility = Visibility::Collapsed), &[inner]);
+    let b = tree.leaf(30, 10);
+    let root = tree.container(style(|s| s.gap = 5), &[a, collapsed, b]);
     tree.layout(root, 100, 50);
-    assert!(tree.area(parent).hidden);
-    assert_eq!(tree.area(parent).measured_size, Size::zero());
-    assert_eq!(tree.widget(a).laid_out, None);
+    assert!(tree.area(collapsed).hidden);
+    assert_eq!(tree.area(collapsed).measured_size, Size::zero());
+    assert_eq!(tree.widget(inner).laid_out, None);
+    // One gap, between `a` and `b`.
+    assert_eq!(tree.area(root).measured_size, Size::new(55, 10));
+    assert_eq!(tree.rect(b), rect(25, 0, 30, 50));
+}
+
+#[test]
+fn collapsing_a_visible_node_hides_it() {
+    let mut tree = Tree::default();
+    let a = tree.leaf(20, 10);
+    let root = tree.container(Style::default(), &[a]);
+    tree.layout(root, 100, 50);
+    assert!(!tree.area(a).hidden);
+    tree.nodes[a].style.visibility = Visibility::Collapsed;
+    tree.layout(root, 100, 50);
+    assert!(tree.area(a).hidden);
 }
 
 #[test]

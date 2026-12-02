@@ -23,6 +23,21 @@ impl GrowSpace {
     }
 }
 
+/// The children of `id` that take part in layout: those that aren't collapsed.
+fn participating<Id: Key, Widget>(
+    nodes: &SlotMap<Id, Node<Id, Widget>>,
+    children: &SecondaryMap<Id, Vec<Id>>,
+    id: Id,
+) -> Vec<Id> {
+    children.get(id).map_or_else(Vec::new, |child_ids| {
+        child_ids
+            .iter()
+            .copied()
+            .filter(|child_id| nodes[*child_id].style.visibility != Visibility::Collapsed)
+            .collect()
+    })
+}
+
 pub struct BoxLayout;
 
 impl BoxLayout {
@@ -32,11 +47,7 @@ impl BoxLayout {
         id: Id,
         mut available_space: SizeLimit,
     ) -> Size {
-        let child_ids = if let Some(child_ids) = children.get(id) {
-            child_ids
-        } else {
-            return Size::zero();
-        };
+        let child_ids = participating(nodes, children, id);
         let style = &nodes[id].style;
         let direction = style.direction;
         let gap = style.gap;
@@ -67,11 +78,7 @@ impl BoxLayout {
         id: Id,
         mut rect: Rect,
     ) {
-        let child_ids = if let Some(child_ids) = children.get(id) {
-            child_ids
-        } else {
-            return;
-        };
+        let child_ids = participating(nodes, children, id);
         let style = &nodes[id].style;
         let direction = style.direction;
         let main_align = style.main_align;
@@ -132,11 +139,9 @@ impl StackLayout {
         available_space: SizeLimit,
     ) -> Size {
         let mut size = Size::zero();
-        if let Some(child_ids) = children.get(id) {
-            for child_id in child_ids.iter() {
-                let child_size = measure(nodes, children, *child_id, available_space);
-                size = size.max(child_size);
-            }
+        for child_id in participating(nodes, children, id) {
+            let child_size = measure(nodes, children, child_id, available_space);
+            size = size.max(child_size);
         }
         size
     }
@@ -149,18 +154,16 @@ impl StackLayout {
         let style = &nodes[id].style;
         let direction = style.direction;
         let main_align = style.main_align;
-        if let Some(child_ids) = children.get(id) {
-            for child_id in child_ids.iter() {
-                let child = &nodes[*child_id];
-                let child_size = child.area.measured_size;
-                let grow_align = if child.style.grow { Align::Stretch } else { main_align };
-                let mut child_rect = grow_align.align_area(direction.horizontal(), rect, child_size);
-                child_rect = child
-                    .style
-                    .cross_align
-                    .align_area(!direction.horizontal(), child_rect, child_size);
-                layout(nodes, children, *child_id, child_rect);
-            }
+        for child_id in participating(nodes, children, id) {
+            let child = &nodes[child_id];
+            let child_size = child.area.measured_size;
+            let grow_align = if child.style.grow { Align::Stretch } else { main_align };
+            let mut child_rect = grow_align.align_area(direction.horizontal(), rect, child_size);
+            child_rect = child
+                .style
+                .cross_align
+                .align_area(!direction.horizontal(), child_rect, child_size);
+            layout(nodes, children, child_id, child_rect);
         }
     }
 }
@@ -175,11 +178,7 @@ impl GridLayout {
         mut available_space: SizeLimit,
         columns: usize,
     ) -> Size {
-        let child_ids = if let Some(child_ids) = children.get(id) {
-            child_ids
-        } else {
-            return Size::zero();
-        };
+        let child_ids = participating(nodes, children, id);
         let style = &nodes[id].style;
         let direction = style.direction;
         let gap = style.gap;
@@ -226,11 +225,10 @@ impl GridLayout {
         mut rect: Rect,
         columns: usize,
     ) {
-        let child_ids = if let Some(child_ids) = children.get(id) {
-            child_ids
-        } else {
+        let child_ids = participating(nodes, children, id);
+        if child_ids.is_empty() {
             return;
-        };
+        }
         let rows = child_ids.len().div_ceil(columns) as i32;
         let style = &nodes[id].style;
         let direction = style.direction;

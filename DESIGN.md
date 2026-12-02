@@ -142,14 +142,13 @@ A widget also declares whether it can take focus and what it exposes to accessib
   - `measure` runs bottom-up. A node's size is the larger of its children's combined size and its widget's intrinsic size, clamped to `min_size` and `max_size`, plus the box offsets.
   - `layout` runs top-down. Each container assigns rectangles to its children.
 - **One set of rules for both passes:**
-  - Gaps go between each pair of adjacent children, whatever their size.
+  - Gaps go between the children that take part in layout, which are all but the collapsed ones.
 - **Layouts:**
   - `Box`: children in a row or column, with `direction`, `gap`, `main_align`, `cross_align` and per-child `grow`. Extra space is shared equally between children that grow, and leftover pixels are distributed so none are lost.
   - `Stack`: children overlap, each aligned within the parent.
   - `Grid(columns)`: children fill the grid in order. Each column is as wide as its widest child, and each row is as tall as the tallest child.
-  - `None`: the node and its children are hidden.
 - **Overflow:** when `overflow` is set on an axis, children are measured unbounded on that axis and don't contribute to the parent's size on it. Scroll areas use this.
-- **Hidden nodes:** a node is hidden if it is marked hidden, its layout is `None`, or it receives less space than its box offsets.
+- **Visibility:** a node is `Visible`, `Hidden` (not shown, but keeps its space) or `Collapsed` (not shown, and takes no space and no gaps). A node is also hidden if it receives no more space than its box offsets.
 - **Surfaces:** a container's background and border come from a **surface role** (`panel`, `group`, `popup`, `field`, …), not from colors set in code. The theme defines each surface's background, border color and border width. `Gui` feeds the border width into layout.
 
 > **Current state:** `Style` has raw `background_color`, `border_color` and `border` fields (Phase 5). Tabs use a negative gap as a workaround. Phase 3.5 lists where the measure and layout passes don't yet follow the same rules, such as `min_size` and `max_size` only applying while measuring.

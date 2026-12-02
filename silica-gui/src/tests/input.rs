@@ -357,7 +357,7 @@ fn hidden_nodes_get_no_input() {
     let log = Log::default();
     let visible = Probe::create(&mut gui, &log, "visible", Size::new(10, 10), Probe::pass);
     let hidden = Probe::create(&mut gui, &log, "hidden", Size::new(10, 10), Probe::pass);
-    gui.modify_style(hidden, |style| style.hidden = true);
+    gui.modify_style(hidden, |style| style.visibility = Visibility::Hidden);
     column_gui(&mut gui, &[visible.into(), hidden.into()]);
     send(&mut gui, motion(1, 1));
     assert_eq!(take_names(&log), ["visible"]);
