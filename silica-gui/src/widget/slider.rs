@@ -98,14 +98,18 @@ impl Widget for Slider {
         }
         if self.state == ButtonState::Press {
             let handle_size = self.handle_size(area);
-            self.value = if self.vertical {
-                ((input.pointer.y - area.content_rect.origin.y - (handle_size / 2)) as f32)
-                    / ((area.content_rect.size.height - handle_size) as f32)
+            let rect = area.content_rect;
+            let (position, travel) = if self.vertical {
+                (input.pointer.y - rect.origin.y, rect.size.height - handle_size)
             } else {
-                ((input.pointer.x - area.content_rect.origin.x - (handle_size / 2)) as f32)
-                    / ((area.content_rect.size.width - handle_size) as f32)
+                (input.pointer.x - rect.origin.x, rect.size.width - handle_size)
             };
-            self.value = self.value.clamp(0.0, 1.0);
+            // With no room for the handle to move, the only value is 0.
+            self.value = if travel > 0 {
+                ((position - handle_size / 2) as f32 / travel as f32).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
             executor.queue(self.on_changed.clone(), Some(Box::new(self.value)));
             executor.request_redraw();
             InputAction::Grab

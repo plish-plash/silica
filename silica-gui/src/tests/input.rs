@@ -213,6 +213,22 @@ fn slider_drag_grabs() {
     assert!(unhandled.is_some());
 }
 
+#[test]
+fn slider_without_travel() {
+    let mut gui = test_gui();
+    let value = Rc::new(Cell::new(None));
+    let slider = {
+        let value = value.clone();
+        Slider::create(&mut gui, false, move |_, v| value.set(Some(v)))
+    };
+    // The track is exactly as long as the handle.
+    column_gui(&mut gui, &[slider.into()]);
+    assert_eq!(gui.get_area(slider).content_rect.width(), 32);
+    send(&mut gui, motion(20, 16));
+    send(&mut gui, press());
+    assert_eq!(value.get(), Some(0.0));
+}
+
 // Routing
 
 #[test]
