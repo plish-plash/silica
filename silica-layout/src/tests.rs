@@ -319,7 +319,6 @@ fn grow_in_column_and_reverse() {
 }
 
 #[test]
-#[ignore = "leftover pixels from grow are lost (DESIGN.md, Style and layout; ROADMAP Phase 3)"]
 fn grow_distributes_remainder_pixels() {
     let mut tree = Tree::default();
     let children: Vec<_> = (0..3)

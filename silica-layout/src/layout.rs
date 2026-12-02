@@ -1,5 +1,28 @@
 use crate::*;
 
+/// Shares free space between the children that grow. Space that doesn't divide evenly goes one pixel each to the
+/// first children, so none is lost.
+#[derive(Default)]
+struct GrowSpace {
+    share: Size,
+    remainder: Size,
+}
+
+impl GrowSpace {
+    fn new(unused_size: Size, grow_count: i32) -> Self {
+        GrowSpace {
+            share: unused_size / grow_count,
+            remainder: Size::new(unused_size.width % grow_count, unused_size.height % grow_count),
+        }
+    }
+    /// The space for the next child that grows.
+    fn next(&mut self) -> Size {
+        let extra = Size::new(self.remainder.width.min(1), self.remainder.height.min(1));
+        self.remainder -= extra;
+        self.share + extra
+    }
+}
+
 pub struct BoxLayout;
 
 impl BoxLayout {
@@ -76,8 +99,8 @@ impl BoxLayout {
         } else {
             Size::new(0, (rect.size.height - used_size.height + gap).max(0))
         };
-        let grow_space = if grow_count > 0 {
-            unused_size / grow_count
+        let mut grow_space = if grow_count > 0 {
+            GrowSpace::new(unused_size, grow_count)
         } else {
             match main_align {
                 Align::End => {
@@ -88,13 +111,13 @@ impl BoxLayout {
                 }
                 _ => {}
             }
-            Size::zero()
+            GrowSpace::default()
         };
         for child_id in child_ids.iter() {
             let child = &nodes[*child_id];
             let mut child_size = child.area.measured_size;
             if child.style.grow {
-                child_size += grow_space;
+                child_size += grow_space.next();
             }
             let mut child_rect = direction.layout_area(&mut rect, child_size, gap);
             child_rect = cross_align.align_area(!direction.horizontal(), child_rect, child_size);
@@ -274,8 +297,8 @@ impl GridLayout {
         } else {
             Size::new(0, (rect.size.height - used_size.height + gap).max(0))
         };
-        let grow_space = if grow_count > 0 {
-            unused_size / grow_count
+        let mut grow_space = if grow_count > 0 {
+            GrowSpace::new(unused_size, grow_count)
         } else {
             match main_align {
                 Align::End => {
@@ -286,13 +309,13 @@ impl GridLayout {
                 }
                 _ => {}
             }
-            Size::zero()
+            GrowSpace::default()
         };
         for (row_index, child_id) in row_ids.iter().enumerate() {
             let child = &nodes[*child_id];
             let mut child_size = child.area.measured_size;
             if child.style.grow {
-                child_size += grow_space;
+                child_size += grow_space.next();
             }
             let mut child_rect = direction.layout_area(&mut rect, child_size, gap);
             if direction.horizontal() {
