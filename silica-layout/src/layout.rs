@@ -121,10 +121,11 @@ impl BoxLayout {
         children: &SecondaryMap<Id, Vec<Id>>,
         id: Id,
         mut rect: Rect,
-    ) {
+    ) -> BoolVector2D {
         let child_ids = participating(nodes, children, id);
         let style = &nodes[id].style;
         let direction = style.direction;
+        let horizontal = direction.horizontal();
         let main_align = style.main_align;
         let cross_align = style.cross_align;
         let gap = style.gap;
@@ -141,10 +142,12 @@ impl BoxLayout {
                 grow_count += 1;
             }
         }
-        let unused_size = if direction.horizontal() {
-            Size::new((rect.size.width - used_size.width + gap).max(0), 0)
+        let free = length(rect.size, horizontal) - length(used_size, horizontal) + gap;
+        let cross_size = length(rect.size, !horizontal);
+        let unused_size = if horizontal {
+            Size::new(free.max(0), 0)
         } else {
-            Size::new(0, (rect.size.height - used_size.height + gap).max(0))
+            Size::new(0, free.max(0))
         };
         let mut grow_space = if grow_count > 0 {
             GrowSpace::new(length(unused_size, direction.horizontal()), grow_count)
@@ -160,9 +163,11 @@ impl BoxLayout {
             }
             GrowSpace::new(0, 1)
         };
+        let mut cross_overflow = false;
         for child_id in child_ids.iter() {
             let child = &nodes[*child_id];
             let mut child_size = child.area.measured_size;
+            cross_overflow |= length(child_size, !horizontal) > cross_size;
             if child.style.grow {
                 let extra = grow_space.next();
                 if direction.horizontal() {
@@ -175,6 +180,12 @@ impl BoxLayout {
             child_rect = cross_align.align_area(!direction.horizontal(), child_rect, child_size);
             layout(nodes, children, *child_id, child_rect);
         }
+        let (x, y) = if horizontal {
+            (free < 0, cross_overflow)
+        } else {
+            (cross_overflow, free < 0)
+        };
+        BoolVector2D { x, y }
     }
 }
 
@@ -199,10 +210,11 @@ impl StackLayout {
         children: &SecondaryMap<Id, Vec<Id>>,
         id: Id,
         rect: Rect,
-    ) {
+    ) -> BoolVector2D {
         let style = &nodes[id].style;
         let direction = style.direction;
         let main_align = style.main_align;
+        let mut overflow = BoolVector2D { x: false, y: false };
         for child_id in participating(nodes, children, id) {
             let child = &nodes[child_id];
             let child_size = child.area.measured_size;
@@ -212,8 +224,13 @@ impl StackLayout {
                 .style
                 .cross_align
                 .align_area(!direction.horizontal(), child_rect, child_size);
+            // A child is never made smaller than its measured size.
+            child_rect.size = child_rect.size.max(child_size);
+            overflow.x |= child_size.width > rect.width();
+            overflow.y |= child_size.height > rect.height();
             layout(nodes, children, child_id, child_rect);
         }
+        overflow
     }
 }
 
@@ -274,11 +291,12 @@ impl GridLayout {
         id: Id,
         mut rect: Rect,
         columns: usize,
-    ) {
+    ) -> BoolVector2D {
         let child_ids = participating(nodes, children, id);
         if child_ids.is_empty() {
-            return;
+            return BoolVector2D { x: false, y: false };
         }
+        let content_size = rect.size;
         let rows = child_ids.len().div_ceil(columns) as i32;
         let style = &nodes[id].style;
         let direction = style.direction;
@@ -385,5 +403,14 @@ impl GridLayout {
                 }
             }
         }
+        let horizontal = direction.horizontal();
+        let main_overflow = length(used_size, horizontal) - gap > length(content_size, horizontal);
+        let cross_overflow = row_size * rows + gap * (rows - 1) > length(content_size, !horizontal);
+        let (x, y) = if horizontal {
+            (main_overflow, cross_overflow)
+        } else {
+            (cross_overflow, main_overflow)
+        };
+        BoolVector2D { x, y }
     }
 }

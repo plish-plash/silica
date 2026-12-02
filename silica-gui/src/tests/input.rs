@@ -364,6 +364,26 @@ fn hidden_nodes_get_no_input() {
 }
 
 #[test]
+fn overflowing_children_are_clipped() {
+    let mut gui = test_gui();
+    let log = Log::default();
+    let probe = Probe::create(&mut gui, &log, "probe", Size::new(20, 20), Probe::block_over);
+    let parent = NodeBuilder::new()
+        .modify_style(|style| style.max_size = Size::new(10, 10).into())
+        .child(probe)
+        .build(&mut gui);
+    column_gui(&mut gui, &[parent]);
+    assert!(gui.get_area(parent).unwrap().overflowed);
+    // Inside the probe, but outside its parent's content box.
+    let (_, unhandled) = send(&mut gui, motion(15, 15));
+    assert!(log.borrow().last().unwrap().blocked);
+    assert!(unhandled.is_some());
+    let (_, unhandled) = send(&mut gui, motion(5, 5));
+    assert!(!log.borrow().last().unwrap().blocked);
+    assert!(unhandled.is_none());
+}
+
+#[test]
 fn unhandled_events_are_returned() {
     let mut gui = test_gui();
     let log = Log::default();

@@ -23,6 +23,10 @@
 //! - In a [`Layout::Box`] or [`Layout::Grid`], the children that don't [grow](Style::grow) are measured first, each in
 //!   the whole space less the gaps. The children that grow then share what is left equally. So the order of the
 //!   children decides only where they are placed.
+//! - A child is never given less than its measured size.
+//! - Content that doesn't fit overflows its parent's content box. The parent's [`Area::overflowed`] is set, so the
+//!   renderer can clip the children to the content box, and debug builds log a warning naming the parent. Axes with
+//!   [`Style::overflow`] (scroll areas) are exempt.
 //!
 //! There is no absolute positioning: a node's position always comes from its parent's layout.
 //!
@@ -284,13 +288,14 @@ impl Layout {
             Layout::Grid(columns) => GridLayout::measure(nodes, children, id, available_space, columns),
         }
     }
+    /// Lays out the children of `id` in its content box `rect`, and returns on which axes they don't fit in it.
     fn layout<Id: Key, Widget: LayoutWidget>(
         self,
         nodes: &mut SlotMap<Id, Node<Id, Widget>>,
         children: &SecondaryMap<Id, Vec<Id>>,
         id: Id,
         rect: Rect,
-    ) {
+    ) -> BoolVector2D {
         match self {
             Layout::Box => BoxLayout::layout(nodes, children, id, rect),
             Layout::Stack => StackLayout::layout(nodes, children, id, rect),
@@ -504,6 +509,9 @@ pub struct Area {
     /// When a node is hidden for lack of space or is collapsed, its rectangles keep their values from the previous
     /// layout.
     pub hidden: bool,
+    /// Whether the children don't fit in the content box, on an axis without [`Style::overflow`]. The parts of the
+    /// children outside the content box should be clipped; `silica-gui` does this when drawing and for pointer input.
+    pub overflowed: bool,
     /// The content box: where the widget draws and where children are placed.
     pub content_rect: Rect,
     /// The padding box (the content box plus padding), where the background is drawn. The border surrounds it.
@@ -615,7 +623,8 @@ pub fn measure<Id: Key, Widget: LayoutWidget>(
 /// Lays out `id` and its subtree top-down in `rect`, which includes the node's margin.
 ///
 /// The subtree must have been measured first with [`measure`]. Each node's [`Area`] is updated, and each visible
-/// widget's [`LayoutWidget::layout`] is called.
+/// widget's [`LayoutWidget::layout`] is called. If the children don't fit, [`Area::overflowed`] is set, and debug
+/// builds log a warning.
 pub fn layout<Id: Key, Widget: LayoutWidget>(
     nodes: &mut SlotMap<Id, Node<Id, Widget>>,
     children: &SecondaryMap<Id, Vec<Id>>,
@@ -641,13 +650,19 @@ pub fn layout<Id: Key, Widget: LayoutWidget>(
     if let Some(widget) = node.widget.as_mut() {
         widget.layout(&node.area);
     }
-    node.style.layout.layout(nodes, children, id, rect);
+    let overflow = node.style.layout.layout(nodes, children, id, rect);
     // Collapsed children aren't laid out, so they are marked hidden here.
     for child_id in children.get(id).into_iter().flatten() {
         let child = &mut nodes[*child_id];
         if child.style.visibility == Visibility::Collapsed {
             child.area.hidden = true;
         }
+    }
+    let node = &mut nodes[id];
+    node.area.overflowed = overflow.and(node.style.overflow.not()).any();
+    #[cfg(debug_assertions)]
+    if node.area.overflowed {
+        log::warn!("the children of node {id:?} don't fit in its content box {rect:?}, and are clipped");
     }
 }
 /// Measures and lays out `id` in `rect`.

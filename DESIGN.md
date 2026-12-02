@@ -144,11 +144,13 @@ A widget also declares whether it can take focus and what it exposes to accessib
 - **One set of rules for both passes:**
   - Gaps go between the children that take part in layout, which are all but the collapsed ones.
   - In a box or grid, the children that don't grow are measured first, each in the whole space less the gaps. The children that grow then share what is left. Order only decides placement.
+  - A child is never given less than its measured size.
 - **Layouts:**
   - `Box`: children in a row or column, with `direction`, `gap`, `main_align`, `cross_align` and per-child `grow`. Extra space is shared equally between children that grow, and leftover pixels are distributed so none are lost.
   - `Stack`: children overlap, each aligned within the parent.
   - `Grid(columns)`: children fill the grid in order. Each column is as wide as its widest child, and each row is as tall as the tallest child.
 - **Overflow:** when `overflow` is set on an axis, children are measured unbounded on that axis and don't contribute to the parent's size on it. Scroll areas use this.
+- **Content that doesn't fit:** children keep their measured size and overflow the parent's content box. The parent records this in its `Area`, the overflowing parts are clipped to the content box when drawing and for pointer input, and debug builds log a warning naming the parent.
 - **Visibility:** a node is `Visible`, `Hidden` (not shown, but keeps its space) or `Collapsed` (not shown, and takes no space and no gaps). A node is also hidden if it receives no more space than its box offsets.
 - **Surfaces:** a container's background and border come from a **surface role** (`panel`, `group`, `popup`, `field`, …), not from colors set in code. The theme defines each surface's background, border color and border width. `Gui` feeds the border width into layout.
 

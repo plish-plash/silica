@@ -2114,6 +2114,7 @@ name = "silica-layout"
 version = "0.1.0"
 dependencies = [
  "euclid",
+ "log",
  "silica-color",
  "slotmap",
 ]

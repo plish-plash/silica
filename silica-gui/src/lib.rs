@@ -829,9 +829,9 @@ impl Gui {
         let scroll_count = renderer.scroll.len();
         if let Some(widget) = node.widget.as_mut() {
             widget.draw(renderer, &node.area);
-            if let Some(offset) = widget.scroll_offset(&node.area) {
-                renderer.push_scroll_area(node.area.content_rect, offset);
-            }
+        }
+        if let Some(offset) = Self::children_offset(node) {
+            renderer.push_scroll_area(node.area.content_rect, offset);
         }
         if let Some(node_children) = children.get(id) {
             for child in node_children.iter() {
@@ -871,9 +871,15 @@ impl Gui {
         self.batcher = Some(renderer.batcher);
     }
 
+    /// If the children of `node` are clipped to its content box, the offset they are moved by: the scroll offset of a
+    /// widget that scrolls them, or zero for children that [overflowed](Area::overflowed).
+    fn children_offset(node: &Node) -> Option<Vector> {
+        let scroll_offset = node.widget.as_ref().and_then(|widget| widget.scroll_offset(&node.area));
+        scroll_offset.or(node.area.overflowed.then(Vector::zero))
+    }
     /// The region the children of `node` are seen through.
     fn child_region(node: &Node, region: ScrollRegion) -> ScrollRegion {
-        match node.widget.as_ref().and_then(|widget| widget.scroll_offset(&node.area)) {
+        match Self::children_offset(node) {
             Some(offset) => region.enter(node.area.content_rect, offset),
             None => region,
         }

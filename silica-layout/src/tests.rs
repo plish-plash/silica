@@ -516,17 +516,6 @@ fn node_without_space_is_hidden() {
     assert_eq!(tree.rect(root), rect(5, 5, 1, 40));
 }
 
-#[test]
-fn stack_child_without_space_is_hidden() {
-    // A stack stretches its children to its own size, even when that is smaller than they measured.
-    let mut tree = Tree::default();
-    let a = tree.leaf_with(style(|s| s.padding = SideOffsets::new_all_same(6)), 0, 0);
-    let root = tree.container(style(|s| s.layout = Layout::Stack), &[a]);
-    tree.layout(root, 10, 10);
-    assert!(!tree.area(root).hidden);
-    assert!(tree.area(a).hidden);
-}
-
 // Stack layout
 
 #[test]
@@ -784,6 +773,54 @@ fn grid_growing_columns_are_offered_the_space_left() {
     // The first column grows, so both of its children are offered what the second column left.
     assert_eq!(tree.widget(a).available.unwrap().width, Limit::Max(70));
     assert_eq!(tree.widget(c).available.unwrap().width, Limit::Max(70));
+}
+
+// Content that doesn't fit
+
+#[test]
+fn box_children_keep_their_measured_size() {
+    let mut tree = Tree::default();
+    let a = tree.leaf(30, 10);
+    let b = tree.leaf(40, 60);
+    let root = tree.container(style(|s| s.cross_align = Align::Start), &[a, b]);
+    tree.layout(root, 100, 100);
+    assert!(!tree.area(root).overflowed);
+    // Too narrow and too short: the children keep their sizes, and the root records that they overflow.
+    tree.layout(root, 50, 50);
+    assert!(tree.area(root).overflowed);
+    assert_eq!(tree.rect(a), rect(0, 0, 30, 10));
+    assert_eq!(tree.rect(b), rect(30, 0, 40, 60));
+}
+
+#[test]
+fn stack_children_keep_their_measured_size() {
+    let mut tree = Tree::default();
+    let a = tree.leaf(20, 20);
+    let root = tree.container(style(|s| s.layout = Layout::Stack), &[a]);
+    tree.layout(root, 10, 10);
+    assert!(tree.area(root).overflowed);
+    assert!(!tree.area(a).hidden);
+    assert_eq!(tree.rect(a), rect(0, 0, 20, 20));
+}
+
+#[test]
+fn grid_overflow() {
+    let mut tree = Tree::default();
+    let children: Vec<_> = (0..4).map(|_| tree.leaf(10, 10)).collect();
+    let root = tree.container(style(|s| s.layout = Layout::Grid(2)), &children);
+    tree.layout(root, 20, 20);
+    assert!(!tree.area(root).overflowed);
+    tree.layout(root, 20, 19);
+    assert!(tree.area(root).overflowed);
+}
+
+#[test]
+fn scrolled_axis_does_not_overflow() {
+    let mut tree = Tree::default();
+    let a = tree.leaf(20, 100);
+    let scroll = tree.container(style(|s| s.overflow = BoolVector2D { x: false, y: true }), &[a]);
+    tree.layout(scroll, 100, 50);
+    assert!(!tree.area(scroll).overflowed);
 }
 
 // Grid measured sizes
