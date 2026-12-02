@@ -1,0 +1,663 @@
+//! Unit tests for measuring and layout.
+//!
+//! Tests of behavior that DESIGN.md specifies but the code doesn't implement yet are marked `#[ignore]`, with the
+//! ROADMAP phase that fixes them. Run them with `cargo test -p silica-layout -- --ignored`.
+
+use euclid::BoolVector2D;
+use slotmap::DefaultKey;
+
+use crate::*;
+
+/// A widget with a fixed intrinsic size, which records what layout told it.
+#[derive(Default)]
+struct Fixed {
+    size: Size,
+    /// The `available_space` of the last `measure` call.
+    available: Option<Size>,
+    /// The content rect of the last `layout` call.
+    laid_out: Option<Rect>,
+}
+
+impl LayoutWidget for Fixed {
+    fn measure(&mut self, available_space: Size) -> Size {
+        self.available = Some(available_space);
+        self.size
+    }
+    fn layout(&mut self, area: &Area) {
+        self.laid_out = Some(area.content_rect);
+    }
+}
+
+type Id = DefaultKey;
+
+#[derive(Default)]
+struct Tree {
+    nodes: SlotMap<Id, Node<Id, Fixed>>,
+    children: SecondaryMap<Id, Vec<Id>>,
+}
+
+impl Tree {
+    fn container(&mut self, style: Style, children: &[Id]) -> Id {
+        let id = self.nodes.insert(Node::new(style, None));
+        self.children.insert(id, children.to_vec());
+        id
+    }
+    fn leaf_with(&mut self, style: Style, width: i32, height: i32) -> Id {
+        let widget = Fixed {
+            size: Size::new(width, height),
+            ..Default::default()
+        };
+        self.nodes.insert(Node::new(style, Some(widget)))
+    }
+    fn leaf(&mut self, width: i32, height: i32) -> Id {
+        self.leaf_with(Style::default(), width, height)
+    }
+    /// Measures and lays out `root` filling a `width` × `height` area at the origin.
+    fn layout(&mut self, root: Id, width: i32, height: i32) {
+        measure_and_layout(&mut self.nodes, &self.children, root, rect(0, 0, width, height), false);
+    }
+    fn area(&self, id: Id) -> &Area {
+        &self.nodes[id].area
+    }
+    /// The content rect of `id`.
+    fn rect(&self, id: Id) -> Rect {
+        self.area(id).content_rect
+    }
+    fn widget(&self, id: Id) -> &Fixed {
+        self.nodes[id].widget.as_ref().unwrap()
+    }
+}
+
+fn rect(x: i32, y: i32, width: i32, height: i32) -> Rect {
+    Rect::new(Point::new(x, y), Size::new(width, height))
+}
+
+fn style(f: impl FnOnce(&mut Style)) -> Style {
+    let mut style = Style::default();
+    f(&mut style);
+    style
+}
+
+/// A root of 100 × 50 with a 20 × 10 and a 30 × 10 child, laid out with `root_style`. Returns the tree, the root and
+/// the children.
+fn two_children(root_style: Style) -> (Tree, Id, Id, Id) {
+    let mut tree = Tree::default();
+    let a = tree.leaf(20, 10);
+    let b = tree.leaf(30, 10);
+    let root = tree.container(root_style, &[a, b]);
+    tree.layout(root, 100, 50);
+    (tree, root, a, b)
+}
+
+// Box layout: directions
+
+#[test]
+fn row() {
+    let (tree, _, a, b) = two_children(style(|s| s.gap = 5));
+    // The default cross alignment is `Stretch`.
+    assert_eq!(tree.rect(a), rect(0, 0, 20, 50));
+    assert_eq!(tree.rect(b), rect(25, 0, 30, 50));
+}
+
+#[test]
+fn column() {
+    let (tree, _, a, b) = two_children(style(|s| {
+        s.direction = Direction::Column;
+        s.gap = 5;
+    }));
+    assert_eq!(tree.rect(a), rect(0, 0, 100, 10));
+    assert_eq!(tree.rect(b), rect(0, 15, 100, 10));
+}
+
+#[test]
+fn row_reverse() {
+    let (tree, _, a, b) = two_children(style(|s| {
+        s.direction = Direction::RowReverse;
+        s.gap = 5;
+    }));
+    assert_eq!(tree.rect(a), rect(80, 0, 20, 50));
+    assert_eq!(tree.rect(b), rect(45, 0, 30, 50));
+}
+
+#[test]
+fn column_reverse() {
+    let (tree, _, a, b) = two_children(style(|s| {
+        s.direction = Direction::ColumnReverse;
+        s.gap = 5;
+    }));
+    assert_eq!(tree.rect(a), rect(0, 40, 100, 10));
+    assert_eq!(tree.rect(b), rect(0, 25, 100, 10));
+}
+
+#[test]
+fn box_measured_size() {
+    let (tree, root, a, _) = two_children(style(|s| s.gap = 4));
+    assert_eq!(tree.area(root).measured_size, Size::new(54, 10));
+    assert_eq!(tree.area(a).measured_size, Size::new(20, 10));
+
+    let (tree, root, _, _) = two_children(style(|s| {
+        s.direction = Direction::Column;
+        s.gap = 4;
+    }));
+    assert_eq!(tree.area(root).measured_size, Size::new(30, 24));
+}
+
+// Box layout: alignment
+
+fn main_aligned(direction: Direction, main_align: Align, width: i32) -> (Rect, Rect) {
+    let mut tree = Tree::default();
+    let a = tree.leaf(20, 10);
+    let b = tree.leaf(30, 10);
+    let root = tree.container(
+        style(|s| {
+            s.direction = direction;
+            s.main_align = main_align;
+        }),
+        &[a, b],
+    );
+    tree.layout(root, width, 50);
+    (tree.rect(a), tree.rect(b))
+}
+
+#[test]
+fn main_align_row() {
+    // 50 pixels are free.
+    assert_eq!(
+        main_aligned(Direction::Row, Align::Start, 100),
+        (rect(0, 0, 20, 50), rect(20, 0, 30, 50))
+    );
+    // `Stretch` packs the children at the start, like `Start`.
+    assert_eq!(
+        main_aligned(Direction::Row, Align::Stretch, 100),
+        (rect(0, 0, 20, 50), rect(20, 0, 30, 50))
+    );
+    assert_eq!(
+        main_aligned(Direction::Row, Align::End, 100),
+        (rect(50, 0, 20, 50), rect(70, 0, 30, 50))
+    );
+    assert_eq!(
+        main_aligned(Direction::Row, Align::Center, 100),
+        (rect(25, 0, 20, 50), rect(45, 0, 30, 50))
+    );
+    // With 51 free pixels, the odd pixel goes after the children.
+    assert_eq!(
+        main_aligned(Direction::Row, Align::Center, 101),
+        (rect(25, 0, 20, 50), rect(45, 0, 30, 50))
+    );
+}
+
+#[test]
+fn main_align_column() {
+    let aligned = |align| {
+        let mut tree = Tree::default();
+        let a = tree.leaf(20, 10);
+        let b = tree.leaf(30, 10);
+        let root = tree.container(
+            style(|s| {
+                s.direction = Direction::Column;
+                s.main_align = align;
+            }),
+            &[a, b],
+        );
+        tree.layout(root, 100, 50);
+        (tree.rect(a).min_y(), tree.rect(b).min_y())
+    };
+    assert_eq!(aligned(Align::Start), (0, 10));
+    assert_eq!(aligned(Align::Stretch), (0, 10));
+    assert_eq!(aligned(Align::End), (30, 40));
+    assert_eq!(aligned(Align::Center), (15, 25));
+}
+
+#[test]
+fn main_align_reverse() {
+    // In a reverse direction, the main axis runs from right to left, so `End` packs the children at the left.
+    assert_eq!(
+        main_aligned(Direction::RowReverse, Align::Start, 100),
+        (rect(80, 0, 20, 50), rect(50, 0, 30, 50))
+    );
+    assert_eq!(
+        main_aligned(Direction::RowReverse, Align::End, 100),
+        (rect(30, 0, 20, 50), rect(0, 0, 30, 50))
+    );
+    assert_eq!(
+        main_aligned(Direction::RowReverse, Align::Center, 100),
+        (rect(55, 0, 20, 50), rect(25, 0, 30, 50))
+    );
+}
+
+fn cross_aligned(direction: Direction, cross_align: Align, height: i32) -> Rect {
+    let mut tree = Tree::default();
+    let a = tree.leaf(20, 10);
+    let root = tree.container(
+        style(|s| {
+            s.direction = direction;
+            s.cross_align = cross_align;
+        }),
+        &[a],
+    );
+    tree.layout(root, 100, height);
+    tree.rect(a)
+}
+
+#[test]
+fn cross_align_row() {
+    assert_eq!(cross_aligned(Direction::Row, Align::Stretch, 50), rect(0, 0, 20, 50));
+    assert_eq!(cross_aligned(Direction::Row, Align::Start, 50), rect(0, 0, 20, 10));
+    assert_eq!(cross_aligned(Direction::Row, Align::End, 50), rect(0, 40, 20, 10));
+    assert_eq!(cross_aligned(Direction::Row, Align::Center, 50), rect(0, 20, 20, 10));
+    // With 41 free pixels, the odd pixel goes after the child.
+    assert_eq!(cross_aligned(Direction::Row, Align::Center, 51), rect(0, 20, 20, 10));
+}
+
+#[test]
+fn cross_align_column() {
+    assert_eq!(
+        cross_aligned(Direction::Column, Align::Stretch, 50),
+        rect(0, 0, 100, 10)
+    );
+    assert_eq!(cross_aligned(Direction::Column, Align::Start, 50), rect(0, 0, 20, 10));
+    assert_eq!(cross_aligned(Direction::Column, Align::End, 50), rect(80, 0, 20, 10));
+    assert_eq!(cross_aligned(Direction::Column, Align::Center, 50), rect(40, 0, 20, 10));
+}
+
+#[test]
+fn cross_align_reverse() {
+    assert_eq!(
+        cross_aligned(Direction::RowReverse, Align::End, 50),
+        rect(80, 40, 20, 10)
+    );
+    assert_eq!(
+        cross_aligned(Direction::ColumnReverse, Align::End, 50),
+        rect(80, 40, 20, 10)
+    );
+}
+
+// Box layout: grow
+
+#[test]
+fn grow_takes_free_space() {
+    let mut tree = Tree::default();
+    let a = tree.leaf_with(style(|s| s.grow = true), 20, 10);
+    let b = tree.leaf(30, 10);
+    let root = tree.container(Style::default(), &[a, b]);
+    tree.layout(root, 100, 50);
+    assert_eq!(tree.rect(a), rect(0, 0, 70, 50));
+    assert_eq!(tree.rect(b), rect(70, 0, 30, 50));
+}
+
+#[test]
+fn grow_shares_free_space_equally() {
+    let mut tree = Tree::default();
+    let a = tree.leaf_with(style(|s| s.grow = true), 20, 10);
+    let b = tree.leaf_with(style(|s| s.grow = true), 30, 10);
+    let root = tree.container(style(|s| s.gap = 10), &[a, b]);
+    tree.layout(root, 100, 50);
+    // 40 pixels are free after the children and the gap, and each child gets 20.
+    assert_eq!(tree.rect(a), rect(0, 0, 40, 50));
+    assert_eq!(tree.rect(b), rect(50, 0, 50, 50));
+}
+
+#[test]
+fn grow_overrides_main_align() {
+    let mut tree = Tree::default();
+    let a = tree.leaf_with(style(|s| s.grow = true), 20, 10);
+    let b = tree.leaf(30, 10);
+    let root = tree.container(style(|s| s.main_align = Align::End), &[a, b]);
+    tree.layout(root, 100, 50);
+    assert_eq!(tree.rect(a), rect(0, 0, 70, 50));
+}
+
+#[test]
+fn grow_in_column_and_reverse() {
+    let mut tree = Tree::default();
+    let a = tree.leaf_with(style(|s| s.grow = true), 20, 10);
+    let b = tree.leaf(30, 10);
+    let root = tree.container(style(|s| s.direction = Direction::ColumnReverse), &[a, b]);
+    tree.layout(root, 100, 50);
+    assert_eq!(tree.rect(a), rect(0, 10, 100, 40));
+    assert_eq!(tree.rect(b), rect(0, 0, 100, 10));
+}
+
+#[test]
+#[ignore = "leftover pixels from grow are lost (DESIGN.md, Style and layout; ROADMAP Phase 3)"]
+fn grow_distributes_remainder_pixels() {
+    let mut tree = Tree::default();
+    let children: Vec<_> = (0..3)
+        .map(|_| tree.leaf_with(style(|s| s.grow = true), 10, 10))
+        .collect();
+    let root = tree.container(Style::default(), &children);
+    tree.layout(root, 100, 50);
+    // 70 free pixels don't divide by 3. None may be lost, and the children may differ by at most one pixel.
+    let widths: Vec<_> = children.iter().map(|c| tree.rect(*c).width()).collect();
+    assert_eq!(widths.iter().sum::<i32>(), 100, "{widths:?}");
+    assert!(widths.iter().all(|w| *w == 33 || *w == 34), "{widths:?}");
+    assert_eq!(tree.rect(children[2]).max_x(), 100);
+}
+
+// Size constraints and the box model
+
+#[test]
+fn min_size() {
+    let mut tree = Tree::default();
+    let a = tree.leaf_with(style(|s| s.min_size = Size::new(40, 30)), 20, 10);
+    let empty = tree.container(style(|s| s.min_size = Size::new(15, 5)), &[]);
+    let root = tree.container(style(|s| s.cross_align = Align::Start), &[a, empty]);
+    tree.layout(root, 100, 50);
+    assert_eq!(tree.area(a).measured_size, Size::new(40, 30));
+    assert_eq!(tree.rect(a), rect(0, 0, 40, 30));
+    assert_eq!(tree.rect(empty), rect(40, 0, 15, 5));
+}
+
+#[test]
+fn max_size() {
+    let mut tree = Tree::default();
+    let a = tree.leaf_with(
+        style(|s| {
+            s.max_size = Size::new(15, 5);
+            s.padding = SideOffsets::new_all_same(2);
+        }),
+        20,
+        10,
+    );
+    let root = tree.container(style(|s| s.cross_align = Align::Start), &[a]);
+    tree.layout(root, 100, 50);
+    // The content box is clamped, then the padding is added.
+    assert_eq!(tree.area(a).measured_size, Size::new(19, 9));
+    assert_eq!(tree.rect(a), rect(2, 2, 15, 5));
+    // The widget is offered at most the maximum size.
+    assert_eq!(tree.widget(a).available, Some(Size::new(15, 5)));
+}
+
+#[test]
+fn max_size_limits_children() {
+    let mut tree = Tree::default();
+    let a = tree.leaf(80, 10);
+    let parent = tree.container(style(|s| s.max_size = Size::new(50, i32::MAX)), &[a]);
+    let root = tree.container(style(|s| s.cross_align = Align::Start), &[parent]);
+    tree.layout(root, 100, 50);
+    assert_eq!(tree.area(parent).measured_size, Size::new(50, 10));
+    assert_eq!(tree.area(parent).children_size, Size::new(80, 10));
+}
+
+#[test]
+fn margin_border_padding() {
+    let mut tree = Tree::default();
+    let root = tree.leaf_with(
+        style(|s| {
+            s.margin = SideOffsets::new_all_same(1);
+            s.border = SideOffsets::new_all_same(2);
+            s.padding = SideOffsets::new_all_same(3);
+        }),
+        20,
+        10,
+    );
+    tree.layout(root, 100, 50);
+    assert_eq!(tree.area(root).measured_size, Size::new(32, 22));
+    assert_eq!(tree.rect(root), rect(6, 6, 88, 38));
+    assert_eq!(tree.area(root).background_rect, rect(3, 3, 94, 44));
+    // The widget is offered the space inside the box.
+    assert_eq!(tree.widget(root).available, Some(Size::new(88, 38)));
+}
+
+#[test]
+fn uneven_offsets() {
+    let mut tree = Tree::default();
+    let root = tree.leaf_with(
+        style(|s| {
+            s.margin = SideOffsets::new(1, 2, 3, 4);
+            s.padding = SideOffsets::new(5, 6, 7, 8);
+        }),
+        20,
+        10,
+    );
+    tree.layout(root, 100, 50);
+    // `SideOffsets::new` takes top, right, bottom, left.
+    assert_eq!(tree.rect(root), rect(12, 6, 80, 34));
+    assert_eq!(tree.area(root).background_rect, rect(4, 1, 94, 46));
+}
+
+#[test]
+fn margin_separates_siblings() {
+    let mut tree = Tree::default();
+    let a = tree.leaf_with(style(|s| s.margin = SideOffsets::new_all_same(5)), 20, 10);
+    let b = tree.leaf(30, 10);
+    let root = tree.container(style(|s| s.cross_align = Align::Start), &[a, b]);
+    tree.layout(root, 100, 50);
+    assert_eq!(tree.rect(a), rect(5, 5, 20, 10));
+    assert_eq!(tree.rect(b), rect(30, 0, 30, 10));
+}
+
+// Overflow
+
+#[test]
+fn overflow() {
+    let mut tree = Tree::default();
+    let children: Vec<_> = (0..3).map(|_| tree.leaf(20, 40)).collect();
+    let scroll = tree.container(
+        style(|s| {
+            s.direction = Direction::Column;
+            s.cross_align = Align::Start;
+            s.overflow = BoolVector2D { x: false, y: true };
+        }),
+        &children,
+    );
+    // The root stretches the scroll area to its height. Otherwise it would get its measured height, which is zero on
+    // the overflowing axis, and be hidden.
+    let root = tree.container(Style::default(), &[scroll]);
+    tree.layout(root, 100, 50);
+    assert_eq!(tree.rect(scroll), rect(0, 0, 20, 50));
+    // On the overflowing axis, the children don't count towards the measured size, but do count towards
+    // `children_size`.
+    assert_eq!(tree.area(scroll).measured_size, Size::new(20, 0));
+    assert_eq!(tree.area(scroll).children_size, Size::new(20, 120));
+    // Children are measured with unbounded space on that axis, and laid out past the end of the parent.
+    assert_eq!(tree.widget(children[0]).available.unwrap().height, i32::MAX);
+    assert_eq!(tree.rect(children[2]), rect(0, 80, 20, 40));
+}
+
+// Hidden nodes
+
+#[test]
+fn hidden_node_keeps_its_space() {
+    let mut tree = Tree::default();
+    let a = tree.leaf_with(style(|s| s.hidden = true), 20, 10);
+    let b = tree.leaf(30, 10);
+    let root = tree.container(Style::default(), &[a, b]);
+    tree.layout(root, 100, 50);
+    assert!(tree.area(a).hidden);
+    assert_eq!(tree.widget(a).laid_out, None);
+    assert!(!tree.area(b).hidden);
+    assert_eq!(tree.rect(b), rect(20, 0, 30, 50));
+}
+
+#[test]
+fn layout_none_hides_subtree() {
+    let mut tree = Tree::default();
+    let a = tree.leaf(20, 10);
+    let parent = tree.container(style(|s| s.layout = Layout::None), &[a]);
+    let root = tree.container(Style::default(), &[parent]);
+    tree.layout(root, 100, 50);
+    assert!(tree.area(parent).hidden);
+    assert_eq!(tree.area(parent).measured_size, Size::zero());
+    assert_eq!(tree.widget(a).laid_out, None);
+}
+
+#[test]
+fn node_without_space_is_hidden() {
+    let padded = || style(|s| s.padding = SideOffsets::new_all_same(5));
+    // Exactly as wide as the padding: hidden.
+    let mut tree = Tree::default();
+    let root = tree.leaf_with(padded(), 20, 10);
+    tree.layout(root, 10, 50);
+    assert!(tree.area(root).hidden);
+    assert_eq!(tree.widget(root).laid_out, None);
+    // One pixel more: visible.
+    tree.layout(root, 11, 50);
+    assert!(!tree.area(root).hidden);
+    assert_eq!(tree.rect(root), rect(5, 5, 1, 40));
+}
+
+#[test]
+fn stack_child_without_space_is_hidden() {
+    // A stack stretches its children to its own size, even when that is smaller than they measured.
+    let mut tree = Tree::default();
+    let a = tree.leaf_with(style(|s| s.padding = SideOffsets::new_all_same(6)), 0, 0);
+    let root = tree.container(style(|s| s.layout = Layout::Stack), &[a]);
+    tree.layout(root, 10, 10);
+    assert!(!tree.area(root).hidden);
+    assert!(tree.area(a).hidden);
+}
+
+// Stack layout
+
+#[test]
+fn stack_measures_largest_child() {
+    let mut tree = Tree::default();
+    let a = tree.leaf(20, 10);
+    let b = tree.leaf(30, 5);
+    let root = tree.container(style(|s| s.layout = Layout::Stack), &[a, b]);
+    tree.layout(root, 100, 50);
+    assert_eq!(tree.area(root).measured_size, Size::new(30, 10));
+    // Both children fill the stack by default.
+    assert_eq!(tree.rect(a), rect(0, 0, 100, 50));
+    assert_eq!(tree.rect(b), rect(0, 0, 100, 50));
+}
+
+#[test]
+fn stack_alignment() {
+    let mut tree = Tree::default();
+    // Aligned on the main (horizontal) axis by the parent, and on the cross axis by itself.
+    let a = tree.leaf_with(style(|s| s.cross_align = Align::Center), 20, 10);
+    // Stretched on the main axis because it grows.
+    let b = tree.leaf_with(
+        style(|s| {
+            s.grow = true;
+            s.cross_align = Align::End;
+        }),
+        30,
+        10,
+    );
+    let root = tree.container(
+        style(|s| {
+            s.layout = Layout::Stack;
+            s.main_align = Align::End;
+        }),
+        &[a, b],
+    );
+    tree.layout(root, 100, 50);
+    assert_eq!(tree.rect(a), rect(80, 20, 20, 10));
+    assert_eq!(tree.rect(b), rect(0, 40, 100, 10));
+}
+
+#[test]
+fn stack_column_direction() {
+    let mut tree = Tree::default();
+    let a = tree.leaf_with(style(|s| s.cross_align = Align::Start), 20, 10);
+    let root = tree.container(
+        style(|s| {
+            s.layout = Layout::Stack;
+            s.direction = Direction::Column;
+            s.main_align = Align::Center;
+        }),
+        &[a],
+    );
+    tree.layout(root, 100, 50);
+    assert_eq!(tree.rect(a), rect(0, 20, 20, 10));
+}
+
+// Grid layout
+
+#[test]
+fn grid_uneven_columns_and_partial_last_row() {
+    let mut tree = Tree::default();
+    let sizes = [(10, 10), (30, 10), (20, 10), (5, 10), (15, 10)];
+    let children: Vec<_> = sizes.iter().map(|(w, h)| tree.leaf(*w, *h)).collect();
+    let root = tree.container(
+        style(|s| {
+            s.layout = Layout::Grid(2);
+            s.gap = 2;
+        }),
+        &children,
+    );
+    tree.layout(root, 100, 50);
+    // Each column is as wide as its widest child: 20 and 30. There are three rows, the last one partial.
+    assert_eq!(tree.area(root).measured_size, Size::new(52, 34));
+    assert_eq!(tree.rect(children[0]), rect(0, 0, 20, 10));
+    assert_eq!(tree.rect(children[1]), rect(22, 0, 30, 10));
+    assert_eq!(tree.rect(children[2]), rect(0, 12, 20, 10));
+    assert_eq!(tree.rect(children[3]), rect(22, 12, 30, 10));
+    assert_eq!(tree.rect(children[4]), rect(0, 24, 20, 10));
+}
+
+#[test]
+fn grid_main_and_cross_align() {
+    let mut tree = Tree::default();
+    let children: Vec<_> = (0..2).map(|_| tree.leaf(10, 10)).collect();
+    let root = tree.container(
+        style(|s| {
+            s.layout = Layout::Grid(2);
+            s.main_align = Align::End;
+            s.cross_align = Align::Center;
+        }),
+        &children,
+    );
+    tree.layout(root, 100, 50);
+    assert_eq!(tree.rect(children[0]), rect(80, 20, 10, 10));
+    assert_eq!(tree.rect(children[1]), rect(90, 20, 10, 10));
+}
+
+#[test]
+fn grid_grow() {
+    let mut tree = Tree::default();
+    let a = tree.leaf_with(style(|s| s.grow = true), 10, 10);
+    let b = tree.leaf(10, 10);
+    let c = tree.leaf(10, 10);
+    let root = tree.container(style(|s| s.layout = Layout::Grid(2)), &[a, b, c]);
+    tree.layout(root, 100, 50);
+    // The first column grows, which affects every child in it.
+    assert_eq!(tree.rect(a), rect(0, 0, 90, 10));
+    assert_eq!(tree.rect(c), rect(0, 10, 90, 10));
+    assert_eq!(tree.rect(b), rect(90, 0, 10, 10));
+}
+
+#[test]
+fn grid_column_direction() {
+    let mut tree = Tree::default();
+    let children: Vec<_> = (0..4).map(|_| tree.leaf(10, 10)).collect();
+    let root = tree.container(
+        style(|s| {
+            s.layout = Layout::Grid(2);
+            s.direction = Direction::Column;
+        }),
+        &children,
+    );
+    tree.layout(root, 100, 50);
+    // With a column direction, the "columns" run down the page, and children fill them top to bottom.
+    assert_eq!(tree.area(root).measured_size, Size::new(20, 20));
+    assert_eq!(tree.rect(children[0]), rect(0, 0, 10, 10));
+    assert_eq!(tree.rect(children[1]), rect(0, 10, 10, 10));
+    assert_eq!(tree.rect(children[2]), rect(10, 0, 10, 10));
+    assert_eq!(tree.rect(children[3]), rect(10, 10, 10, 10));
+}
+
+#[test]
+#[ignore = "grid rows take their height from the first child (DESIGN.md, Style and layout; ROADMAP Phase 3)"]
+fn grid_row_fits_tallest_child() {
+    let mut tree = Tree::default();
+    let a = tree.leaf(10, 10);
+    let b = tree.leaf(10, 30);
+    let root = tree.container(style(|s| s.layout = Layout::Grid(2)), &[a, b]);
+    tree.layout(root, 100, 50);
+    assert_eq!(tree.area(root).measured_size, Size::new(20, 30));
+    assert_eq!(tree.rect(b).height(), 30);
+}
+
+// Negative gaps (a workaround that is planned to be removed)
+
+#[test]
+fn negative_gap_overlaps_children() {
+    let (tree, root, a, b) = two_children(style(|s| s.gap = -5));
+    assert_eq!(tree.area(root).measured_size, Size::new(45, 10));
+    assert_eq!(tree.rect(a), rect(0, 0, 20, 50));
+    assert_eq!(tree.rect(b), rect(15, 0, 30, 50));
+}

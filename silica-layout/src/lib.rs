@@ -65,6 +65,8 @@
 #![warn(missing_docs)]
 
 mod layout;
+#[cfg(test)]
+mod tests;
 
 use std::marker::PhantomData;
 

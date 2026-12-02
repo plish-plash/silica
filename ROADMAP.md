@@ -64,7 +64,7 @@ The phases are listed in the order they should be done. Within a phase, tasks ar
   `Gui` should then be constructible in a test with fonts but no device. Move the theme format documentation (`theme/README.md`) into the crate's docs.
 
   `silica_theme::StandardTheme` holds the parsed config, the atlas as an `Image` and the `FontSystem`, and checks at load time that every rectangle is inside the atlas. The `Theme` trait (which draws) stays in `silica-gui` until Phase 5; its `texture()` became `atlas()`, and `Gui` uploads the atlas on its first `render`. `GuiResources` now owns the `TextureConfig`. The format documentation is `silica-theme/src/format.md`.
-- [ ] Add layout unit tests in `silica-layout`, covering:
+- [x] Add layout unit tests in `silica-layout`, covering:
   - every `Direction`, including the reverse directions;
   - `main_align` and `cross_align` for every `Align` value;
   - `grow`, including how remainder pixels are distributed;
@@ -73,6 +73,8 @@ The phases are listed in the order they should be done. Within a phase, tasks ar
   - nodes that don't fit and become hidden;
   - `Stack` and `Grid` (uneven column widths, partial last row);
   - negative gaps, while they still exist.
+
+  They are in `silica-layout/src/tests.rs`. Tests of behavior that DESIGN.md specifies but the code doesn't implement yet (remainder pixels from `grow`, grid row heights) are `#[ignore]`d with the Phase 3 item that fixes them; run them with `cargo test -p silica-layout -- --ignored`.
 - [ ] Add input tests in `silica-gui`: build a tree, feed synthetic `InputEvent`s, and assert on hover, press and click state, `Block`/`Grab` behavior, the unhandled event that is returned, and dispatch order between overlapping widgets.
 - [ ] Add event tests: callbacks are deferred, events queued by events run in the same `execute`, parameters are passed through correctly, and `request_redraw` / `request_layout` propagate.
 - [ ] Add tree tests: `add_child` re-parenting, `delete` and `delete_children`, `clear`, stale `WidgetId`s.
@@ -101,6 +103,8 @@ The phases are listed in the order they should be done. Within a phase, tasks ar
 - [ ] **Slider can divide by zero** when the track length equals the handle size.
 - [ ] **Unsafe tree mutation:** `set_node_children` overwrites existing children silently, and `add_child` allows cycles. Both should panic with a clear message (see DESIGN.md, Nodes and the tree).
 - [ ] **Stale handles:** make every `Gui` accessor return `Option` (`get_style` and `get_area` currently `unwrap()`), and make the `WidgetId` convenience methods do nothing for deleted widgets.
+- [ ] **`grow` loses remainder pixels.** Free space is divided by the number of growing children, and the remainder is dropped, so the last child stops short of the end. Distribute the leftover pixels (DESIGN.md, Style and layout). Un-ignore `grow_distributes_remainder_pixels`.
+- [ ] **Grid rows take their height from the first child**, so a taller child in another column is squashed. Un-ignore `grid_row_fits_tallest_child`.
 - [ ] **Dropdown:** validate that `labels.len() == options.len()` and that the index is in range, and replace the placeholder arrow.
 
 **Done when:** every item above is fixed and has a regression test.
