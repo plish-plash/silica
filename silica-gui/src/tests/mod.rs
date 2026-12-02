@@ -190,3 +190,25 @@ fn gui_without_device() {
     assert!(!area.hidden);
     assert!(area.content_rect.width() > 0 && area.content_rect.height() > 0);
 }
+
+#[test]
+fn label_draws_text_wrapped_as_measured() {
+    let mut gui = test_gui();
+    let label = Label::create(
+        &mut gui,
+        "Several words that wrap onto more than one line at this width",
+    );
+    let root = NodeBuilder::new()
+        .modify_style(|style| {
+            style.cross_align = Align::Start;
+            style.max_size = Size::new(150, i32::MAX);
+        })
+        .child(label)
+        .build(&mut gui);
+    gui.set_root(root);
+    gui.layout();
+    let area = gui.get_area(label).clone();
+    assert!(area.content_rect.width() <= 150);
+    let drawn = gui.get_widget_mut(label).unwrap().drawn_size();
+    assert_eq!(drawn, area.content_rect.size);
+}

@@ -105,10 +105,7 @@ impl<'a> LabelBuilder<'a> {
         self.attrs.weight = weight;
         self
     }
-    /// Sets the horizontal alignment.
-    ///
-    /// Without an alignment, text is measured wrapped to the available width but drawn unwrapped (ROADMAP Phase 3), so
-    /// set one for text that may wrap.
+    /// Sets the horizontal alignment. Without one, text is aligned to the start of the line.
     pub fn align(mut self, align: TextAlign) -> Self {
         self.align = Some(align);
         self
@@ -180,6 +177,14 @@ impl Label {
         gui.create_widget(Style::default(), label)
     }
 
+    /// The size of the text as it will be drawn, after the last layout.
+    #[cfg(test)]
+    pub(crate) fn drawn_size(&mut self) -> Size {
+        self.buffer
+            .shape_until_scroll(&mut self.font_system.borrow_mut(), false);
+        self.buffer.text_size()
+    }
+
     /// Replaces the text, keeping the attributes.
     ///
     /// This doesn't request layout, because the label can't reach its [`Gui`]. Prefer [`WidgetId<Label>::set_text`],
@@ -223,11 +228,10 @@ impl Widget for Label {
         self.buffer.text_size()
     }
     fn layout(&mut self, area: &Area) {
+        // Wrap to the final width, as `measure` did. The measured width is rounded up, so text laid out at its
+        // measured size wraps the same way it was measured.
         let size = area.content_rect.size.to_f32();
-        self.buffer.set_size(
-            if self.align.is_some() { Some(size.width) } else { None },
-            Some(size.height),
-        );
+        self.buffer.set_size(Some(size.width), Some(size.height));
     }
     fn draw(&mut self, renderer: &mut GuiRenderer, area: &Area) {
         let point = area.content_rect.origin;

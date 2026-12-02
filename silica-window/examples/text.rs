@@ -10,9 +10,8 @@ use silica_gui::*;
 use silica_window::{Window, run_gui_app};
 
 fn build_gui(gui: &mut Gui) -> NodeId {
-    // Vertically, the scroll area measures its content unbounded, so the label can be as tall as its text. The label
-    // is measured wrapped to the window's width, but without an alignment it is drawn unwrapped for now (ROADMAP
-    // Phase 3, label wrapping).
+    // Vertically, the scroll area measures its content unbounded, so the label can be as tall as its text. The text
+    // wraps to the window's width.
     let label = Label::create(gui, include_str!("ipsum.txt"));
     gui.modify_style(label, |style| {
         style.padding = SideOffsets::new_all_same(8);
