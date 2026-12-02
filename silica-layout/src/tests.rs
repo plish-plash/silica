@@ -640,7 +640,6 @@ fn grid_column_direction() {
 }
 
 #[test]
-#[ignore = "grid rows take their height from the first child (DESIGN.md, Style and layout; ROADMAP Phase 3)"]
 fn grid_row_fits_tallest_child() {
     let mut tree = Tree::default();
     let a = tree.leaf(10, 10);

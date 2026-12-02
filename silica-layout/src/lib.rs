@@ -136,8 +136,8 @@ pub enum Layout {
     /// Children fill a grid in order, with the given number of columns (or rows, if [`Style::direction`] is a
     /// column direction).
     ///
-    /// Every child in a column is measured as the size of the largest child in that column. Rows are as tall as
-    /// the first child. [`Style::main_align`] and [`Style::grow`] apply to the columns as in [`Layout::Box`],
+    /// Every child in a column is measured as the size of the largest child in that column, and every row is as tall
+    /// as the tallest child. [`Style::main_align`] and [`Style::grow`] apply to the columns as in [`Layout::Box`],
     /// and [`Style::cross_align`] positions the block of rows.
     Grid(usize),
 }

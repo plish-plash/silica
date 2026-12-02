@@ -243,12 +243,13 @@ impl GridLayout {
         let direction = style.direction;
         let main_align = style.main_align;
         let gap = style.gap;
-        let first_child_size = child_ids
-            .first()
-            .map(|id| nodes[*id].area.measured_size)
-            .unwrap_or_default();
+        // Every row is as tall as the tallest child, as in `measure`. Each child was measured as the size of the
+        // largest child in its column, so the first row has one child of each column's size.
+        let largest_child_size = child_ids[0..columns.min(child_ids.len())]
+            .iter()
+            .fold(Size::zero(), |size, id| size.max(nodes[*id].area.measured_size));
         let row_size = if direction.horizontal() {
-            let row_size = first_child_size.height;
+            let row_size = largest_child_size.height;
             let unused_size = rect.size.height - ((row_size * rows) + (gap * (rows - 1)));
             match style.cross_align {
                 Align::End => {
@@ -263,7 +264,7 @@ impl GridLayout {
             }
             row_size
         } else {
-            let row_size = first_child_size.width;
+            let row_size = largest_child_size.width;
             let unused_size = rect.size.width - ((row_size * rows) + (gap * (rows - 1)));
             match style.cross_align {
                 Align::End => {

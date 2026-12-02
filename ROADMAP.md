@@ -118,7 +118,7 @@ Tests are concise and each checks one piece of functionality or one regression. 
 - [x] **Stale handles:** make every `Gui` accessor return `Option` (`get_style` and `get_area` currently `unwrap()`), and make the `WidgetId` convenience methods do nothing for deleted widgets.
   `set_style`, `modify_style`, `add_child` and `add_popup` also do nothing for deleted nodes, and `DropdownButton`'s `value` returns `Option`. `EventContext::widget` still panics; Phase 4.0 replaces it with a typed handle.
 - [x] **`grow` loses remainder pixels.** Free space is divided by the number of growing children, and the remainder is dropped, so the last child stops short of the end. Distribute the leftover pixels (DESIGN.md, Style and layout). Un-ignore `grow_distributes_remainder_pixels`.
-- [ ] **Grid rows take their height from the first child**, so a taller child in another column is squashed. Un-ignore `grid_row_fits_tallest_child`.
+- [x] **Grid rows take their height from the first child**, so a taller child in another column is squashed. Un-ignore `grid_row_fits_tallest_child`.
 - [ ] **Hotkey presses are returned to the host as unhandled.** A button activated by its hotkey returns `Pass` unless the pointer is over it, so the key event is also given back to the host. Un-ignore `hotkey_is_handled`.
 - [ ] **Dropdown:** validate that `labels.len() == options.len()` and that the index is in range, and replace the placeholder arrow.
 

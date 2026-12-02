@@ -144,13 +144,13 @@ A widget also declares whether it can take focus and what it exposes to accessib
 - **Layouts:**
   - `Box`: children in a row or column, with `direction`, `gap`, `main_align`, `cross_align` and per-child `grow`. Extra space is shared equally between children that grow, and leftover pixels are distributed so none are lost.
   - `Stack`: children overlap, each aligned within the parent.
-  - `Grid(columns)`: children fill the grid in order. Each column is as wide as its widest child.
+  - `Grid(columns)`: children fill the grid in order. Each column is as wide as its widest child, and each row is as tall as the tallest child.
   - `None`: the node and its children are hidden.
 - **Overflow:** when `overflow` is set on an axis, children are measured unbounded on that axis and don't contribute to the parent's size on it. Scroll areas use this.
 - **Hidden nodes:** a node is hidden if it is marked hidden, its layout is `None`, or it receives less space than its box offsets.
 - **Surfaces:** a container's background and border come from a **surface role** (`panel`, `group`, `popup`, `field`, …), not from colors set in code. The theme defines each surface's background, border color and border width. `Gui` feeds the border width into layout.
 
-> **Current state:** `Style` has raw `background_color`, `border_color` and `border` fields (Phase 5). Grid rows take their height from the first child, and tabs use a negative gap as a workaround (Phases 2 and 3).
+> **Current state:** `Style` has raw `background_color`, `border_color` and `border` fields (Phase 5). Tabs use a negative gap as a workaround.
 
 ### Units and scaling
 Layout runs in **integer physical pixels**.
