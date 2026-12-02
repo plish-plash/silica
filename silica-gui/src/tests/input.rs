@@ -60,6 +60,20 @@ fn button_hover() {
 }
 
 #[test]
+fn pointer_leaving_clears_hover() {
+    let mut gui = test_gui();
+    let (button, _, (x, y)) = button_gui(&mut gui, ButtonBuilder::new());
+    send(&mut gui, motion(x, y));
+    let (redraw, unhandled) = send(&mut gui, InputEvent::MouseLeft);
+    assert_eq!(state(&gui, button), ButtonState::Normal);
+    assert!(redraw);
+    assert_eq!(unhandled, Some(InputEvent::MouseLeft));
+    // Until the pointer moves again, it isn't over the button, even though its last position is.
+    send(&mut gui, key('x'));
+    assert_eq!(state(&gui, button), ButtonState::Normal);
+}
+
+#[test]
 fn button_click() {
     let mut gui = test_gui();
     let (button, clicks, (x, y)) = button_gui(&mut gui, ButtonBuilder::new());

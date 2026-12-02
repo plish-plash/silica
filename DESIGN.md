@@ -202,7 +202,7 @@ The host converts platform events into silica input events and passes them to `G
 
 **Unhandled input:** any event that no widget consumed is returned to the host. This lets a game, for example, use clicks that didn't land on the GUI.
 
-> **Current state:** pointer routing exists, but clicks activate on press, there is no pointer capture, and the wheel and pointer-leave events aren't handled (Phases 3 and 4.2). There is no focus; hotkeys are per-button characters and don't work with Ctrl (Phases 3 and 4.4).
+> **Current state:** pointer routing exists, but clicks activate on press, there is no pointer capture, and the wheel isn't handled (Phase 4.2). There is no focus; hotkeys are per-button characters and don't work with Ctrl (Phases 3 and 4.4).
 
 ### Events and callbacks
 Widgets don't call application code directly. They queue an event, and the host runs the queue after dispatch.

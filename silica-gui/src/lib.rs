@@ -131,6 +131,8 @@ pub enum InputEvent<Keyboard, MouseButton> {
     Keyboard(Keyboard),
     /// The pointer moved to this position, in the same coordinates as [`Gui::set_area`].
     MouseMotion(Point),
+    /// The pointer left the window. Until the next `MouseMotion`, it is over no widget.
+    MouseLeft,
     /// A mouse button was pressed or released.
     MouseButton(MouseButton),
     /// The wheel was scrolled. Not handled by any widget yet (ROADMAP Phase 4.2).
@@ -175,7 +177,7 @@ impl GuiInput {
                     self.button_pressed = mouse_button_event.is_pressed();
                 }
             }
-            InputEvent::MouseWheel(_) => {}
+            InputEvent::MouseLeft | InputEvent::MouseWheel(_) => {}
         }
     }
     fn reset(&mut self) {
@@ -491,6 +493,8 @@ pub struct Gui {
     popups: Vec<Popup>,
     input: GuiInput,
     grabbed_node: Option<NodeId>,
+    /// Whether the pointer is in the window: it has moved, and hasn't left since.
+    pointer_inside: bool,
     layout_area: Rect,
     needs_layout: bool,
     batcher: Option<ImmediateBatcher<render::Quad>>,
@@ -515,6 +519,7 @@ impl Gui {
             popups: Vec::new(),
             input: GuiInput::default(),
             grabbed_node: None,
+            pointer_inside: false,
             layout_area: Rect::zero(),
             needs_layout: false,
             batcher: None,
@@ -854,6 +859,14 @@ impl Gui {
             None => view,
         }
     }
+    /// The view the root and popups are seen through. When the pointer is outside the window, it clips everything, so
+    /// the pointer is over no widget.
+    fn base_view(&self) -> View {
+        View {
+            clip: (!self.pointer_inside).then(Rect::zero),
+            offset: Vector::zero(),
+        }
+    }
     /// The view `id` is seen through: the combination of the scroll areas among its ancestors.
     fn view_of(&self, id: NodeId) -> View {
         let mut ancestors = Vec::new();
@@ -862,7 +875,7 @@ impl Gui {
             ancestors.push(*parent);
             node = *parent;
         }
-        ancestors.iter().rev().fold(View::default(), |view, ancestor| {
+        ancestors.iter().rev().fold(self.base_view(), |view, ancestor| {
             Self::child_view(&self.nodes[*ancestor], view)
         })
     }
@@ -934,6 +947,12 @@ impl Gui {
         event: InputEvent<K, M>,
     ) -> (EventExecutor, Option<InputEvent<K, M>>) {
         self.input.process(&event);
+        match event {
+            InputEvent::MouseMotion(_) => self.pointer_inside = true,
+            InputEvent::MouseLeft => self.pointer_inside = false,
+            _ => {}
+        }
+        let base_view = self.base_view();
         let mut executor = EventExecutor::new();
         if let Some(id) = self.grabbed_node.take() {
             self.input.grabbed = true;
@@ -951,7 +970,7 @@ impl Gui {
             for popup in self.popups.iter().rev() {
                 Self::dispatch_input_event(
                     popup.node,
-                    View::default(),
+                    base_view,
                     &mut self.nodes,
                     &self.children,
                     &mut self.input,
@@ -961,7 +980,7 @@ impl Gui {
             }
             Self::dispatch_input_event(
                 self.root,
-                View::default(),
+                base_view,
                 &mut self.nodes,
                 &self.children,
                 &mut self.input,

@@ -226,6 +226,9 @@ impl<T: App> ApplicationHandler for AppContainer<T> {
                     position.y as i32,
                 )));
             }
+            WindowEvent::CursorLeft { .. } => {
+                request = window.app.input(InputEvent::MouseLeft);
+            }
             WindowEvent::MouseInput { state, button, .. } => {
                 request = window
                     .app
