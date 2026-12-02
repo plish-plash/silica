@@ -23,7 +23,8 @@
 //! - In a [`Layout::Box`] or [`Layout::Grid`], the children that don't [grow](Style::grow) are measured first, each in
 //!   the whole space less the gaps. The children that grow then share what is left equally. So the order of the
 //!   children decides only where they are placed.
-//! - A child is never given less than its measured size.
+//! - A child is never given less than its measured size, and never more than its [`Style::max_size`]. A child that is
+//!   held back by its maximum size is placed in the space it was given by its parent's alignment.
 //! - Content that doesn't fit overflows its parent's content box. The parent's [`Area::overflowed`] is set, so the
 //!   renderer can clip the children to the content box, and debug builds log a warning naming the parent. Axes with
 //!   [`Style::overflow`] (scroll areas) are exempt.
@@ -367,8 +368,10 @@ impl Direction {
 ///   bottom edge.
 /// - On the cross axis, and on both axes of a [`Layout::Stack`], the start is always the left or top edge.
 ///
-/// A child is never made smaller than its measured size. When the space is smaller than the child, the child overflows
-/// it on the side the alignment points away from: past the end for `Start`, past both sides for `Center`.
+/// A child is never made smaller than its measured size or larger than its [`Style::max_size`]. When the space is
+/// larger than the maximum, the child is placed in it as if it weren't stretched (`Stretch` places it like `Start`).
+/// When the space is smaller than the child, the child overflows it on the side the alignment points away from: past
+/// the end for `Start`, past both sides for `Center`.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum Align {
     /// Fill the available space. On the main axis of a box or grid, children keep their measured size unless they
@@ -408,7 +411,8 @@ pub struct Style {
 
     /// The minimum size of the content box (excluding padding, border and margin).
     pub min_size: Size,
-    /// The maximum size of the content box (excluding padding, border and margin).
+    /// The maximum size of the content box (excluding padding, border and margin). It limits both the space the node
+    /// is offered while measuring and the space it is given by its parent's layout.
     pub max_size: SizeLimit,
     /// Whether the node takes a share of its parent's free space along the parent's main axis (see [`Layout`]).
     pub grow: bool,
@@ -455,6 +459,18 @@ impl Style {
     }
     fn apply_min_max(&self, size: Size) -> Size {
         self.max_size.clamp(size.max(self.min_size))
+    }
+    /// The maximum size including margin, border and padding.
+    fn outer_max_size(&self) -> SizeLimit {
+        let box_size = self.box_size();
+        let grow = |limit: Limit, pixels: i32| match limit {
+            Limit::Max(max) => Limit::Max(max + pixels),
+            Limit::Unbounded => Limit::Unbounded,
+        };
+        SizeLimit::new(
+            grow(self.max_size.width, box_size.width),
+            grow(self.max_size.height, box_size.height),
+        )
     }
 }
 impl Default for Style {
@@ -655,8 +671,8 @@ pub fn layout<Id: Key, Widget: LayoutWidget>(
 }
 /// Measures and lays out `id` in `rect`.
 ///
-/// If `shrink` is true, the node gets its measured size at `rect.origin` instead of the whole of `rect`. Popups use
-/// this.
+/// The node fills `rect`, up to its [`Style::max_size`]. If `shrink` is true, the node gets its measured size at
+/// `rect.origin` instead of the whole of `rect`. Popups use this.
 pub fn measure_and_layout<Id: Key, Widget: LayoutWidget>(
     nodes: &mut SlotMap<Id, Node<Id, Widget>>,
     children: &SecondaryMap<Id, Vec<Id>>,
@@ -665,8 +681,10 @@ pub fn measure_and_layout<Id: Key, Widget: LayoutWidget>(
     shrink: bool,
 ) {
     let size = measure(nodes, children, id, rect.size.into());
-    if shrink {
-        rect.size = size;
-    }
+    rect.size = if shrink {
+        size
+    } else {
+        nodes[id].style.outer_max_size().clamp(rect.size)
+    };
     layout(nodes, children, id, rect);
 }

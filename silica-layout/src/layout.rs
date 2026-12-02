@@ -67,7 +67,7 @@ fn gaps(gap: i32, count: usize) -> i32 {
 /// How a child is placed on one axis of the space its parent gives it.
 #[derive(Clone, Copy)]
 struct Placement {
-    /// Whether the child fills the space.
+    /// Whether the child fills the space, up to its maximum size.
     stretch: bool,
     /// Where the child goes in the space when it doesn't fill it exactly.
     align: Align,
@@ -85,10 +85,14 @@ impl Placement {
             reversed: false,
         }
     }
-    /// Places a child that is `measured` pixels long in the `length` pixels from `start`, and returns its start and
-    /// length. The child is never smaller than measured.
-    fn place(self, start: i32, length: i32, measured: i32) -> (i32, i32) {
-        let child_length = if self.stretch { length.max(measured) } else { measured };
+    /// Places a child that is `measured` pixels long and at most `max` in the `length` pixels from `start`, and
+    /// returns its start and length. The child is never smaller than measured.
+    fn place(self, start: i32, length: i32, measured: i32, max: Limit) -> (i32, i32) {
+        let child_length = if self.stretch {
+            max.clamp(length).max(measured)
+        } else {
+            measured
+        };
         let free = length - child_length;
         let offset = match (self.align, self.reversed) {
             (Align::Start | Align::Stretch, false) | (Align::End, true) => 0,
@@ -103,8 +107,9 @@ impl Placement {
 /// The rectangle, including margin, for a child placed in `space`.
 fn place_child<Id, Widget>(child: &Node<Id, Widget>, space: Rect, horizontal: Placement, vertical: Placement) -> Rect {
     let measured = child.area.measured_size;
-    let (x, width) = horizontal.place(space.min_x(), space.width(), measured.width);
-    let (y, height) = vertical.place(space.min_y(), space.height(), measured.height);
+    let max = child.style.outer_max_size();
+    let (x, width) = horizontal.place(space.min_x(), space.width(), measured.width, max.width);
+    let (y, height) = vertical.place(space.min_y(), space.height(), measured.height, max.height);
     Rect::new(point2(x, y), size2(width, height))
 }
 

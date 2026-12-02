@@ -144,7 +144,7 @@ A widget also declares whether it can take focus and what it exposes to accessib
 - **One set of rules for both passes:**
   - Gaps go between the children that take part in layout, which are all but the collapsed ones.
   - In a box or grid, the children that don't grow are measured first, each in the whole space less the gaps. The children that grow then share what is left. Order only decides placement.
-  - A child is never given less than its measured size.
+  - A child is never given less than its measured size or more than its `max_size`. A child held back by its maximum size is placed in its space by the parent's alignment.
 - **Layouts:**
   - `Box`: children in a row or column, with `direction`, `gap`, `main_align`, `cross_align` and per-child `grow`. Extra space is shared equally between children that grow, and leftover pixels are distributed so none are lost.
   - `Stack`: children overlap, each aligned within the parent.

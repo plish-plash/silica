@@ -781,6 +781,59 @@ fn grid_growing_columns_are_offered_the_space_left() {
     assert_eq!(tree.widget(c).available.unwrap().width, Limit::Max(70));
 }
 
+// Size constraints in layout
+
+#[test]
+fn max_size_limits_stretching() {
+    let aligned = |align| {
+        let mut tree = Tree::default();
+        let a = tree.leaf_with(
+            style(|s| {
+                s.max_size = SizeLimit::new(Limit::Max(40), Limit::Unbounded);
+                s.align_self = Some(align);
+            }),
+            20,
+            10,
+        );
+        let root = tree.container(style(|s| s.direction = Direction::Column), &[a]);
+        tree.layout(root, 100, 50);
+        tree.rect(a)
+    };
+    // Stretching stops at the maximum width, and the child is placed like `Start`.
+    assert_eq!(aligned(Align::Stretch), rect(0, 0, 40, 10));
+    assert_eq!(aligned(Align::Center), rect(40, 0, 20, 10));
+}
+
+#[test]
+fn max_size_limits_growing() {
+    let grown = |main_align| {
+        let mut tree = Tree::default();
+        let a = tree.leaf_with(
+            style(|s| {
+                s.grow = true;
+                s.max_size = SizeLimit::new(Limit::Max(30), Limit::Unbounded);
+            }),
+            10,
+            10,
+        );
+        let b = tree.leaf(20, 10);
+        let root = tree.container(style(|s| s.main_align = main_align), &[a, b]);
+        tree.layout(root, 100, 50);
+        (tree.rect(a), tree.rect(b))
+    };
+    // `a` is given 80 pixels but takes only 30, placed in its space by the main alignment.
+    assert_eq!(grown(Align::Start), (rect(0, 0, 30, 50), rect(80, 0, 20, 50)));
+    assert_eq!(grown(Align::End), (rect(50, 0, 30, 50), rect(80, 0, 20, 50)));
+}
+
+#[test]
+fn max_size_limits_root() {
+    let mut tree = Tree::default();
+    let root = tree.leaf_with(style(|s| s.max_size = Size::new(30, 20).into()), 10, 10);
+    tree.layout(root, 100, 50);
+    assert_eq!(tree.rect(root), rect(0, 0, 30, 20));
+}
+
 // Alignment
 
 #[test]

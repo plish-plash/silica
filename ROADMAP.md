@@ -133,7 +133,7 @@ Tests are concise and each checks one piece of functionality or one regression. 
 
 These change `Style`, so they come before Phase 6 adds widgets that depend on it.
 
-- [ ] **`min_size` and `max_size` only affect measuring.** Stretching, `grow` and stack placement ignore them, so a child with a maximum size can be laid out larger and one with a minimum size smaller. Clamp the content box in `layout`, and place the clamped box with the parent's alignment.
+- [x] **`min_size` and `max_size` only affect measuring.** Stretching, `grow` and stack placement ignore them, so a child with a maximum size can be laid out larger and one with a minimum size smaller. Clamp the content box in `layout`, and place the clamped box with the parent's alignment.
 - [x] **Measure and layout count gaps differently.** `measure` adds no gap after a child of zero size, while `layout` does, and a `Layout::None` child takes no space but still gets a gap on each side. Use one rule in both passes: gaps go between the children that take part in layout.
 - [x] **"Unbounded" doesn't survive the box model.** Subtracting margin, border or padding from `i32::MAX` gives a large finite value, which widgets and `Box` then treat as a real limit. Use a constraint type in which each axis is either a size or unbounded, so arithmetic can't turn unbounded into a number.
   `measure` takes `SizeLimit`, whose axes are `Limit::Max(pixels)` or `Limit::Unbounded`. `Style::max_size` is a `SizeLimit` too, so it no longer uses `i32::MAX` for "no limit".
