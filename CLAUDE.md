@@ -31,6 +31,8 @@ cargo run -p silica-window --example settings  # a small preferences window
 
 The `silica-window` examples load `theme/light_theme` by a path relative to the current directory, so they must run from the workspace root.
 
+To check examples with real input (clicks, drags, the wheel, keys, HiDPI scales) and screenshots, without touching the desktop session, run them in a headless sway with `tools/headless/start.sh`; [tools/headless/README.md](tools/headless/README.md) shows how to drive them. Do this after changes to input, layout or drawing, rather than only launching the examples.
+
 CI (`.github/workflows/ci.yml`) runs `cargo +nightly fmt --check`, then clippy with `-D warnings` and the tests on Linux, Windows and macOS, the wasm check above, `cargo check -p <crate> --all-targets` for each crate separately, and `cargo doc` with `-D warnings`. Run the same commands locally before pushing; in particular, format with nightly, because stable `cargo fmt` errors on the unstable options in `rustfmt.toml`.
 
 ## Architecture
