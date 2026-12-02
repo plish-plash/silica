@@ -132,7 +132,7 @@ pub enum InputEvent<Keyboard, MouseButton> {
     /// The pointer moved to this position, in the same coordinates as [`Gui::set_area`].
     MouseMotion(Point),
     /// The pointer left the window. Until the next `MouseMotion`, it is over no widget.
-    MouseLeft,
+    MouseOut,
     /// A mouse button was pressed or released.
     MouseButton(MouseButton),
     /// The wheel was scrolled. Not handled by any widget yet (ROADMAP Phase 4.2).
@@ -177,7 +177,7 @@ impl GuiInput {
                     self.button_pressed = mouse_button_event.is_pressed();
                 }
             }
-            InputEvent::MouseLeft | InputEvent::MouseWheel(_) => {}
+            InputEvent::MouseOut | InputEvent::MouseWheel(_) => {}
         }
     }
     fn reset(&mut self) {
@@ -969,7 +969,7 @@ impl Gui {
         self.input.process(&event);
         match event {
             InputEvent::MouseMotion(_) => self.pointer_inside = true,
-            InputEvent::MouseLeft => self.pointer_inside = false,
+            InputEvent::MouseOut => self.pointer_inside = false,
             _ => {}
         }
         let base_region = self.base_region();

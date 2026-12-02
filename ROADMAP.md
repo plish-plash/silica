@@ -108,7 +108,7 @@ Tests are concise and each checks one piece of functionality or one regression. 
 - [x] **Popups:** dispatch input to popups that don't grab, re-lay-out popups when the window resizes, and keep them inside the window bounds.
 - [x] **Blank window if winit sends no initial `Resized`.** `GuiApp` only sets the layout area in `resize_window`, so if the platform doesn't report the initial size (as under Xvfb with no window manager), nothing but the background is drawn. Call `resize_window` with the initial size in `resumed`.
 - [x] **`CursorLeft` isn't handled**, so hover gets stuck when the cursor leaves the window.
-  `silica-window` sends the new `InputEvent::MouseLeft`, after which the pointer is over no widget until it moves again.
+  `silica-window` sends the new `InputEvent::MouseOut`, after which the pointer is over no widget until it moves again.
 - [x] **Ctrl hotkeys:** build `Hotkey` from the logical key, not from `event.text`.
 - [x] **The glyph atlas is never trimmed.** Call `atlas.trim()` once per frame.
 - [x] **Slider can divide by zero** when the track length equals the handle size.

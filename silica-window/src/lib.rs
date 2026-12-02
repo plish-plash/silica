@@ -231,7 +231,7 @@ impl<T: App> ApplicationHandler for AppContainer<T> {
                 )));
             }
             WindowEvent::CursorLeft { .. } => {
-                request = window.app.input(InputEvent::MouseLeft);
+                request = window.app.input(InputEvent::MouseOut);
             }
             WindowEvent::MouseInput { state, button, .. } => {
                 request = window

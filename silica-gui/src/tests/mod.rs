@@ -63,7 +63,7 @@ impl std::fmt::Debug for Event {
             InputEvent::Keyboard(key) => write!(f, "Keyboard({key:?})"),
             InputEvent::MouseMotion(point) => write!(f, "MouseMotion({point:?})"),
             InputEvent::MouseButton(mouse) => write!(f, "MouseButton({mouse:?})"),
-            InputEvent::MouseLeft => write!(f, "MouseLeft"),
+            InputEvent::MouseOut => write!(f, "MouseOut"),
             InputEvent::MouseWheel(delta) => write!(f, "MouseWheel({delta})"),
         }
     }
@@ -75,7 +75,7 @@ impl PartialEq for Event {
             (InputEvent::Keyboard(a), InputEvent::Keyboard(b)) => a == b,
             (InputEvent::MouseMotion(a), InputEvent::MouseMotion(b)) => a == b,
             (InputEvent::MouseButton(a), InputEvent::MouseButton(b)) => a == b,
-            (InputEvent::MouseLeft, InputEvent::MouseLeft) => true,
+            (InputEvent::MouseOut, InputEvent::MouseOut) => true,
             (InputEvent::MouseWheel(a), InputEvent::MouseWheel(b)) => a == b,
             _ => false,
         }
