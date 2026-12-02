@@ -155,7 +155,7 @@ A widget also declares whether it can take focus and what it exposes to accessib
 - **Visibility:** a node is `Visible`, `Hidden` (not shown, but keeps its space) or `Collapsed` (not shown, and takes no space and no gaps). A node is also hidden if it receives no more space than its box offsets.
 - **Surfaces:** a container's background and border come from a **surface role** (`panel`, `group`, `popup`, `field`, …), not from colors set in code. The theme defines each surface's background, border color and border width. `Gui` feeds the border width into layout.
 
-> **Current state:** `Style` has raw `background_color`, `border_color` and `border` fields (Phase 5). Tabs use a negative gap as a workaround. Phase 3.5 lists where the measure and layout passes don't yet follow the same rules, such as `min_size` and `max_size` only applying while measuring.
+> **Current state:** `Style` has raw `background_color`, `border_color` and `border` fields (Phase 5). Tabs use a negative gap as a workaround.
 
 ### Units and scaling
 Layout runs in **integer physical pixels**.

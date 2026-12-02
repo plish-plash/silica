@@ -669,10 +669,11 @@ pub fn layout<Id: Key, Widget: LayoutWidget>(
         log::warn!("the children of node {id:?} don't fit in its content box {rect:?}, and are clipped");
     }
 }
-/// Measures and lays out `id` in `rect`.
+/// Measures and lays out `id` in `rect`, which includes the node's margin.
 ///
-/// The node fills `rect`, up to its [`Style::max_size`]. If `shrink` is true, the node gets its measured size at
-/// `rect.origin` instead of the whole of `rect`. Popups use this.
+/// The node fills `rect`, up to its [`Style::max_size`]. If `shrink` is true, it gets its measured size at
+/// `rect.origin` instead, which is for sizing a window to its content: pass the largest size the window may have, and
+/// use the node's [`Area::measured_size`] as the window's size.
 pub fn measure_and_layout<Id: Key, Widget: LayoutWidget>(
     nodes: &mut SlotMap<Id, Node<Id, Widget>>,
     children: &SecondaryMap<Id, Vec<Id>>,

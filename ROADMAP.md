@@ -146,7 +146,7 @@ These change `Style`, so they come before Phase 6 adds widgets that depend on it
 - [x] **No defined behavior when content doesn't fit.** A `Box` never gives a child less than its measured size, so overflow spills over the parent's siblings, unclipped, while a `Stack` shrinks children to its own size, which can hide them. Pick one policy and document it, for example: children keep their minimum size, overflow is clipped to the parent, and debug builds log a warning naming the node. Do this after the greedy measuring fix above, which changes how space is shared.
   Children keep their measured size (which is at least their minimum size). The parent sets `Area::overflowed`, `silica-gui` clips its children to its content box when drawing and for pointer input, and debug builds log a warning through the `log` crate.
 - [x] **`Grid` overwrites its children's measured sizes** with the size of their column, so `Area::measured_size` no longer says what the child asked for. Keep the column sizes in the grid's own pass instead.
-- [ ] Document that the `shrink` parameter of `measure_and_layout` is for sizing a window to its content.
+- [x] Document that the `shrink` parameter of `measure_and_layout` is for sizing a window to its content.
 - [ ] *(After Phase 5)* Make `Style::gap` unsigned. Negative gaps exist only so tabs can overlap, which the tab visual should handle once the theme is redesigned.
 
 **Done when:** every item above is done, with a regression test for each behavior change.
