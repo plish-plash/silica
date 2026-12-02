@@ -64,6 +64,67 @@ fn gaps(gap: i32, count: usize) -> i32 {
     gap * (count as i32 - 1).max(0)
 }
 
+/// How a child is placed on one axis of the space its parent gives it.
+#[derive(Clone, Copy)]
+struct Placement {
+    /// Whether the child fills the space.
+    stretch: bool,
+    /// Where the child goes in the space when it doesn't fill it exactly.
+    align: Align,
+    /// Whether the start of the axis is its right or bottom edge.
+    reversed: bool,
+}
+
+impl Placement {
+    /// Places the child on the cross axis of its parent.
+    fn cross(child_style: &Style, parent_align: Align) -> Self {
+        let align = child_style.align_self.unwrap_or(parent_align);
+        Placement {
+            stretch: align == Align::Stretch,
+            align,
+            reversed: false,
+        }
+    }
+    /// Places a child that is `measured` pixels long in the `length` pixels from `start`, and returns its start and
+    /// length. The child is never smaller than measured.
+    fn place(self, start: i32, length: i32, measured: i32) -> (i32, i32) {
+        let child_length = if self.stretch { length.max(measured) } else { measured };
+        let free = length - child_length;
+        let offset = match (self.align, self.reversed) {
+            (Align::Start | Align::Stretch, false) | (Align::End, true) => 0,
+            (Align::End, false) | (Align::Start | Align::Stretch, true) => free,
+            (Align::Center, false) => free / 2,
+            (Align::Center, true) => free - free / 2,
+        };
+        (start + offset, child_length)
+    }
+}
+
+/// The rectangle, including margin, for a child placed in `space`.
+fn place_child<Id, Widget>(child: &Node<Id, Widget>, space: Rect, horizontal: Placement, vertical: Placement) -> Rect {
+    let measured = child.area.measured_size;
+    let (x, width) = horizontal.place(space.min_x(), space.width(), measured.width);
+    let (y, height) = vertical.place(space.min_y(), space.height(), measured.height);
+    Rect::new(point2(x, y), size2(width, height))
+}
+
+/// Main and cross placements, in horizontal and vertical order.
+fn by_axis(main: Placement, cross: Placement, horizontal: bool) -> (Placement, Placement) {
+    if horizontal { (main, cross) } else { (cross, main) }
+}
+
+/// Moves the start of `rect` along the main axis to position a run of children that leaves `free` pixels unused and
+/// that has no child that grows.
+fn align_run(rect: &mut Rect, direction: Direction, main_align: Align, free: i32) {
+    let free = free.max(0);
+    let offset = match main_align {
+        Align::End => free,
+        Align::Center => free / 2,
+        Align::Start | Align::Stretch => 0,
+    };
+    direction.layout_area(rect, offset, 0);
+}
+
 pub struct BoxLayout;
 
 impl BoxLayout {
@@ -129,56 +190,40 @@ impl BoxLayout {
         let main_align = style.main_align;
         let cross_align = style.cross_align;
         let gap = style.gap;
-        let mut used_size = Size::zero();
+        let mut used = gaps(gap, child_ids.len());
         let mut grow_count = 0;
         for child_id in child_ids.iter() {
             let child = &nodes[*child_id];
-            if direction.horizontal() {
-                used_size.width += child.area.measured_size.width + gap;
-            } else {
-                used_size.height += child.area.measured_size.height + gap;
-            }
+            used += length(child.area.measured_size, horizontal);
             if child.style.grow {
                 grow_count += 1;
             }
         }
-        let free = length(rect.size, horizontal) - length(used_size, horizontal) + gap;
+        let free = length(rect.size, horizontal) - used;
         let cross_size = length(rect.size, !horizontal);
-        let unused_size = if horizontal {
-            Size::new(free.max(0), 0)
-        } else {
-            Size::new(0, free.max(0))
-        };
-        let mut grow_space = if grow_count > 0 {
-            GrowSpace::new(length(unused_size, direction.horizontal()), grow_count)
-        } else {
-            match main_align {
-                Align::End => {
-                    direction.layout_area(&mut rect, unused_size, 0);
-                }
-                Align::Center => {
-                    direction.layout_area(&mut rect, unused_size / 2, 0);
-                }
-                _ => {}
-            }
-            GrowSpace::new(0, 1)
+        let mut grow_space = GrowSpace::new(free.max(0), grow_count.max(1));
+        if grow_count == 0 {
+            align_run(&mut rect, direction, main_align, free);
+        }
+        let main_placement = Placement {
+            stretch: true,
+            align: main_align,
+            reversed: direction.reversed(),
         };
         let mut cross_overflow = false;
-        for child_id in child_ids.iter() {
-            let child = &nodes[*child_id];
-            let mut child_size = child.area.measured_size;
-            cross_overflow |= length(child_size, !horizontal) > cross_size;
+        for child_id in child_ids {
+            let child = &nodes[child_id];
+            let measured = child.area.measured_size;
+            let mut child_length = length(measured, horizontal);
             if child.style.grow {
-                let extra = grow_space.next();
-                if direction.horizontal() {
-                    child_size.width += extra;
-                } else {
-                    child_size.height += extra;
-                }
+                child_length += grow_space.next();
             }
-            let mut child_rect = direction.layout_area(&mut rect, child_size, gap);
-            child_rect = cross_align.align_area(!direction.horizontal(), child_rect, child_size);
-            layout(nodes, children, *child_id, child_rect);
+            let space = direction.layout_area(&mut rect, child_length, gap);
+            let cross_placement = Placement::cross(&child.style, cross_align);
+            let (h, v) = by_axis(main_placement, cross_placement, horizontal);
+            let child_rect = place_child(child, space, h, v);
+            cross_overflow |= length(measured, !horizontal) > cross_size;
+            layout(nodes, children, child_id, child_rect);
         }
         let (x, y) = if horizontal {
             (free < 0, cross_overflow)
@@ -200,8 +245,7 @@ impl StackLayout {
     ) -> Size {
         let mut size = Size::zero();
         for child_id in participating(nodes, children, id) {
-            let child_size = measure(nodes, children, child_id, available_space);
-            size = size.max(child_size);
+            size = size.max(measure(nodes, children, child_id, available_space));
         }
         size
     }
@@ -212,22 +256,24 @@ impl StackLayout {
         rect: Rect,
     ) -> BoolVector2D {
         let style = &nodes[id].style;
-        let direction = style.direction;
+        let horizontal = style.direction.horizontal();
         let main_align = style.main_align;
+        let cross_align = style.cross_align;
         let mut overflow = BoolVector2D { x: false, y: false };
         for child_id in participating(nodes, children, id) {
             let child = &nodes[child_id];
-            let child_size = child.area.measured_size;
-            let grow_align = if child.style.grow { Align::Stretch } else { main_align };
-            let mut child_rect = grow_align.align_area(direction.horizontal(), rect, child_size);
-            child_rect = child
-                .style
-                .cross_align
-                .align_area(!direction.horizontal(), child_rect, child_size);
-            // A child is never made smaller than its measured size.
-            child_rect.size = child_rect.size.max(child_size);
-            overflow.x |= child_size.width > rect.width();
-            overflow.y |= child_size.height > rect.height();
+            let align = if child.style.grow { Align::Stretch } else { main_align };
+            let main_placement = Placement {
+                stretch: align == Align::Stretch,
+                align,
+                reversed: false,
+            };
+            let cross_placement = Placement::cross(&child.style, cross_align);
+            let (h, v) = by_axis(main_placement, cross_placement, horizontal);
+            let child_rect = place_child(child, rect, h, v);
+            let measured = child.area.measured_size;
+            overflow.x |= measured.width > rect.width();
+            overflow.y |= measured.height > rect.height();
             layout(nodes, children, child_id, child_rect);
         }
         overflow
@@ -296,116 +342,66 @@ impl GridLayout {
         if child_ids.is_empty() {
             return BoolVector2D { x: false, y: false };
         }
-        let content_size = rect.size;
-        let rows = child_ids.len().div_ceil(columns) as i32;
         let style = &nodes[id].style;
         let direction = style.direction;
+        let horizontal = direction.horizontal();
         let main_align = style.main_align;
+        let cross_align = style.cross_align;
         let gap = style.gap;
+        let columns = columns.min(child_ids.len());
+        let rows = child_ids.len().div_ceil(columns);
         // The column and row sizes are found again from the measured sizes, rather than stored while measuring, so
         // that each child's measured size stays the size it asked for.
-        let mut column_sizes = vec![Size::zero(); columns.min(child_ids.len())];
+        let mut column_sizes = vec![0; columns];
+        let mut row_size = 0;
         for (index, child_id) in child_ids.iter().enumerate() {
+            let measured = nodes[*child_id].area.measured_size;
             let column_size = &mut column_sizes[index % columns];
-            *column_size = column_size.max(nodes[*child_id].area.measured_size);
+            *column_size = (*column_size).max(length(measured, horizontal));
+            row_size = row_size.max(length(measured, !horizontal));
         }
-        // Every row is as tall as the tallest child, as in `measure`.
-        let largest_child_size = column_sizes
+        let used = column_sizes.iter().sum::<i32>() + gaps(gap, columns);
+        let free = length(rect.size, horizontal) - used;
+        let grow_count = child_ids[..columns]
             .iter()
-            .fold(Size::zero(), |size, column_size| size.max(*column_size));
-        let row_size = if direction.horizontal() {
-            let row_size = largest_child_size.height;
-            let unused_size = rect.size.height - ((row_size * rows) + (gap * (rows - 1)));
-            match style.cross_align {
-                Align::End => {
-                    rect.origin.y += unused_size;
-                    rect.size.height -= unused_size;
-                }
-                Align::Center => {
-                    rect.origin.y += unused_size / 2;
-                    rect.size.height -= unused_size / 2;
-                }
-                _ => {}
-            }
-            row_size
-        } else {
-            let row_size = largest_child_size.width;
-            let unused_size = rect.size.width - ((row_size * rows) + (gap * (rows - 1)));
-            match style.cross_align {
-                Align::End => {
-                    rect.origin.x += unused_size;
-                    rect.size.width -= unused_size;
-                }
-                Align::Center => {
-                    rect.origin.x += unused_size / 2;
-                    rect.size.width -= unused_size / 2;
-                }
-                _ => {}
-            }
-            row_size
-        };
-        let row_ids = &child_ids[0..columns.min(child_ids.len())];
-        let mut used_size = Size::zero();
-        let mut grow_count = 0;
-        for (column, child_id) in row_ids.iter().enumerate() {
-            let child = &nodes[*child_id];
-            if direction.horizontal() {
-                used_size.width += column_sizes[column].width + gap;
-            } else {
-                used_size.height += column_sizes[column].height + gap;
-            }
-            if child.style.grow {
-                grow_count += 1;
-            }
+            .filter(|child_id| nodes[**child_id].style.grow)
+            .count() as i32;
+        let mut grow_space = GrowSpace::new(free.max(0), grow_count.max(1));
+        if grow_count == 0 {
+            align_run(&mut rect, direction, main_align, free);
         }
-        let unused_size = if direction.horizontal() {
-            Size::new((rect.size.width - used_size.width + gap).max(0), 0)
-        } else {
-            Size::new(0, (rect.size.height - used_size.height + gap).max(0))
+        let main_placement = Placement {
+            stretch: true,
+            align: main_align,
+            reversed: direction.reversed(),
         };
-        let mut grow_space = if grow_count > 0 {
-            GrowSpace::new(length(unused_size, direction.horizontal()), grow_count)
-        } else {
-            match main_align {
-                Align::End => {
-                    direction.layout_area(&mut rect, unused_size, 0);
-                }
-                Align::Center => {
-                    direction.layout_area(&mut rect, unused_size / 2, 0);
-                }
-                _ => {}
+        let rows_size = row_size * rows as i32 + gaps(gap, rows);
+        for (column, column_size) in column_sizes.into_iter().enumerate() {
+            let mut column_length = column_size;
+            if nodes[child_ids[column]].style.grow {
+                column_length += grow_space.next();
             }
-            GrowSpace::new(0, 1)
-        };
-        for (row_index, child_id) in row_ids.iter().enumerate() {
-            let child = &nodes[*child_id];
-            let mut child_size = column_sizes[row_index];
-            if child.style.grow {
-                let extra = grow_space.next();
-                if direction.horizontal() {
-                    child_size.width += extra;
-                } else {
-                    child_size.height += extra;
-                }
-            }
-            let mut child_rect = direction.layout_area(&mut rect, child_size, gap);
-            if direction.horizontal() {
-                child_rect.size.height = row_size;
+            let mut cell = direction.layout_area(&mut rect, column_length, gap);
+            if horizontal {
+                cell.size.height = row_size;
             } else {
-                child_rect.size.width = row_size;
+                cell.size.width = row_size;
             }
-            for i in (row_index..child_ids.len()).step_by(columns) {
-                layout(nodes, children, child_ids[i], child_rect);
-                if direction.horizontal() {
-                    child_rect.origin.y += row_size + gap;
+            for child_id in child_ids[column..].iter().step_by(columns) {
+                let child = &nodes[*child_id];
+                let cross_placement = Placement::cross(&child.style, cross_align);
+                let (h, v) = by_axis(main_placement, cross_placement, horizontal);
+                let child_rect = place_child(child, cell, h, v);
+                layout(nodes, children, *child_id, child_rect);
+                if horizontal {
+                    cell.origin.y += row_size + gap;
                 } else {
-                    child_rect.origin.x += row_size + gap;
+                    cell.origin.x += row_size + gap;
                 }
             }
         }
-        let horizontal = direction.horizontal();
-        let main_overflow = length(used_size, horizontal) - gap > length(content_size, horizontal);
-        let cross_overflow = row_size * rows + gap * (rows - 1) > length(content_size, !horizontal);
+        let main_overflow = free < 0;
+        let cross_overflow = rows_size > length(rect.size, !horizontal);
         let (x, y) = if horizontal {
             (main_overflow, cross_overflow)
         } else {

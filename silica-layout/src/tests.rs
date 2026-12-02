@@ -534,13 +534,14 @@ fn stack_measures_largest_child() {
 #[test]
 fn stack_alignment() {
     let mut tree = Tree::default();
-    // Aligned on the main (horizontal) axis by the parent, and on the cross axis by itself.
-    let a = tree.leaf_with(style(|s| s.cross_align = Align::Center), 20, 10);
-    // Stretched on the main axis because it grows.
+    // Aligned on the main (horizontal) axis by the parent's `main_align`, and on the cross axis by the parent's
+    // `cross_align`.
+    let a = tree.leaf(20, 10);
+    // Stretched on the main axis because it grows, and aligned on the cross axis by itself.
     let b = tree.leaf_with(
         style(|s| {
             s.grow = true;
-            s.cross_align = Align::End;
+            s.align_self = Some(Align::End);
         }),
         30,
         10,
@@ -549,6 +550,7 @@ fn stack_alignment() {
         style(|s| {
             s.layout = Layout::Stack;
             s.main_align = Align::End;
+            s.cross_align = Align::Center;
         }),
         &[a, b],
     );
@@ -560,12 +562,13 @@ fn stack_alignment() {
 #[test]
 fn stack_column_direction() {
     let mut tree = Tree::default();
-    let a = tree.leaf_with(style(|s| s.cross_align = Align::Start), 20, 10);
+    let a = tree.leaf(20, 10);
     let root = tree.container(
         style(|s| {
             s.layout = Layout::Stack;
             s.direction = Direction::Column;
             s.main_align = Align::Center;
+            s.cross_align = Align::Start;
         }),
         &[a],
     );
@@ -600,18 +603,21 @@ fn grid_uneven_columns_and_partial_last_row() {
 #[test]
 fn grid_main_and_cross_align() {
     let mut tree = Tree::default();
-    let children: Vec<_> = (0..2).map(|_| tree.leaf(10, 10)).collect();
+    let a = tree.leaf(10, 10);
+    let b = tree.leaf(10, 20);
     let root = tree.container(
         style(|s| {
             s.layout = Layout::Grid(2);
             s.main_align = Align::End;
             s.cross_align = Align::Center;
         }),
-        &children,
+        &[a, b],
     );
     tree.layout(root, 100, 50);
-    assert_eq!(tree.rect(children[0]), rect(80, 20, 10, 10));
-    assert_eq!(tree.rect(children[1]), rect(90, 20, 10, 10));
+    // `main_align` positions the columns. The rows are packed at the top, and `cross_align` places each child in its
+    // row, which is as tall as the tallest child.
+    assert_eq!(tree.rect(a), rect(80, 5, 10, 10));
+    assert_eq!(tree.rect(b), rect(90, 0, 10, 20));
 }
 
 #[test]
@@ -773,6 +779,34 @@ fn grid_growing_columns_are_offered_the_space_left() {
     // The first column grows, so both of its children are offered what the second column left.
     assert_eq!(tree.widget(a).available.unwrap().width, Limit::Max(70));
     assert_eq!(tree.widget(c).available.unwrap().width, Limit::Max(70));
+}
+
+// Alignment
+
+#[test]
+fn align_self_overrides_cross_align() {
+    let mut tree = Tree::default();
+    let a = tree.leaf(20, 10);
+    let b = tree.leaf_with(style(|s| s.align_self = Some(Align::End)), 30, 10);
+    let root = tree.container(style(|s| s.cross_align = Align::Start), &[a, b]);
+    tree.layout(root, 100, 50);
+    assert_eq!(tree.rect(a), rect(0, 0, 20, 10));
+    assert_eq!(tree.rect(b), rect(20, 40, 30, 10));
+
+    let mut tree = Tree::default();
+    let a = tree.leaf(10, 10);
+    let b = tree.leaf_with(style(|s| s.align_self = Some(Align::Stretch)), 10, 10);
+    let c = tree.leaf(10, 30);
+    let root = tree.container(
+        style(|s| {
+            s.layout = Layout::Grid(3);
+            s.cross_align = Align::End;
+        }),
+        &[a, b, c],
+    );
+    tree.layout(root, 100, 50);
+    assert_eq!(tree.rect(a), rect(0, 20, 10, 10));
+    assert_eq!(tree.rect(b), rect(10, 0, 10, 30));
 }
 
 // Content that doesn't fit

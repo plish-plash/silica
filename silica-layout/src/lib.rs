@@ -249,6 +249,9 @@ pub enum Visibility {
 }
 
 /// How a node arranges its children.
+///
+/// In every layout, [`Style::cross_align`] places each child on the cross axis, unless the child overrides it with
+/// [`Style::align_self`].
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
 pub enum Layout {
     /// Children are placed one after another along [`Style::direction`], separated by [`Style::gap`].
@@ -256,21 +259,22 @@ pub enum Layout {
     /// - On the main axis, children with [`Style::grow`] share the free space equally. If no child grows,
     ///   [`Style::main_align`] positions the whole row (`End` or `Center`; `Start` and `Stretch` both pack the children
     ///   at the start).
-    /// - On the cross axis, the parent's [`Style::cross_align`] positions every child.
+    /// - On the cross axis, each child is placed in the whole cross size of the content box.
     #[default]
     Box,
-    /// Children overlap, each filling or aligned within the content box.
+    /// Children overlap, each placed in the whole content box.
     ///
     /// - On the axis of [`Style::direction`], each child is placed by the parent's [`Style::main_align`], or stretched
     ///   if the child has [`Style::grow`] set.
-    /// - On the other axis, each child is placed by **its own** [`Style::cross_align`].
+    /// - On the other axis, each child is placed by the cross alignment, as in every layout.
     Stack,
     /// Children fill a grid in order, with the given number of columns (or rows, if [`Style::direction`] is a
-    /// column direction).
+    /// column direction). The number must not be zero.
     ///
-    /// Each column is as wide as its widest child, and every row is as tall as the tallest child. [`Style::main_align`]
-    /// and [`Style::grow`] apply to the columns as in [`Layout::Box`], and [`Style::cross_align`] positions the block
-    /// of rows.
+    /// Each column is as wide as its widest child, and every row is as tall as the tallest child. Columns are placed
+    /// like the children of a [`Layout::Box`]: a column grows if its first child has [`Style::grow`] set, and
+    /// [`Style::main_align`] positions the columns if none grows. Rows are packed at the start, and each child is
+    /// placed within its row by the cross alignment. To position the whole grid, align the grid node in its parent.
     Grid(usize),
 }
 
@@ -322,33 +326,32 @@ impl Direction {
     fn horizontal(&self) -> bool {
         *self == Direction::Row || *self == Direction::RowReverse
     }
-    fn layout_area(&self, rect: &mut Rect, size: Size, gap: i32) -> Rect {
+    fn reversed(&self) -> bool {
+        *self == Direction::RowReverse || *self == Direction::ColumnReverse
+    }
+    /// Takes `length` pixels and a gap from the start of `rect` along the main axis, and returns the rectangle of
+    /// those pixels, which has the whole cross size of `rect`.
+    fn layout_area(&self, rect: &mut Rect, length: i32, gap: i32) -> Rect {
         match self {
             Direction::Row => {
-                let area = Rect::new(rect.origin, size2(size.width, size.height.max(rect.height())));
-                rect.origin.x += size.width + gap;
-                rect.size.width -= size.width + gap;
+                let area = Rect::new(rect.origin, size2(length, rect.height()));
+                rect.origin.x += length + gap;
+                rect.size.width -= length + gap;
                 area
             }
             Direction::Column => {
-                let area = Rect::new(rect.origin, size2(size.width.max(rect.width()), size.height));
-                rect.origin.y += size.height + gap;
-                rect.size.height -= size.height + gap;
+                let area = Rect::new(rect.origin, size2(rect.width(), length));
+                rect.origin.y += length + gap;
+                rect.size.height -= length + gap;
                 area
             }
             Direction::RowReverse => {
-                rect.size.width -= size.width + gap;
-                Rect::new(
-                    point2(rect.max_x() + gap, rect.min_y()),
-                    size2(size.width, size.height.max(rect.height())),
-                )
+                rect.size.width -= length + gap;
+                Rect::new(point2(rect.max_x() + gap, rect.min_y()), size2(length, rect.height()))
             }
             Direction::ColumnReverse => {
-                rect.size.height -= size.height + gap;
-                Rect::new(
-                    point2(rect.min_x(), rect.max_y() + gap),
-                    size2(size.width.max(rect.width()), size.height),
-                )
+                rect.size.height -= length + gap;
+                Rect::new(point2(rect.min_x(), rect.max_y() + gap), size2(rect.width(), length))
             }
         }
     }
@@ -363,7 +366,10 @@ impl Direction {
 ///   children. In [`Direction::RowReverse`] the start is the right edge, and in [`Direction::ColumnReverse`] it is the
 ///   bottom edge.
 /// - On the cross axis, and on both axes of a [`Layout::Stack`], the start is always the left or top edge.
-#[derive(Default, Clone, Copy, PartialEq, Eq)]
+///
+/// A child is never made smaller than its measured size. When the space is smaller than the child, the child overflows
+/// it on the side the alignment points away from: past the end for `Start`, past both sides for `Center`.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum Align {
     /// Fill the available space. On the main axis of a box or grid, children keep their measured size unless they
     /// [grow](Style::grow), so this packs them at the start, like `Start`.
@@ -377,35 +383,12 @@ pub enum Align {
     Center,
 }
 
-impl Align {
-    fn align_area(&self, horizontal: bool, mut rect: Rect, size: Size) -> Rect {
-        if *self != Align::Stretch {
-            let (inner_size, outer_size) = if horizontal {
-                (size.width, std::mem::replace(&mut rect.size.width, size.width))
-            } else {
-                (size.height, std::mem::replace(&mut rect.size.height, size.height))
-            };
-            let offset = match self {
-                Align::End => outer_size - inner_size,
-                Align::Center => (outer_size - inner_size) / 2,
-                _ => 0,
-            };
-            if horizontal {
-                rect.origin.x += offset;
-            } else {
-                rect.origin.y += offset;
-            }
-        }
-        rect
-    }
-}
-
 /// The layout inputs of a node: its size constraints, its box model and how it arranges its children.
 ///
 /// Fields that describe the node itself ([`visibility`](Self::visibility), [`min_size`](Self::min_size),
-/// [`grow`](Self::grow), margins, and so on) are read by the parent's layout. Fields that describe the children
-/// ([`layout`](Self::layout), [`direction`](Self::direction), [`gap`](Self::gap), the alignments) are read by the node's
-/// own layout.
+/// [`grow`](Self::grow), [`align_self`](Self::align_self), margins, and so on) are read by the parent's layout. Fields
+/// that describe the children ([`layout`](Self::layout), [`direction`](Self::direction), [`gap`](Self::gap), the
+/// alignments) are read by the node's own layout.
 ///
 /// Build one with struct update syntax: `Style { gap: 8, ..Default::default() }`.
 #[derive(Clone)]
@@ -429,6 +412,9 @@ pub struct Style {
     pub max_size: SizeLimit,
     /// Whether the node takes a share of its parent's free space along the parent's main axis (see [`Layout`]).
     pub grow: bool,
+    /// How the node is placed on its parent's cross axis, instead of the parent's [`cross_align`](Self::cross_align).
+    /// `None` uses the parent's.
+    pub align_self: Option<Align>,
     /// For each axis, whether the children may be larger than the node. On an axis with overflow, children are
     /// measured with unbounded space, and their size doesn't count towards the node's measured size. Scroll areas
     /// use this. The children's full size is in [`Area::children_size`].
@@ -440,7 +426,8 @@ pub struct Style {
     pub direction: Direction,
     /// Alignment of the children along the main axis. See [`Layout`].
     pub main_align: Align,
-    /// Alignment of the children across the main axis. See [`Layout`].
+    /// Alignment of the children across the main axis. A child can override it with
+    /// [`align_self`](Self::align_self). See [`Layout`].
     pub cross_align: Align,
     /// Space between adjacent children, in pixels. A negative gap makes children overlap; this is a workaround that
     /// is planned to be removed.
@@ -479,6 +466,7 @@ impl Default for Style {
             min_size: Size::zero(),
             max_size: SizeLimit::UNBOUNDED,
             grow: false,
+            align_self: None,
             overflow: BoolVector2D { x: false, y: false },
             layout: Layout::default(),
             direction: Direction::default(),
