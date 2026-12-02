@@ -109,7 +109,7 @@ Tests are concise and each checks one piece of functionality or one regression. 
 - [x] **Blank window if winit sends no initial `Resized`.** `GuiApp` only sets the layout area in `resize_window`, so if the platform doesn't report the initial size (as under Xvfb with no window manager), nothing but the background is drawn. Call `resize_window` with the initial size in `resumed`.
 - [x] **`CursorLeft` isn't handled**, so hover gets stuck when the cursor leaves the window.
   `silica-window` sends the new `InputEvent::MouseLeft`, after which the pointer is over no widget until it moves again.
-- [ ] **Ctrl hotkeys:** build `Hotkey` from the logical key, not from `event.text`.
+- [x] **Ctrl hotkeys:** build `Hotkey` from the logical key, not from `event.text`.
 - [ ] **The glyph atlas is never trimmed.** Call `atlas.trim()` once per frame.
 - [ ] **Slider can divide by zero** when the track length equals the handle size.
 - [ ] **Unsafe tree mutation:** `set_node_children` overwrites existing children silently, and `add_child` allows cycles. Both should panic with a clear message (see DESIGN.md, Nodes and the tree).

@@ -38,7 +38,7 @@ use winit::{
     application::ApplicationHandler,
     event::{ElementState, WindowEvent},
     event_loop::EventLoop,
-    keyboard::{KeyCode, ModifiersState, PhysicalKey, SmolStr},
+    keyboard::{Key, KeyCode, ModifiersState, PhysicalKey},
     window::WindowId,
 };
 pub use winit::{
@@ -54,7 +54,7 @@ pub use crate::gui::*;
 pub struct KeyboardEvent {
     state: ElementState,
     physical_key: KeyCode,
-    text: Option<SmolStr>,
+    logical_key: Key,
     modifiers: ModifiersState,
 }
 
@@ -67,17 +67,21 @@ impl KeyboardEvent {
     pub fn physical_key(&self) -> KeyCode {
         self.physical_key
     }
+    /// The key as the keyboard layout names it.
+    pub fn logical_key(&self) -> &Key {
+        &self.logical_key
+    }
 }
 impl silica_gui::KeyboardEvent for KeyboardEvent {
     fn to_hotkey(&self) -> Option<Hotkey> {
-        if self.is_pressed() {
-            self.text.as_ref().map(|text| Hotkey {
-                key: text.chars().next().unwrap(),
+        // The logical key, unlike the text the key produces, is still the character when Ctrl is held.
+        match &self.logical_key {
+            Key::Character(text) if self.is_pressed() => text.chars().next().map(|key| Hotkey {
+                key,
                 mod1: self.modifiers.control_key(),
                 mod2: self.modifiers.alt_key(),
-            })
-        } else {
-            None
+            }),
+            _ => None,
         }
     }
 }
@@ -245,7 +249,7 @@ impl<T: App> ApplicationHandler for AppContainer<T> {
                     request = window.app.input(InputEvent::Keyboard(KeyboardEvent {
                         state: event.state,
                         physical_key: key_code,
-                        text: event.text,
+                        logical_key: event.logical_key,
                         modifiers: self.modifiers,
                     }));
                 }
@@ -273,4 +277,34 @@ pub fn run_app<T: App>(window_attributes: WindowAttributes, param: T::Param) {
     let event_loop = EventLoop::new().unwrap();
     let mut app: AppContainer<T> = AppContainer::new(window_attributes, param);
     event_loop.run_app(&mut app).unwrap();
+}
+
+#[cfg(test)]
+mod tests {
+    use silica_gui::KeyboardEvent as _;
+
+    use super::*;
+
+    fn press(key: &str, modifiers: ModifiersState) -> KeyboardEvent {
+        KeyboardEvent {
+            state: ElementState::Pressed,
+            physical_key: KeyCode::KeyS,
+            logical_key: Key::Character(key.into()),
+            modifiers,
+        }
+    }
+
+    #[test]
+    fn ctrl_hotkey() {
+        let hotkey = press("s", ModifiersState::CONTROL).to_hotkey();
+        assert_eq!(
+            hotkey,
+            Some(Hotkey {
+                key: 's',
+                mod1: true,
+                mod2: false
+            })
+        );
+        assert_eq!(press("s", ModifiersState::empty()).to_hotkey(), Some(Hotkey::new('s')));
+    }
 }
