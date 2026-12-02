@@ -28,7 +28,7 @@ fn button_gui(gui: &mut Gui, builder: ButtonBuilder) -> (WidgetId<Button>, Rc<Ce
             .build(gui, move |_| clicks.set(clicks.get() + 1))
     };
     column_gui(gui, &[button.into()]);
-    let center = gui.get_area(button).content_rect.center();
+    let center = gui.get_area(button).unwrap().content_rect.center();
     (button, clicks, (center.x, center.y))
 }
 
@@ -138,7 +138,7 @@ fn toggle_button() {
         Button::create_toggle(&mut gui, "Bold", false, move |_, on| toggled.set(Some(on)))
     };
     column_gui(&mut gui, &[button.into()]);
-    let center = gui.get_area(button).content_rect.center();
+    let center = gui.get_area(button).unwrap().content_rect.center();
     send(&mut gui, motion(center.x, center.y));
     send(&mut gui, press());
     assert_eq!(toggled.get(), Some(true));
@@ -189,7 +189,7 @@ fn slider_drag_grabs() {
     gui.modify_style(slider, |style| style.min_size = Size::new(132, 32));
     column_gui(&mut gui, &[slider.into()]);
     assert_eq!(
-        gui.get_area(slider).content_rect,
+        gui.get_area(slider).unwrap().content_rect,
         Rect::new(Point::origin(), Size::new(132, 32))
     );
 
@@ -223,7 +223,7 @@ fn slider_without_travel() {
     };
     // The track is exactly as long as the handle.
     column_gui(&mut gui, &[slider.into()]);
-    assert_eq!(gui.get_area(slider).content_rect.width(), 32);
+    assert_eq!(gui.get_area(slider).unwrap().content_rect.width(), 32);
     send(&mut gui, motion(20, 16));
     send(&mut gui, press());
     assert_eq!(value.get(), Some(0.0));
@@ -299,8 +299,11 @@ fn overlapping_buttons_only_topmost_hovers() {
     gui.set_root(root);
     gui.layout();
     // Both buttons fill the stack's width and are centered vertically by their own cross alignment.
-    assert_eq!(gui.get_area(above).content_rect, gui.get_area(below).content_rect);
-    let center = gui.get_area(above).content_rect.center();
+    assert_eq!(
+        gui.get_area(above).unwrap().content_rect,
+        gui.get_area(below).unwrap().content_rect
+    );
+    let center = gui.get_area(above).unwrap().content_rect.center();
     send(&mut gui, motion(center.x, center.y));
     assert_eq!(state(&gui, above), ButtonState::Hover);
     assert_eq!(state(&gui, below), ButtonState::Normal);

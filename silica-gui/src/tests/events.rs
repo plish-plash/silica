@@ -28,7 +28,7 @@ fn handlers_run_only_on_execute() {
     };
     gui.set_root(button);
     gui.layout();
-    let center = gui.get_area(button).content_rect.center();
+    let center = gui.get_area(button).unwrap().content_rect.center();
     let _ = gui.handle_input::<Key, Mouse>(InputEvent::MouseMotion(center));
     let (executor, _) = gui.handle_input::<Key, Mouse>(press());
     // The button was activated during dispatch, but its handler hasn't run.
@@ -119,7 +119,7 @@ fn toggle_and_slider_parameters() {
     };
     gui.set_root(checkbox);
     gui.layout();
-    let center = gui.get_area(checkbox).content_rect.center();
+    let center = gui.get_area(checkbox).unwrap().content_rect.center();
     send(&mut gui, InputEvent::MouseMotion(center));
     send(&mut gui, press());
     assert_eq!(checked.get(), Some(false));
@@ -139,7 +139,7 @@ fn context_names_the_raising_widget() {
     };
     gui.set_root(button);
     gui.layout();
-    let center = gui.get_area(button).content_rect.center();
+    let center = gui.get_area(button).unwrap().content_rect.center();
     send(&mut gui, InputEvent::MouseMotion(center));
     send(&mut gui, press());
     assert_eq!(seen.get(), Some((button.into(), true)));
@@ -173,7 +173,7 @@ fn handlers_change_the_gui() {
     gui.set_root(root);
     gui.layout();
     assert!(!gui.needs_layout());
-    let center = gui.get_area(button).content_rect.center();
+    let center = gui.get_area(button).unwrap().content_rect.center();
     send(&mut gui, InputEvent::MouseMotion(center));
     send(&mut gui, press());
     // Setting a label's text requests layout, which is still pending after `execute`, so the host knows to draw a
@@ -187,7 +187,7 @@ fn widgets_request_redraw_during_input() {
     let button = Button::create(&mut gui, "OK", |_| {});
     gui.set_root(button);
     gui.layout();
-    let center = gui.get_area(button).content_rect.center();
+    let center = gui.get_area(button).unwrap().content_rect.center();
     let (redraw, _) = send(&mut gui, InputEvent::MouseMotion(center));
     assert!(redraw, "hovering changes the button's appearance");
     let (redraw, _) = send(&mut gui, InputEvent::MouseMotion(center));
@@ -279,7 +279,7 @@ fn exclusive_group_selects_one() {
     gui.layout();
 
     let click = |gui: &mut Gui, button: WidgetId<Button>| {
-        let center = gui.get_area(button).content_rect.center();
+        let center = gui.get_area(button).unwrap().content_rect.center();
         send(gui, InputEvent::MouseMotion(center));
         send(gui, press());
         send(gui, release());

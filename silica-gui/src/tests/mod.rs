@@ -189,7 +189,7 @@ fn gui_without_device() {
     let root = NodeBuilder::new().child(label).build(&mut gui);
     gui.set_root(root);
     gui.layout();
-    let area = gui.get_area(label);
+    let area = gui.get_area(label).unwrap();
     assert!(!area.hidden);
     assert!(area.content_rect.width() > 0 && area.content_rect.height() > 0);
 }
@@ -210,7 +210,7 @@ fn label_draws_text_wrapped_as_measured() {
         .build(&mut gui);
     gui.set_root(root);
     gui.layout();
-    let area = gui.get_area(label).clone();
+    let area = gui.get_area(label).unwrap().clone();
     assert!(area.content_rect.width() <= 150);
     let drawn = gui.get_widget_mut(label).unwrap().drawn_size();
     assert_eq!(drawn, area.content_rect.size);

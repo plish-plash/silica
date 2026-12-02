@@ -655,12 +655,17 @@ impl Gui {
 
     /// Appends `child` to `parent`'s children. If `child` already has a parent, it is moved.
     ///
+    /// Does nothing if either node has been deleted.
+    ///
     /// # Panics
     ///
     /// Panics if `child` is `parent` or one of its ancestors, since that would make a cycle.
     pub fn add_child(&mut self, parent: impl Into<NodeId>, child: impl Into<NodeId>) {
         let parent = parent.into();
         let child = child.into();
+        if !self.nodes.contains_key(parent) || !self.nodes.contains_key(child) {
+            return;
+        }
         let mut ancestor = Some(parent);
         while let Some(node) = ancestor {
             assert!(
@@ -702,8 +707,13 @@ impl Gui {
     /// first. They are laid out again whenever the tree is, so they stay inside the area when it changes. If
     /// `grab_input` is true, the next event is routed only to the popup (see [`InputAction::Grab`]); the popup keeps
     /// the grab by returning `Grab`.
+    ///
+    /// Does nothing if the node has been deleted.
     pub fn add_popup(&mut self, popup: impl Into<NodeId>, point: Point, grab_input: bool) {
         let node = popup.into();
+        if !self.nodes.contains_key(node) {
+            return;
+        }
         self.popups.push(Popup { node, point });
         self.layout_popup(self.popups.len() - 1);
         if grab_input {
@@ -729,42 +739,27 @@ impl Gui {
         }
     }
 
-    /// The style of `node`.
-    ///
-    /// # Panics
-    ///
-    /// Panics if the node has been deleted. DESIGN.md plans to return `Option` (ROADMAP Phase 3).
-    pub fn get_style(&self, node: impl Into<NodeId>) -> &Style {
-        &self.nodes.get(node.into()).unwrap().style
+    /// The style of `node`, or `None` if it has been deleted.
+    pub fn get_style(&self, node: impl Into<NodeId>) -> Option<&Style> {
+        self.nodes.get(node.into()).map(|node| &node.style)
     }
-    /// Replaces the style of `node`, and requests layout.
-    ///
-    /// # Panics
-    ///
-    /// Panics if the node has been deleted.
+    /// Replaces the style of `node`, and requests layout. Does nothing if the node has been deleted.
     pub fn set_style(&mut self, node: impl Into<NodeId>, style: Style) {
-        self.nodes.get_mut(node.into()).unwrap().style = style;
-        self.needs_layout = true;
+        self.modify_style(node, |s| *s = style);
     }
-    /// Changes the style of `node` in place, and requests layout.
-    ///
-    /// # Panics
-    ///
-    /// Panics if the node has been deleted.
+    /// Changes the style of `node` in place, and requests layout. Does nothing if the node has been deleted.
     pub fn modify_style<F>(&mut self, node: impl Into<NodeId>, f: F)
     where
         F: FnOnce(&mut Style),
     {
-        f(&mut self.nodes.get_mut(node.into()).unwrap().style);
-        self.needs_layout = true;
+        if let Some(node) = self.nodes.get_mut(node.into()) {
+            f(&mut node.style);
+            self.needs_layout = true;
+        }
     }
-    /// The area computed for `node` by the last layout.
-    ///
-    /// # Panics
-    ///
-    /// Panics if the node has been deleted.
-    pub fn get_area(&self, node: impl Into<NodeId>) -> &Area {
-        &self.nodes.get(node.into()).unwrap().area
+    /// The area computed for `node` by the last layout, or `None` if it has been deleted.
+    pub fn get_area(&self, node: impl Into<NodeId>) -> Option<&Area> {
+        self.nodes.get(node.into()).map(|node| &node.area)
     }
 
     /// Whether the tree has changed since the last layout. Hosts should redraw when this is true.

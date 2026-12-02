@@ -150,7 +150,7 @@ fn clear_makes_every_id_stale() {
     let new_label = Label::create(&mut gui, "New");
     gui.add_child(gui.root(), new_label);
     gui.layout();
-    assert!(!gui.get_area(new_label).hidden);
+    assert!(!gui.get_area(new_label).unwrap().hidden);
 }
 
 #[test]
@@ -173,6 +173,29 @@ fn stale_widget_ids_do_nothing() {
     assert!(!button.toggled(&gui));
     slider.set_value(&mut gui, 0.5);
     assert_eq!(slider.value(&gui), 0.0);
+}
+
+#[test]
+fn stale_node_ids_do_nothing() {
+    let mut gui = test_gui();
+    let parent = node(&mut gui);
+    let deleted = node(&mut gui);
+    let dropdown = DropdownButton::create(&mut gui, vec![1, 2], vec!["One".into(), "Two".into()], 0, |_, _| {});
+    assert_eq!(dropdown.value(&gui), Some(1));
+    gui.delete(deleted);
+    gui.delete(dropdown);
+
+    assert!(gui.get_style(deleted).is_none());
+    assert!(gui.get_area(deleted).is_none());
+    gui.modify_style(deleted, |style| style.gap = 4);
+    gui.set_style(deleted, Style::default());
+    gui.add_child(parent, deleted);
+    gui.add_child(deleted, parent);
+    gui.add_popup(deleted, Point::origin(), true);
+    assert_eq!(children_of(&gui, parent), []);
+    assert_eq!(gui.get_parent(parent), None);
+    assert!(gui.popups.is_empty());
+    assert_eq!(dropdown.value(&gui), None);
 }
 
 #[test]
@@ -215,7 +238,7 @@ fn popups() {
     gui.add_popup(popup, Point::new(100, 200), false);
     // A popup is laid out at its measured size, at the given point.
     assert_eq!(
-        gui.get_area(popup).content_rect,
+        gui.get_area(popup).unwrap().content_rect,
         Rect::new(Point::new(100, 200), Size::new(50, 20))
     );
     gui.remove_popup(popup);
@@ -262,7 +285,7 @@ fn popups_stay_inside_the_area() {
     let popup = Probe::create(&mut gui, &log, "popup", Size::new(50, 20), Probe::pass);
     gui.layout();
     gui.add_popup(popup, Point::new(780, 590), false);
-    let rect = |gui: &Gui| gui.get_area(popup).content_rect;
+    let rect = |gui: &Gui| gui.get_area(popup).unwrap().content_rect;
     assert_eq!(rect(&gui), Rect::new(Point::new(750, 580), Size::new(50, 20)));
     // When the area shrinks, the popup is moved back inside it.
     gui.set_area(Rect::new(Point::origin(), Size::new(640, 480)));

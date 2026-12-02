@@ -590,12 +590,12 @@ impl<T: Clone + 'static> DropdownButton<T> {
             .font_size(Button::LABEL_FONT_SIZE)
             .build(gui)
     }
-    fn create_menu(gui: &mut Gui, dropdown: WidgetId<Self>) -> WidgetId<PopupMenu> {
+    fn create_menu(gui: &mut Gui, dropdown: WidgetId<Self>) -> Option<WidgetId<PopupMenu>> {
         let mut builder = NodeBuilder::new().modify_style(|style| {
             style.direction = Direction::Column;
             style.border = SideOffsets::new_all_same(1);
         });
-        let labels = gui.get_widget(dropdown).unwrap().option_labels.clone();
+        let labels = gui.get_widget(dropdown)?.option_labels.clone();
         for (index, label) in labels.iter().enumerate() {
             builder = builder.child(
                 ButtonBuilder::new()
@@ -604,15 +604,16 @@ impl<T: Clone + 'static> DropdownButton<T> {
                     .build(gui, move |mut context| {
                         let gui = context.gui();
                         dropdown.hide_menu(gui);
-                        let (event, param) = dropdown.set_value_event(gui, index);
-                        context.executor().queue_node(dropdown, event, Some(Box::new(param)));
+                        if let Some((event, param)) = dropdown.set_value_event(gui, index) {
+                            context.executor().queue_node(dropdown, event, Some(Box::new(param)));
+                        }
                     }),
             );
         }
-        builder.build_widget(
+        Some(builder.build_widget(
             gui,
             PopupMenu(EventFn::new(move |mut context| dropdown.hide_menu(context.gui()))),
-        )
+        ))
     }
 
     /// Creates a detached dropdown with `options`, shown with the matching `labels`, and `selected_index` selected.
@@ -633,9 +634,14 @@ impl<T: Clone + 'static> DropdownButton<T> {
         let show_fn = EventFn::new_param(move |mut context, rect: Rect| {
             let dropdown = context.widget_id();
             let gui = context.gui();
-            let menu = Self::create_menu(gui, dropdown);
+            // An earlier handler may have deleted the dropdown.
+            let Some(menu) = Self::create_menu(gui, dropdown) else {
+                return;
+            };
             gui.add_popup(menu, Point::new(rect.min_x(), rect.max_y()), true);
-            context.widget::<Self>().menu = Some(menu.into());
+            if let Some(dropdown) = gui.get_widget_mut(dropdown) {
+                dropdown.menu = Some(menu.into());
+            }
         });
 
         let label = Self::create_label(gui, &labels[selected_index]);
@@ -675,29 +681,27 @@ impl<T: 'static> Widget for DropdownButton<T> {
 }
 impl<T: Clone + 'static> WidgetId<DropdownButton<T>> {
     fn hide_menu(&self, gui: &mut Gui) {
-        let dropdown = gui.get_widget_mut(*self).unwrap();
+        let Some(dropdown) = gui.get_widget_mut(*self) else {
+            return;
+        };
         dropdown.button.set_toggled(false);
         if let Some(menu) = dropdown.menu.take() {
             gui.remove_popup(menu);
             gui.delete(menu);
         }
     }
-    fn set_value_event(&self, gui: &mut Gui, index: usize) -> (EventFn, T) {
-        let dropdown = gui.get_widget_mut(*self).unwrap();
+    fn set_value_event(&self, gui: &mut Gui, index: usize) -> Option<(EventFn, T)> {
+        let dropdown = gui.get_widget_mut(*self)?;
         let value = dropdown.options[index].clone();
         dropdown.value = value.clone();
         let label = dropdown.label;
         let option_labels = dropdown.option_labels.clone();
         let event = dropdown.on_selected.clone();
         label.set_text(gui, &option_labels[index]);
-        (event, value)
+        Some((event, value))
     }
-    /// The selected option.
-    ///
-    /// # Panics
-    ///
-    /// Panics if the dropdown has been deleted.
-    pub fn value(&self, gui: &Gui) -> T {
-        gui.get_widget(*self).unwrap().value.clone()
+    /// The selected option, or `None` if the dropdown has been deleted.
+    pub fn value(&self, gui: &Gui) -> Option<T> {
+        gui.get_widget(*self).map(|dropdown| dropdown.value.clone())
     }
 }

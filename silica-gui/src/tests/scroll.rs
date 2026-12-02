@@ -70,11 +70,15 @@ fn pointer_input_follows_scrolling() {
     let mut gui = test_gui();
     let (area, buttons) = scrolled_buttons(&mut gui);
     area.set_scroll(&mut gui, 1.0, true);
-    let offset = gui.get_widget(area).unwrap().scroll_offset(gui.get_area(area)).unwrap();
+    let offset = gui
+        .get_widget(area)
+        .unwrap()
+        .scroll_offset(gui.get_area(area).unwrap())
+        .unwrap();
     assert!(offset.y < 0);
 
     // The last button is drawn moved up by the offset, and that is where the pointer finds it.
-    let last = gui.get_area(buttons[4]).content_rect.center() + offset;
+    let last = gui.get_area(buttons[4]).unwrap().content_rect.center() + offset;
     send(&mut gui, InputEvent::MouseMotion(last));
     assert!(hovered(&gui, buttons[4]));
     assert!(buttons.iter().take(4).all(|button| !hovered(&gui, *button)));
@@ -84,9 +88,9 @@ fn pointer_input_follows_scrolling() {
 fn pointer_input_is_clipped() {
     let mut gui = test_gui();
     let (area, buttons) = scrolled_buttons(&mut gui);
-    let clip = gui.get_area(area).content_rect;
+    let clip = gui.get_area(area).unwrap().content_rect;
     // The last button is laid out below the visible part of the scroll area.
-    let last = gui.get_area(buttons[4]).content_rect.center();
+    let last = gui.get_area(buttons[4]).unwrap().content_rect.center();
     assert!(!clip.contains(last));
     let (_, unhandled) = send(&mut gui, InputEvent::MouseMotion(last));
     assert!(!hovered(&gui, buttons[4]));
@@ -109,11 +113,11 @@ fn both_scrollbars() {
     gui.layout();
 
     let area = gui.get_parent(content).unwrap();
-    assert!(gui.get_style(area).overflow.all());
+    assert!(gui.get_style(area).unwrap().overflow.all());
     // The scroll area fills the window inside the 1-pixel border, apart from a 32-pixel scrollbar on the right and at
     // the bottom.
     assert_eq!(
-        gui.get_area(area).content_rect,
+        gui.get_area(area).unwrap().content_rect,
         Rect::new(Point::new(1, 1), Size::new(766, 566))
     );
     let sliders: Vec<Rect> = gui
