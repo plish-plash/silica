@@ -5,20 +5,20 @@ use std::{marker::PhantomData, rc::Rc};
 use super::*;
 use crate::render::ScrollRegion;
 
-fn rect(x: i32, y: i32, width: i32, height: i32) -> Rect {
-    Rect::new(Point::new(x, y), Size::new(width, height))
+fn rect(x: i32, y: i32, width: i32, height: i32) -> PhysicalRect {
+    PhysicalRect::new(PhysicalPoint::new(x, y), PhysicalSize::new(width, height))
 }
 
 #[test]
 fn nested_scroll_regions_combine() {
-    let outer = ScrollRegion::default().enter(rect(10, 10, 100, 100), Vector::new(0, -50));
+    let outer = ScrollRegion::default().enter(rect(10, 10, 100, 100), PhysicalVector::new(0, -50));
     assert_eq!(outer.clip, Some(rect(10, 10, 100, 100)));
     // The inner scroll area is laid out at y = 80, so it is drawn at y = 30, and clipped by the outer one.
-    let inner = outer.enter(rect(20, 80, 50, 200), Vector::new(-5, -20));
+    let inner = outer.enter(rect(20, 80, 50, 200), PhysicalVector::new(-5, -20));
     assert_eq!(inner.clip, Some(rect(20, 30, 50, 80)));
-    assert_eq!(inner.offset, Vector::new(-5, -70));
+    assert_eq!(inner.offset, PhysicalVector::new(-5, -70));
     // A scroll area scrolled entirely out of its parent's clip clips everything.
-    let hidden = outer.enter(rect(20, 300, 50, 50), Vector::zero());
+    let hidden = outer.enter(rect(20, 300, 50, 50), PhysicalVector::zero());
     assert_eq!(hidden.clip.map(|clip| clip.is_empty()), Some(true));
 }
 
@@ -28,10 +28,10 @@ fn scroll_offset_is_zero_when_content_fits() {
     area.set_scroll(1.0, true);
     let mut layout_area = Area::new();
     layout_area.content_rect = rect(0, 0, 100, 100);
-    layout_area.children_size = Size::new(100, 40);
-    assert_eq!(area.scroll_offset(&layout_area), Some(Vector::zero()));
-    layout_area.children_size = Size::new(100, 300);
-    assert_eq!(area.scroll_offset(&layout_area), Some(Vector::new(0, -200)));
+    layout_area.children_size = PhysicalSize::new(100, 40);
+    assert_eq!(area.scroll_offset(&layout_area), Some(PhysicalVector::zero()));
+    layout_area.children_size = PhysicalSize::new(100, 300);
+    assert_eq!(area.scroll_offset(&layout_area), Some(PhysicalVector::new(0, -200)));
 }
 
 /// A 200 × 100 scroll area holding five buttons, at the top left of a laid-out GUI. Returns the scroll area and the
@@ -118,9 +118,9 @@ fn both_scrollbars() {
     // the bottom.
     assert_eq!(
         gui.get_area(area).unwrap().content_rect,
-        Rect::new(Point::new(1, 1), Size::new(766, 566))
+        PhysicalRect::new(PhysicalPoint::new(1, 1), PhysicalSize::new(766, 566))
     );
-    let sliders: Vec<Rect> = gui
+    let sliders: Vec<PhysicalRect> = gui
         .nodes
         .values()
         .filter(|node| {
@@ -131,8 +131,14 @@ fn both_scrollbars() {
         .map(|node| node.area.content_rect)
         .collect();
     assert_eq!(sliders.len(), 2);
-    assert!(sliders.contains(&Rect::new(Point::new(767, 1), Size::new(32, 566))));
-    assert!(sliders.contains(&Rect::new(Point::new(1, 567), Size::new(766, 32))));
+    assert!(sliders.contains(&PhysicalRect::new(
+        PhysicalPoint::new(767, 1),
+        PhysicalSize::new(32, 566)
+    )));
+    assert!(sliders.contains(&PhysicalRect::new(
+        PhysicalPoint::new(1, 567),
+        PhysicalSize::new(766, 32)
+    )));
 }
 
 #[test]
@@ -194,4 +200,17 @@ fn wheel_goes_to_outer_area_if_inner_cant_scroll() {
     send(&mut gui, wheel_down(1.0));
     assert_eq!(inner_area.scroll(&gui).y, 0.0);
     assert!(outer_area.scroll(&gui).y > 0.0);
+}
+
+#[test]
+fn wheel_lines_are_logical() {
+    let mut gui = test_gui();
+    gui.set_scale_factor(2.0);
+    let (area, buttons) = scrolled_buttons(&mut gui);
+    // At 2x, the five buttons are 320 pixels in a 200-pixel area, so the content can scroll by 120 pixels, and one
+    // line is 96 pixels.
+    let first = gui.get_area(buttons[0]).unwrap().content_rect.center();
+    send(&mut gui, InputEvent::MouseMotion(first));
+    send(&mut gui, wheel_down(1.0));
+    assert_eq!(area.scroll(&gui).y, 0.8);
 }

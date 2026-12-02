@@ -191,7 +191,7 @@ fn stale_node_ids_do_nothing() {
     gui.set_style(deleted, Style::default());
     gui.add_child(parent, deleted);
     gui.add_child(deleted, parent);
-    gui.add_popup(deleted, Point::origin(), true);
+    gui.add_popup(deleted, PhysicalPoint::origin(), true);
     assert_eq!(children_of(&gui, parent), []);
     assert_eq!(gui.get_parent(parent), None);
     assert!(gui.popups.is_empty());
@@ -223,9 +223,9 @@ fn style_changes_request_layout() {
     gui.set_style(a, Style::default());
     assert!(gui.needs_layout());
     gui.layout();
-    gui.set_area(Rect::new(Point::origin(), Size::new(800, 600)));
+    gui.set_area(PhysicalRect::new(PhysicalPoint::origin(), PhysicalSize::new(800, 600)));
     assert!(!gui.needs_layout(), "the same area doesn't need layout");
-    gui.set_area(Rect::new(Point::origin(), Size::new(640, 480)));
+    gui.set_area(PhysicalRect::new(PhysicalPoint::origin(), PhysicalSize::new(640, 480)));
     assert!(gui.needs_layout());
 }
 
@@ -233,13 +233,13 @@ fn style_changes_request_layout() {
 fn popups() {
     let mut gui = test_gui();
     let log = Log::default();
-    let popup = Probe::create(&mut gui, &log, "popup", Size::new(50, 20), Probe::pass);
+    let popup = Probe::create(&mut gui, &log, "popup", PhysicalSize::new(50, 20), Probe::pass);
     gui.layout();
-    gui.add_popup(popup, Point::new(100, 200), false);
+    gui.add_popup(popup, PhysicalPoint::new(100, 200), false);
     // A popup is laid out at its measured size, at the given point.
     assert_eq!(
         gui.get_area(popup).unwrap().content_rect,
-        Rect::new(Point::new(100, 200), Size::new(50, 20))
+        PhysicalRect::new(PhysicalPoint::new(100, 200), PhysicalSize::new(50, 20))
     );
     gui.remove_popup(popup);
     assert!(gui.get_widget(popup).is_some(), "removing a popup doesn't delete it");
@@ -249,11 +249,11 @@ fn popups() {
 fn modal_popup_blocks_the_tree() {
     let mut gui = test_gui();
     let log = Log::default();
-    let under = Probe::create(&mut gui, &log, "under", Size::new(10, 10), Probe::block_over);
+    let under = Probe::create(&mut gui, &log, "under", PhysicalSize::new(10, 10), Probe::block_over);
     gui.add_child(gui.root(), under);
-    let popup = Probe::create(&mut gui, &log, "popup", Size::new(10, 10), Probe::pass);
+    let popup = Probe::create(&mut gui, &log, "popup", PhysicalSize::new(10, 10), Probe::pass);
     gui.layout();
-    gui.add_popup(popup, Point::new(100, 100), true);
+    gui.add_popup(popup, PhysicalPoint::new(100, 100), true);
     // The pointer is over `under`, but the popup is modal: it sees the event first, and everything below it sees the
     // event blocked. The event is consumed, so it isn't returned to the host.
     for _ in 0..2 {
@@ -280,13 +280,13 @@ fn modal_popup_blocks_the_tree() {
 fn popups_get_input_before_the_tree() {
     let mut gui = test_gui();
     let log = Log::default();
-    let under = Probe::create(&mut gui, &log, "under", Size::new(10, 10), Probe::block_over);
+    let under = Probe::create(&mut gui, &log, "under", PhysicalSize::new(10, 10), Probe::block_over);
     gui.add_child(gui.root(), under);
-    let first = Probe::create(&mut gui, &log, "first", Size::new(10, 10), Probe::pass);
-    let second = Probe::create(&mut gui, &log, "second", Size::new(10, 10), Probe::block_over);
+    let first = Probe::create(&mut gui, &log, "first", PhysicalSize::new(10, 10), Probe::pass);
+    let second = Probe::create(&mut gui, &log, "second", PhysicalSize::new(10, 10), Probe::block_over);
     gui.layout();
-    gui.add_popup(first, Point::new(0, 0), false);
-    gui.add_popup(second, Point::new(0, 0), false);
+    gui.add_popup(first, PhysicalPoint::new(0, 0), false);
+    gui.add_popup(second, PhysicalPoint::new(0, 0), false);
     send(&mut gui, motion(5, 5));
     // The most recent popup is on top, and blocks the widgets below it.
     let seen = log.borrow().iter().map(|s| (s.name, s.blocked)).collect::<Vec<_>>();
@@ -297,19 +297,28 @@ fn popups_get_input_before_the_tree() {
 fn popups_stay_inside_the_area() {
     let mut gui = test_gui();
     let log = Log::default();
-    let popup = Probe::create(&mut gui, &log, "popup", Size::new(50, 20), Probe::pass);
+    let popup = Probe::create(&mut gui, &log, "popup", PhysicalSize::new(50, 20), Probe::pass);
     gui.layout();
-    gui.add_popup(popup, Point::new(780, 590), false);
+    gui.add_popup(popup, PhysicalPoint::new(780, 590), false);
     let rect = |gui: &Gui| gui.get_area(popup).unwrap().content_rect;
-    assert_eq!(rect(&gui), Rect::new(Point::new(750, 580), Size::new(50, 20)));
+    assert_eq!(
+        rect(&gui),
+        PhysicalRect::new(PhysicalPoint::new(750, 580), PhysicalSize::new(50, 20))
+    );
     // When the area shrinks, the popup is moved back inside it.
-    gui.set_area(Rect::new(Point::origin(), Size::new(640, 480)));
+    gui.set_area(PhysicalRect::new(PhysicalPoint::origin(), PhysicalSize::new(640, 480)));
     gui.layout();
-    assert_eq!(rect(&gui), Rect::new(Point::new(590, 460), Size::new(50, 20)));
+    assert_eq!(
+        rect(&gui),
+        PhysicalRect::new(PhysicalPoint::new(590, 460), PhysicalSize::new(50, 20))
+    );
     // When it grows again, the popup returns to the point it was shown at.
-    gui.set_area(Rect::new(Point::origin(), Size::new(800, 600)));
+    gui.set_area(PhysicalRect::new(PhysicalPoint::origin(), PhysicalSize::new(800, 600)));
     gui.layout();
-    assert_eq!(rect(&gui), Rect::new(Point::new(750, 580), Size::new(50, 20)));
+    assert_eq!(
+        rect(&gui),
+        PhysicalRect::new(PhysicalPoint::new(750, 580), PhysicalSize::new(50, 20))
+    );
 }
 
 #[test]
@@ -317,7 +326,7 @@ fn deleting_modal_popup_is_safe() {
     let mut gui = test_gui();
     let popup = gui.create_node(Style::default());
     gui.layout();
-    gui.add_popup(popup, Point::new(100, 100), true);
+    gui.add_popup(popup, PhysicalPoint::new(100, 100), true);
     gui.delete(popup);
     // Neither input nor layout may touch the deleted node.
     send(&mut gui, motion(1, 1));
@@ -330,7 +339,7 @@ fn deleting_modal_popup_is_safe() {
 fn clear_removes_popups_and_capture() {
     let mut gui = test_gui();
     let popup = gui.create_node(Style::default());
-    gui.add_popup(popup, Point::new(100, 100), true);
+    gui.add_popup(popup, PhysicalPoint::new(100, 100), true);
     gui.captured = Some(popup);
     gui.clear();
     assert!(gui.popups.is_empty());
@@ -341,7 +350,7 @@ fn clear_removes_popups_and_capture() {
 fn detaching_releases_capture() {
     let mut gui = test_gui();
     let log = Log::default();
-    let captor = Probe::create(&mut gui, &log, "captor", Size::new(10, 10), Probe::block_over);
+    let captor = Probe::create(&mut gui, &log, "captor", PhysicalSize::new(10, 10), Probe::block_over);
     let parent = NodeBuilder::new().child(captor).build(&mut gui);
     gui.add_child(gui.root(), parent);
     gui.layout();

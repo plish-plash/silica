@@ -163,10 +163,10 @@ Layout runs in **integer physical pixels**.
 - Style values and theme metrics are written in integer logical units, and font sizes in logical units that may be fractional. Before measuring, each value is converted once to `round(value × scale)` physical pixels. A non-zero value is at least 1 pixel, so a 1-unit border never disappears.
 - Measuring, layout, `Area`, hit-testing and drawing all use the converted values. Pointer positions from the host are already in physical pixels. Text is shaped at its physical size, so the text that is measured is the text that is drawn.
 - Each value is rounded on its own, so sizes don't scale exactly: at 150%, a 1-unit gap is 2 pixels, not 1.5. This is deliberate. Sharp, consistent edges matter more than exact proportions.
-- Logical and physical sizes have different types (euclid unit parameters), so mixing them up is a compile-time error.
+- Logical and physical sizes have different types (euclid unit parameters), so mixing them up is a compile-time error. The types apps use for styles have no prefix (`Size`, `SideOffsets`), and physical ones do (`PhysicalSize`, `PhysicalRect`).
 - A change of scale factor converts every value again and lays out the whole tree, including reshaping text.
 
-> **Current state:** there is no scaling yet. Style values are used as physical pixels directly (Phase 4.3).
+> **Current state:** as described. Nine-slice images are drawn with their corners scaled, but from an atlas made for 100%, so they are magnified and slightly soft at higher scales. Themes will be able to provide images for other scales in the new theme format (Phase 5).
 
 ### Invalidation
 There are two kinds of invalidation:

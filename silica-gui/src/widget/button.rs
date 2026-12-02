@@ -53,7 +53,12 @@ impl ButtonState {
     /// is still over it; dragging off first cancels the click. Pressing `shortcut` activates it at once, and consumes
     /// the key event. Disabled widgets still consume pointer events over them, but never change state or react to
     /// their shortcut.
-    pub fn handle_input(&mut self, input: &GuiInput, shortcut: Option<Shortcut>, rect: Rect) -> ButtonStateInput {
+    pub fn handle_input(
+        &mut self,
+        input: &GuiInput,
+        shortcut: Option<Shortcut>,
+        rect: PhysicalRect,
+    ) -> ButtonStateInput {
         let pointer_over = input.pointer_over(rect);
         let shortcut_pressed = shortcut.is_some() && input.event == InputKind::Key(shortcut);
         let action = if shortcut_pressed || (input.event.is_pointer() && (pointer_over || input.captured)) {
@@ -663,14 +668,14 @@ impl<T: Clone + 'static> DropdownButton<T> {
             "dropdown selected index {selected_index} is out of range for {} options",
             options.len()
         );
-        let show_fn = EventFn::new(move |mut context: EventContext<Self>, rect: Rect| {
+        let show_fn = EventFn::new(move |mut context: EventContext<Self>, rect: PhysicalRect| {
             let dropdown = context.widget();
             let gui = context.gui();
             // An earlier handler may have deleted the dropdown.
             let Some(menu) = Self::create_menu(gui, dropdown) else {
                 return;
             };
-            gui.add_popup(menu, Point::new(rect.min_x(), rect.max_y()), true);
+            gui.add_popup(menu, PhysicalPoint::new(rect.min_x(), rect.max_y()), true);
             if let Some(dropdown) = gui.get_widget_mut(dropdown) {
                 dropdown.menu = Some(menu.into());
             }

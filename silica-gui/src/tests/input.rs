@@ -257,7 +257,7 @@ fn slider_drag_captures() {
     column_gui(&mut gui, &[slider.into()]);
     assert_eq!(
         gui.get_area(slider).unwrap().content_rect,
-        Rect::new(Point::origin(), Size::new(132, 32))
+        PhysicalRect::new(PhysicalPoint::origin(), PhysicalSize::new(132, 32))
     );
 
     send(&mut gui, motion(66, 16));
@@ -306,7 +306,7 @@ fn slider_without_travel() {
 fn dispatch_order() {
     let mut gui = test_gui();
     let log = Log::default();
-    let size = Size::new(10, 10);
+    let size = PhysicalSize::new(10, 10);
     let a1 = Probe::create(&mut gui, &log, "a1", size, Probe::pass);
     let a = Probe::create(&mut gui, &log, "a", size, Probe::pass);
     gui.add_child(a, a1);
@@ -326,7 +326,7 @@ fn dispatch_order() {
 fn block_marks_event_for_widgets_below() {
     let mut gui = test_gui();
     let log = Log::default();
-    let size = Size::new(50, 50);
+    let size = PhysicalSize::new(50, 50);
     let below = Probe::create(&mut gui, &log, "below", size, Probe::block_over);
     let above = Probe::create(&mut gui, &log, "above", size, Probe::block_over);
     let root = NodeBuilder::new()
@@ -384,7 +384,7 @@ fn overlapping_buttons_only_topmost_hovers() {
 fn press_captures_until_release() {
     let mut gui = test_gui();
     let log = Log::default();
-    let size = Size::new(10, 10);
+    let size = PhysicalSize::new(10, 10);
     let child = Probe::create(&mut gui, &log, "child", size, Probe::pass);
     let captor = Probe::create(&mut gui, &log, "captor", size, Probe::block_over);
     gui.add_child(captor, child);
@@ -419,7 +419,7 @@ fn press_captures_until_release() {
 fn passing_widgets_dont_capture() {
     let mut gui = test_gui();
     let log = Log::default();
-    let probe = Probe::create(&mut gui, &log, "probe", Size::new(10, 10), Probe::pass);
+    let probe = Probe::create(&mut gui, &log, "probe", PhysicalSize::new(10, 10), Probe::pass);
     column_gui(&mut gui, &[probe.into()]);
     send(&mut gui, motion(1, 1));
     send(&mut gui, press());
@@ -432,8 +432,8 @@ fn double_click() {
     let clicks = Rc::new(RefCell::new(Vec::new()));
     struct Clicks(Rc<RefCell<Vec<u32>>>);
     impl Widget for Clicks {
-        fn measure(&mut self, _available_space: SizeLimit) -> Size {
-            Size::new(10, 10)
+        fn measure(&mut self, _available_space: PhysicalSizeLimit, _scale: ScaleFactor) -> PhysicalSize {
+            PhysicalSize::new(10, 10)
         }
         fn input(&mut self, input: &GuiInput, _executor: &mut EventExecutor, _area: &Area) -> InputAction {
             if let InputKind::PointerDown { clicks, .. } = input.event {
@@ -465,14 +465,14 @@ fn double_click() {
 fn cursor_comes_from_the_widget_under_the_pointer() {
     struct Text;
     impl Widget for Text {
-        fn measure(&mut self, _available_space: SizeLimit) -> Size {
-            Size::new(20, 20)
+        fn measure(&mut self, _available_space: PhysicalSizeLimit, _scale: ScaleFactor) -> PhysicalSize {
+            PhysicalSize::new(20, 20)
         }
         fn input(&mut self, input: &GuiInput, _executor: &mut EventExecutor, area: &Area) -> InputAction {
             Probe::block_over(input, area)
         }
         fn draw(&mut self, _renderer: &mut render::GuiRenderer, _area: &Area) {}
-        fn cursor(&self, _pointer: Point, _area: &Area) -> CursorIcon {
+        fn cursor(&self, _pointer: PhysicalPoint, _area: &Area) -> CursorIcon {
             CursorIcon::Text
         }
     }
@@ -497,8 +497,8 @@ fn cursor_comes_from_the_widget_under_the_pointer() {
 fn hidden_nodes_get_no_input() {
     let mut gui = test_gui();
     let log = Log::default();
-    let visible = Probe::create(&mut gui, &log, "visible", Size::new(10, 10), Probe::pass);
-    let hidden = Probe::create(&mut gui, &log, "hidden", Size::new(10, 10), Probe::pass);
+    let visible = Probe::create(&mut gui, &log, "visible", PhysicalSize::new(10, 10), Probe::pass);
+    let hidden = Probe::create(&mut gui, &log, "hidden", PhysicalSize::new(10, 10), Probe::pass);
     gui.modify_style(hidden, |style| style.visibility = Visibility::Hidden);
     column_gui(&mut gui, &[visible.into(), hidden.into()]);
     send(&mut gui, motion(1, 1));
@@ -509,7 +509,7 @@ fn hidden_nodes_get_no_input() {
 fn overflowing_children_are_clipped() {
     let mut gui = test_gui();
     let log = Log::default();
-    let probe = Probe::create(&mut gui, &log, "probe", Size::new(20, 20), Probe::block_over);
+    let probe = Probe::create(&mut gui, &log, "probe", PhysicalSize::new(20, 20), Probe::block_over);
     let parent = NodeBuilder::new()
         .modify_style(|style| style.max_size = Size::new(10, 10).into())
         .child(probe)
@@ -529,7 +529,7 @@ fn overflowing_children_are_clipped() {
 fn unhandled_events_are_returned() {
     let mut gui = test_gui();
     let log = Log::default();
-    let probe = Probe::create(&mut gui, &log, "probe", Size::new(10, 10), Probe::pass);
+    let probe = Probe::create(&mut gui, &log, "probe", PhysicalSize::new(10, 10), Probe::pass);
     column_gui(&mut gui, &[probe.into()]);
     let (_, unhandled) = send(&mut gui, key(Modifiers::NONE, Key::Q));
     assert_eq!(unhandled, Some(key(Modifiers::NONE, Key::Q)));

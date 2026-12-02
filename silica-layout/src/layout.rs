@@ -40,7 +40,7 @@ impl GrowLimit {
 }
 
 /// The length of `size` along the horizontal axis if `horizontal` is true, otherwise along the vertical one.
-fn length(size: Size, horizontal: bool) -> i32 {
+fn length(size: PhysicalSize, horizontal: bool) -> i32 {
     if horizontal { size.width } else { size.height }
 }
 
@@ -105,12 +105,17 @@ impl Placement {
 }
 
 /// The rectangle, including margin, for a child placed in `space`.
-fn place_child<Id, Widget>(child: &Node<Id, Widget>, space: Rect, horizontal: Placement, vertical: Placement) -> Rect {
+fn place_child<Id, Widget>(
+    child: &Node<Id, Widget>,
+    space: PhysicalRect,
+    horizontal: Placement,
+    vertical: Placement,
+) -> PhysicalRect {
     let measured = child.area.measured_size;
-    let max = child.style.outer_max_size();
+    let max = child.metrics.outer_max_size();
     let (x, width) = horizontal.place(space.min_x(), space.width(), measured.width, max.width);
     let (y, height) = vertical.place(space.min_y(), space.height(), measured.height, max.height);
-    Rect::new(point2(x, y), size2(width, height))
+    PhysicalRect::new(point2(x, y), size2(width, height))
 }
 
 /// Main and cross placements, in horizontal and vertical order.
@@ -120,7 +125,7 @@ fn by_axis(main: Placement, cross: Placement, horizontal: bool) -> (Placement, P
 
 /// Moves the start of `rect` along the main axis to position a run of children that leaves `free` pixels unused and
 /// that has no child that grows.
-fn align_run(rect: &mut Rect, direction: Direction, main_align: Align, free: i32) {
+fn align_run(rect: &mut PhysicalRect, direction: Direction, main_align: Align, free: i32) {
     let free = free.max(0);
     let offset = match main_align {
         Align::End => free,
@@ -137,12 +142,13 @@ impl BoxLayout {
         nodes: &mut SlotMap<Id, Node<Id, Widget>>,
         children: &SecondaryMap<Id, Vec<Id>>,
         id: Id,
-        available_space: SizeLimit,
-    ) -> Size {
+        available_space: PhysicalSizeLimit,
+        scale: ScaleFactor,
+    ) -> PhysicalSize {
         let child_ids = participating(nodes, children, id);
         let style = &nodes[id].style;
         let horizontal = style.direction.horizontal();
-        let gaps = gaps(style.gap, child_ids.len());
+        let gaps = gaps(nodes[id].metrics.gap, child_ids.len());
         let main_space = available_space.axis(horizontal).shrink(gaps);
         let (growing, fixed): (Vec<Id>, Vec<Id>) = child_ids
             .iter()
@@ -150,7 +156,7 @@ impl BoxLayout {
             .partition(|child_id| nodes[*child_id].style.grow);
         let mut used = 0;
         let mut cross_size = 0;
-        let mut add = |child_size: Size| {
+        let mut add = |child_size: PhysicalSize| {
             used += length(child_size, horizontal);
             cross_size = cross_size.max(length(child_size, !horizontal));
         };
@@ -161,6 +167,7 @@ impl BoxLayout {
                 children,
                 child_id,
                 available_space.with_axis(horizontal, main_space),
+                scale,
             );
             fixed_used += length(child_size, horizontal);
             add(child_size);
@@ -173,20 +180,21 @@ impl BoxLayout {
                 children,
                 child_id,
                 available_space.with_axis(horizontal, limit),
+                scale,
             ));
         }
         let main_size = if child_ids.is_empty() { 0 } else { used + gaps };
         if horizontal {
-            Size::new(main_size, cross_size)
+            PhysicalSize::new(main_size, cross_size)
         } else {
-            Size::new(cross_size, main_size)
+            PhysicalSize::new(cross_size, main_size)
         }
     }
     pub fn layout<Id: Key, Widget: LayoutWidget>(
         nodes: &mut SlotMap<Id, Node<Id, Widget>>,
         children: &SecondaryMap<Id, Vec<Id>>,
         id: Id,
-        mut rect: Rect,
+        mut rect: PhysicalRect,
     ) -> BoolVector2D {
         let child_ids = participating(nodes, children, id);
         let style = &nodes[id].style;
@@ -194,7 +202,7 @@ impl BoxLayout {
         let horizontal = direction.horizontal();
         let main_align = style.main_align;
         let cross_align = style.cross_align;
-        let gap = style.gap;
+        let gap = nodes[id].metrics.gap;
         let mut used = gaps(gap, child_ids.len());
         let mut grow_count = 0;
         for child_id in child_ids.iter() {
@@ -246,11 +254,12 @@ impl StackLayout {
         nodes: &mut SlotMap<Id, Node<Id, Widget>>,
         children: &SecondaryMap<Id, Vec<Id>>,
         id: Id,
-        available_space: SizeLimit,
-    ) -> Size {
-        let mut size = Size::zero();
+        available_space: PhysicalSizeLimit,
+        scale: ScaleFactor,
+    ) -> PhysicalSize {
+        let mut size = PhysicalSize::zero();
         for child_id in participating(nodes, children, id) {
-            size = size.max(measure(nodes, children, child_id, available_space));
+            size = size.max(measure(nodes, children, child_id, available_space, scale));
         }
         size
     }
@@ -258,7 +267,7 @@ impl StackLayout {
         nodes: &mut SlotMap<Id, Node<Id, Widget>>,
         children: &SecondaryMap<Id, Vec<Id>>,
         id: Id,
-        rect: Rect,
+        rect: PhysicalRect,
     ) -> BoolVector2D {
         let style = &nodes[id].style;
         let horizontal = style.direction.horizontal();
@@ -292,16 +301,17 @@ impl GridLayout {
         nodes: &mut SlotMap<Id, Node<Id, Widget>>,
         children: &SecondaryMap<Id, Vec<Id>>,
         id: Id,
-        available_space: SizeLimit,
+        available_space: PhysicalSizeLimit,
         columns: usize,
-    ) -> Size {
+        scale: ScaleFactor,
+    ) -> PhysicalSize {
         let child_ids = participating(nodes, children, id);
         if child_ids.is_empty() {
-            return Size::zero();
+            return PhysicalSize::zero();
         }
         let style = &nodes[id].style;
         let horizontal = style.direction.horizontal();
-        let gap = style.gap;
+        let gap = nodes[id].metrics.gap;
         let columns = columns.min(child_ids.len());
         let rows = child_ids.len().div_ceil(columns);
         let main_gaps = gaps(gap, columns);
@@ -312,7 +322,13 @@ impl GridLayout {
         let mut measure_column = |nodes: &mut SlotMap<Id, Node<Id, Widget>>, column: usize, limit: Limit| {
             let mut column_size = 0;
             for child_id in child_ids[column..].iter().step_by(columns) {
-                let child_size = measure(nodes, children, *child_id, available_space.with_axis(horizontal, limit));
+                let child_size = measure(
+                    nodes,
+                    children,
+                    *child_id,
+                    available_space.with_axis(horizontal, limit),
+                    scale,
+                );
                 column_size = column_size.max(length(child_size, horizontal));
                 row_size = row_size.max(length(child_size, !horizontal));
             }
@@ -331,16 +347,16 @@ impl GridLayout {
         let main_size = used + main_gaps;
         let cross_size = row_size * rows as i32 + gaps(gap, rows);
         if horizontal {
-            Size::new(main_size, cross_size)
+            PhysicalSize::new(main_size, cross_size)
         } else {
-            Size::new(cross_size, main_size)
+            PhysicalSize::new(cross_size, main_size)
         }
     }
     pub fn layout<Id: Key, Widget: LayoutWidget>(
         nodes: &mut SlotMap<Id, Node<Id, Widget>>,
         children: &SecondaryMap<Id, Vec<Id>>,
         id: Id,
-        mut rect: Rect,
+        mut rect: PhysicalRect,
         columns: usize,
     ) -> BoolVector2D {
         let child_ids = participating(nodes, children, id);
@@ -352,7 +368,7 @@ impl GridLayout {
         let horizontal = direction.horizontal();
         let main_align = style.main_align;
         let cross_align = style.cross_align;
-        let gap = style.gap;
+        let gap = nodes[id].metrics.gap;
         let columns = columns.min(child_ids.len());
         let rows = child_ids.len().div_ceil(columns);
         // The column and row sizes are found again from the measured sizes, rather than stored while measuring, so

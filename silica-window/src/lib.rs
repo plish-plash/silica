@@ -32,7 +32,7 @@ mod gui;
 
 use std::sync::Arc;
 
-use silica_gui::{CursorIcon, Key as ShortcutKey, Modifiers, Point, PointerButton, Shortcut, WheelDelta};
+use silica_gui::{CursorIcon, Key as ShortcutKey, Modifiers, PhysicalPoint, PointerButton, Shortcut, WheelDelta};
 use silica_wgpu::{Context, SurfaceSize, wgpu};
 use winit::{
     application::ApplicationHandler,
@@ -253,6 +253,12 @@ pub trait App {
     /// The window was resized to `size` in physical pixels. Also called with the initial size right after
     /// [`start`](Self::start), before the first frame. A redraw follows.
     fn resize_window(&mut self, context: &Context, size: SurfaceSize);
+    /// The window's scale factor changed to `scale`, for example because it moved to a monitor with a different
+    /// scale. A resize and a redraw follow. The initial scale factor is `window.scale_factor()` in
+    /// [`start`](Self::start). The default does nothing.
+    fn scale_factor_changed(&mut self, scale: f64) {
+        let _ = scale;
+    }
     /// Handles an input event. Pointer positions are in physical pixels from the window's top left.
     fn input(&mut self, event: InputEvent) -> AppRequest;
     /// Draws a frame into `view` by recording into `encoder`. The host submits the encoder and presents the frame.
@@ -338,11 +344,15 @@ impl<T: App> ApplicationHandler for AppContainer<T> {
                 window.app.resize_window(&window.context, size);
                 window.window.request_redraw();
             }
+            WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
+                window.app.scale_factor_changed(scale_factor);
+                window.window.request_redraw();
+            }
             WindowEvent::RedrawRequested => {
                 request = window.render();
             }
             WindowEvent::CursorMoved { position, .. } => {
-                request = window.app.input(InputEvent::MouseMotion(Point::new(
+                request = window.app.input(InputEvent::MouseMotion(PhysicalPoint::new(
                     position.x as i32,
                     position.y as i32,
                 )));

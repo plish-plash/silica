@@ -7,14 +7,14 @@ use crate::{render::GuiRenderer, *};
 /// The scroll position of a [`ScrollArea`], shared with its scrollbars, and the sizes they need.
 #[derive(Default)]
 pub struct ScrollState {
-    position: Cell<Vector2D<f32, Pixel>>,
-    view: Cell<Size>,
-    content: Cell<Size>,
+    position: Cell<Vector2D<f32, Physical>>,
+    view: Cell<PhysicalSize>,
+    content: Cell<PhysicalSize>,
 }
 
 impl ScrollState {
     /// The scroll position on each axis, from 0 (start) to 1 (end).
-    pub fn position(&self) -> Vector2D<f32, Pixel> {
+    pub fn position(&self) -> Vector2D<f32, Physical> {
         self.position.get()
     }
     /// Sets the scroll position on one axis, clamped to 0 (start) to 1 (end).
@@ -99,7 +99,7 @@ impl Slider {
             };
             (view as f32 / content.max(1) as f32).min(1.0)
         });
-        ((visible * track as f32) as i32).max(Self::MIN_SIZE.height)
+        ((visible * track as f32) as i32).max(Self::MIN_SIZE.height.to_physical(area.scale))
     }
 
     /// The value, from 0 to 1. For a scrollbar, the scroll position on its axis.
@@ -157,16 +157,16 @@ impl Widget for Slider {
         let handle_rect = if self.vertical {
             let handle_pos =
                 area.content_rect.origin.y + (value * ((area.content_rect.size.height - handle_size) as f32)) as i32;
-            Rect::new(
-                Point::new(area.content_rect.origin.x, handle_pos),
-                Size::new(area.content_rect.size.width, handle_size),
+            PhysicalRect::new(
+                PhysicalPoint::new(area.content_rect.origin.x, handle_pos),
+                PhysicalSize::new(area.content_rect.size.width, handle_size),
             )
         } else {
             let handle_pos =
                 area.content_rect.origin.x + (value * ((area.content_rect.size.width - handle_size) as f32)) as i32;
-            Rect::new(
-                Point::new(handle_pos, area.content_rect.origin.y),
-                Size::new(handle_size, area.content_rect.size.height),
+            PhysicalRect::new(
+                PhysicalPoint::new(handle_pos, area.content_rect.origin.y),
+                PhysicalSize::new(handle_size, area.content_rect.size.height),
             )
         };
         renderer
@@ -197,9 +197,9 @@ pub struct ScrollArea {
 }
 
 impl ScrollArea {
-    /// How far one line of a mouse wheel scrolls, in pixels.
+    /// How far one line of a mouse wheel scrolls, in logical pixels.
     ///
-    /// ROADMAP Phase 4.3 converts this to physical pixels, and Phase 5 may move it into the theme's metrics.
+    /// Phase 5 may move this into the theme's metrics.
     pub const LINE_HEIGHT: f32 = 48.0;
 
     /// A scroll area widget, sharing its scroll position with `scroll`.
@@ -211,7 +211,7 @@ impl ScrollArea {
         &self.scroll
     }
     /// The scroll position on each axis, from 0 (start) to 1 (end).
-    pub fn scroll(&self) -> Vector2D<f32, Pixel> {
+    pub fn scroll(&self) -> Vector2D<f32, Physical> {
         self.scroll.position()
     }
     /// Sets the scroll position on one axis, from 0 (start) to 1 (end). The scrollbar follows.
@@ -233,17 +233,17 @@ impl Widget for ScrollArea {
         }
     }
     fn draw(&mut self, _renderer: &mut GuiRenderer, _area: &Area) {}
-    fn scroll_offset(&self, area: &Area) -> Option<Vector> {
+    fn scroll_offset(&self, area: &Area) -> Option<PhysicalVector> {
         // How far the content can move: zero on an axis where it fits.
-        let range = (area.content_rect.size.to_vector() - area.children_size.to_vector()).min(Vector::zero());
+        let range = (area.content_rect.size.to_vector() - area.children_size.to_vector()).min(PhysicalVector::zero());
         Some(self.scroll.position().component_mul(range.to_f32()).to_i32())
     }
     fn wheel(&mut self, delta: WheelDelta, executor: &mut EventExecutor, area: &Area) -> bool {
         let pixels = match delta {
-            WheelDelta::Lines(lines) => lines * Self::LINE_HEIGHT,
+            WheelDelta::Lines(lines) => lines * Self::LINE_HEIGHT.to_physical(area.scale),
             WheelDelta::Pixels(pixels) => pixels,
         };
-        let range = (area.children_size - area.content_rect.size).max(Size::zero());
+        let range = (area.children_size - area.content_rect.size).max(PhysicalSize::zero());
         let mut scrolled = false;
         for (delta, range, vertical) in [(pixels.x, range.width, false), (pixels.y, range.height, true)] {
             if delta != 0.0 && range > 0 {
@@ -262,7 +262,7 @@ impl Widget for ScrollArea {
 }
 impl WidgetId<ScrollArea> {
     /// The scroll position on each axis. Zero if the area has been deleted.
-    pub fn scroll(&self, gui: &Gui) -> Vector2D<f32, Pixel> {
+    pub fn scroll(&self, gui: &Gui) -> Vector2D<f32, Physical> {
         gui.get_widget(*self).map(|area| area.scroll()).unwrap_or_default()
     }
     /// Sets the scroll position on one axis. Does nothing if the area has been deleted. The scrollbar follows.

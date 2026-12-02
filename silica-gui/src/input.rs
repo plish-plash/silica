@@ -44,9 +44,9 @@ pub enum PointerButton {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum WheelDelta {
     /// In lines, as a mouse wheel reports it: usually 1 per notch.
-    Lines(Vector2D<f32, Pixel>),
+    Lines(Vector2D<f32, Physical>),
     /// In pixels, as a touchpad reports it.
-    Pixels(Vector2D<f32, Pixel>),
+    Pixels(Vector2D<f32, Physical>),
 }
 
 /// An input event passed to [`Gui::handle_input`], generic over the host's keyboard and mouse button events.
@@ -54,7 +54,7 @@ pub enum InputEvent<Keyboard, MouseButton> {
     /// A key was pressed or released.
     Keyboard(Keyboard),
     /// The pointer moved to this position, in the same coordinates as [`Gui::set_area`].
-    MouseMotion(Point),
+    MouseMotion(PhysicalPoint),
     /// The pointer left the window. Until the next `MouseMotion`, it is over no widget.
     MouseOut,
     /// A mouse button was pressed or released.
@@ -126,7 +126,7 @@ pub struct GuiInput {
     pub event: InputKind,
     /// The last known pointer position, in the layout coordinates of the widget receiving the event: the offsets of
     /// the scroll areas it is inside are already removed, so compare it with the widget's [`Area`] directly.
-    pub pointer: Point,
+    pub pointer: PhysicalPoint,
     /// The pointer isn't over this widget, whatever its position says: a widget above it already consumed the event,
     /// the pointer is outside a scroll area or clip region the widget is inside, the pointer is outside the window,
     /// a modal popup is open, or another widget has captured the pointer. Don't react to the event, but do clear
@@ -139,7 +139,7 @@ pub struct GuiInput {
 
 impl GuiInput {
     /// Whether the pointer is over `rect` (usually the widget's `area.content_rect`) and nothing blocks it.
-    pub fn pointer_over(&self, rect: Rect) -> bool {
+    pub fn pointer_over(&self, rect: PhysicalRect) -> bool {
         !self.blocked && rect.contains(self.pointer)
     }
 }
@@ -185,7 +185,7 @@ pub enum CursorIcon {
 pub(crate) struct Press {
     button: PointerButton,
     time: Instant,
-    position: Point,
+    position: PhysicalPoint,
     clicks: u32,
 }
 

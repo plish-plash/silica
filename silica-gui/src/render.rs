@@ -4,12 +4,12 @@ use bytemuck::{Pod, Zeroable};
 use euclid::{Box2D, point2, size2};
 use glyphon::TextRenderer;
 use silica_asset::Image;
-use silica_layout::{Point, Rect, Vector};
+use silica_layout::{PhysicalPoint, PhysicalRect, PhysicalVector, ScaleFactor};
 use silica_wgpu::{
     BatcherPipeline, Context, ImmediateBatcher, SurfaceSize, Texture, TextureConfig, UvRect, draw::DrawQuad, wgpu,
 };
 
-use crate::{Pixel, Rgba, theme::Theme};
+use crate::{Physical, Rgba, theme::Theme};
 
 /// A rectangle drawn by the GUI pipeline: a region of a texture, multiplied by a color.
 ///
@@ -18,7 +18,7 @@ use crate::{Pixel, Rgba, theme::Theme};
 #[repr(C)]
 pub struct Quad {
     /// The rectangle to fill, in layout coordinates.
-    pub rect: Box2D<i32, Pixel>,
+    pub rect: Box2D<i32, Physical>,
     /// The region of the texture to draw, or [`GuiRenderer::UV_WHITE`] for none.
     pub uv: UvRect,
     /// The color the texture is multiplied by (or the solid color).
@@ -27,7 +27,7 @@ pub struct Quad {
 
 impl Quad {
     /// The same quad moved by `offset`.
-    pub fn offset(mut self, offset: Vector) -> Self {
+    pub fn offset(mut self, offset: PhysicalVector) -> Self {
         self.rect = self.rect.translate(offset);
         self
     }
@@ -261,14 +261,14 @@ impl GuiResources {
 /// coordinates; `None` means nothing clips.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct ScrollRegion {
-    pub clip: Option<Rect>,
-    pub offset: Vector,
+    pub clip: Option<PhysicalRect>,
+    pub offset: PhysicalVector,
 }
 
 impl ScrollRegion {
     /// The scroll region inside a scroll area whose content box is `content_rect` (in layout coordinates, seen through
     /// `self`) and which offsets its children by `offset`. The clips intersect and the offsets add up.
-    pub fn enter(self, content_rect: Rect, offset: Vector) -> ScrollRegion {
+    pub fn enter(self, content_rect: PhysicalRect, offset: PhysicalVector) -> ScrollRegion {
         let clip = content_rect.translate(self.offset);
         let clip = match self.clip {
             Some(parent) => parent.intersection(&clip).unwrap_or_default(),
@@ -280,7 +280,7 @@ impl ScrollRegion {
         }
     }
     /// Whether `point`, in render target coordinates, is visible: inside the clip, if there is one.
-    pub fn contains(&self, point: Point) -> bool {
+    pub fn contains(&self, point: PhysicalPoint) -> bool {
         self.clip.is_none_or(|clip| clip.contains(point))
     }
 }
@@ -298,9 +298,14 @@ pub struct GuiRenderer<'a, 'b> {
     pub(crate) context: &'a Context,
     pub(crate) pass: &'a mut wgpu::RenderPass<'b>,
     pub(crate) scroll: Vec<ScrollRegion>,
+    pub(crate) scale: ScaleFactor,
 }
 
 impl GuiRenderer<'_, '_> {
+    /// The scale factor the GUI is drawn at. Themes and widgets convert their logical sizes with it.
+    pub fn scale(&self) -> ScaleFactor {
+        self.scale
+    }
     /// Texture coordinates that tell the shader to skip the texture and draw a solid color.
     pub const UV_WHITE: UvRect = UvRect::new(point2(-2.0, 0.0), point2(-2.0, 0.0));
     pub(crate) fn finish(&mut self) {
@@ -392,12 +397,12 @@ impl GuiRenderer<'_, '_> {
     fn region(&self) -> ScrollRegion {
         self.scroll.last().copied().unwrap_or_default()
     }
-    fn scroll_offset(&self) -> Vector {
+    fn scroll_offset(&self) -> PhysicalVector {
         self.region().offset
     }
     fn set_scissor_rect(&mut self) {
         let res = self.resources.text_resources.viewport.resolution();
-        let target = Rect::new(point2(0, 0), size2(res.width as i32, res.height as i32));
+        let target = PhysicalRect::new(point2(0, 0), size2(res.width as i32, res.height as i32));
         // Clamp to the render target, which wgpu requires, so the rectangle is never negative.
         let rect = match self.region().clip {
             Some(clip) => clip.intersection(&target).unwrap_or_default(),
@@ -414,7 +419,7 @@ impl GuiRenderer<'_, '_> {
     /// their clips; `offset` is added to theirs. [`Gui`](crate::Gui) calls this for widgets that return
     /// [`Widget::scroll_offset`](crate::Widget::scroll_offset), and pops any scroll areas a widget pushed after drawing
     /// its children.
-    pub fn push_scroll_area(&mut self, clip: Rect, offset: Vector) {
+    pub fn push_scroll_area(&mut self, clip: PhysicalRect, offset: PhysicalVector) {
         self.batcher.draw(self.pass, &self.resources.quad_pipeline);
         let region = self.region().enter(clip, offset);
         self.scroll.push(region);
@@ -427,8 +432,8 @@ impl GuiRenderer<'_, '_> {
         self.set_scissor_rect();
     }
 }
-impl DrawQuad<i32, Pixel> for GuiRenderer<'_, '_> {
-    fn draw_quad(&mut self, rect: Box2D<i32, Pixel>, uv: UvRect, color: Rgba) {
+impl DrawQuad<i32, Physical> for GuiRenderer<'_, '_> {
+    fn draw_quad(&mut self, rect: Box2D<i32, Physical>, uv: UvRect, color: Rgba) {
         self.draw_theme_quad(Quad { rect, uv, color });
     }
 }

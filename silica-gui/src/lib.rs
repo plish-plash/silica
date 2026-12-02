@@ -305,16 +305,19 @@ pub trait Upcast {
 /// theme rather than with literal colors (see DESIGN.md, Custom widgets).
 #[allow(unused)]
 pub trait Widget: Upcast + 'static {
-    /// Returns the size of the widget's content, given the space available for the node's content box. The node is at
-    /// least this size, and at least as large as its children.
+    /// Returns the size of the widget's content in physical pixels, given the space available for the node's content
+    /// box. The node is at least this size, and at least as large as its children.
+    ///
+    /// Convert the widget's own logical sizes, such as a font size, with [`ToPhysical`] at `scale`. Text is shaped
+    /// at its physical size, so the text that is measured is the text that is drawn.
     ///
     /// - It is called once per layout pass, and must return the same result for the same input.
     /// - An axis may be [`Limit::Unbounded`], and the widget must still return a finite size for it.
     /// - The final area may be larger or smaller than the size returned here.
     ///
     /// The default returns zero, so the node's size comes from its style and children.
-    fn measure(&mut self, available_space: SizeLimit) -> Size {
-        Size::zero()
+    fn measure(&mut self, available_space: PhysicalSizeLimit, scale: ScaleFactor) -> PhysicalSize {
+        PhysicalSize::zero()
     }
     /// Called once per layout pass with the node's final area, unless the node is hidden. Cache anything that depends
     /// on the final size here.
@@ -339,7 +342,7 @@ pub trait Widget: Upcast + 'static {
     /// `area.content_rect`, both when drawing and for pointer input. Offsets and clips of nested scroll areas combine.
     ///
     /// The default returns `None`: the children are neither moved nor clipped.
-    fn scroll_offset(&self, area: &Area) -> Option<Vector> {
+    fn scroll_offset(&self, area: &Area) -> Option<PhysicalVector> {
         None
     }
     /// Handles the mouse wheel, for a widget that scrolls. Returns whether it scrolled (or would have, but is already
@@ -354,7 +357,7 @@ pub trait Widget: Upcast + 'static {
     /// while the widget has captured the pointer. Asked after each pointer event the widget consumes.
     ///
     /// The default is [`CursorIcon::Default`].
-    fn cursor(&self, pointer: Point, area: &Area) -> CursorIcon {
+    fn cursor(&self, pointer: PhysicalPoint, area: &Area) -> CursorIcon {
         CursorIcon::Default
     }
 }
@@ -371,8 +374,8 @@ impl<T: Widget> Upcast for T {
     }
 }
 impl LayoutWidget for Box<dyn Widget> {
-    fn measure(&mut self, available_space: SizeLimit) -> Size {
-        Widget::measure(self.as_mut(), available_space)
+    fn measure(&mut self, available_space: PhysicalSizeLimit, scale: ScaleFactor) -> PhysicalSize {
+        Widget::measure(self.as_mut(), available_space, scale)
     }
     fn layout(&mut self, area: &Area) {
         Widget::layout(self.as_mut(), area)
@@ -427,7 +430,7 @@ pub type Node = silica_layout::Node<NodeId, Box<dyn Widget>>;
 /// A node shown above the tree, the point it was shown at, and whether it is modal.
 struct Popup {
     node: NodeId,
-    point: Point,
+    point: PhysicalPoint,
     modal: bool,
 }
 
@@ -468,7 +471,7 @@ pub struct Gui {
     root: NodeId,
     popups: Vec<Popup>,
     /// The last known pointer position.
-    pointer: Point,
+    pointer: PhysicalPoint,
     /// Whether the pointer is in the window: it has moved, and hasn't left since.
     pointer_inside: bool,
     /// The node that captured the pointer, until the primary button is released.
@@ -476,7 +479,8 @@ pub struct Gui {
     last_press: Option<input::Press>,
     double_click_time: std::time::Duration,
     cursor: CursorIcon,
-    layout_area: Rect,
+    layout_area: PhysicalRect,
+    scale: ScaleFactor,
     needs_layout: bool,
     needs_redraw: bool,
     batcher: Option<ImmediateBatcher<render::Quad>>,
@@ -499,13 +503,14 @@ impl Gui {
             children: SecondaryMap::new(),
             root,
             popups: Vec::new(),
-            pointer: Point::origin(),
+            pointer: PhysicalPoint::origin(),
             pointer_inside: false,
             captured: None,
             last_press: None,
             double_click_time: std::time::Duration::from_millis(500),
             cursor: CursorIcon::Default,
-            layout_area: Rect::zero(),
+            layout_area: PhysicalRect::zero(),
+            scale: ScaleFactor::identity(),
             needs_layout: false,
             needs_redraw: true,
             batcher: None,
@@ -706,7 +711,7 @@ impl Gui {
     /// outside it.
     ///
     /// Does nothing if the node has been deleted.
-    pub fn add_popup(&mut self, popup: impl Into<NodeId>, point: Point, modal: bool) {
+    pub fn add_popup(&mut self, popup: impl Into<NodeId>, point: PhysicalPoint, modal: bool) {
         let node = popup.into();
         if !self.nodes.contains_key(node) {
             return;
@@ -718,12 +723,12 @@ impl Gui {
     fn layout_popup(&mut self, index: usize) {
         let Popup { node, point, .. } = self.popups[index];
         let bounds = self.layout_area;
-        let size = measure(&mut self.nodes, &self.children, node, bounds.size.into()).min(bounds.size);
-        let origin = Point::new(
+        let size = measure(&mut self.nodes, &self.children, node, bounds.size.into(), self.scale).min(bounds.size);
+        let origin = PhysicalPoint::new(
             point.x.min(bounds.max_x() - size.width).max(bounds.min_x()),
             point.y.min(bounds.max_y() - size.height).max(bounds.min_y()),
         );
-        silica_layout::layout(&mut self.nodes, &self.children, node, Rect::new(origin, size));
+        silica_layout::layout(&mut self.nodes, &self.children, node, PhysicalRect::new(origin, size));
     }
     /// Stops showing `popup`. The node is not deleted.
     pub fn remove_popup(&mut self, popup: impl Into<NodeId>) {
@@ -792,8 +797,28 @@ impl Gui {
         self.exit_requested = true;
     }
 
+    /// The scale factor: how many physical pixels each logical pixel of a [`Style`] or theme metric is.
+    pub fn scale_factor(&self) -> ScaleFactor {
+        self.scale
+    }
+    /// Sets the scale factor, usually the window's (1.5 at 150%). If it changed, every style is converted to physical
+    /// pixels again, all text is reshaped at its new size, and the whole tree is laid out again.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `scale` isn't positive and finite.
+    pub fn set_scale_factor(&mut self, scale: f32) {
+        assert!(
+            scale.is_finite() && scale > 0.0,
+            "scale factor must be positive and finite, not {scale}"
+        );
+        if self.scale.get() != scale {
+            self.scale = ScaleFactor::new(scale);
+            self.needs_layout = true;
+        }
+    }
     /// Sets the rectangle the root is laid out in, usually the whole window in physical pixels.
-    pub fn set_area(&mut self, area: Rect) {
+    pub fn set_area(&mut self, area: PhysicalRect) {
         if self.layout_area != area {
             self.layout_area = area;
             self.needs_layout = true;
@@ -802,7 +827,14 @@ impl Gui {
     /// Lays out the tree if it has changed. [`render`](Self::render) calls this, so hosts rarely need to.
     pub fn layout(&mut self) {
         if self.needs_layout {
-            measure_and_layout(&mut self.nodes, &self.children, self.root, self.layout_area, false);
+            measure_and_layout(
+                &mut self.nodes,
+                &self.children,
+                self.root,
+                self.layout_area,
+                false,
+                self.scale,
+            );
             for index in 0..self.popups.len() {
                 self.layout_popup(index);
             }
@@ -834,7 +866,7 @@ impl Gui {
             draw_border(
                 renderer,
                 node.area.background_rect.to_box2d(),
-                node.style.border,
+                node.area.border,
                 GuiRenderer::UV_WHITE,
                 color,
             );
@@ -875,6 +907,7 @@ impl Gui {
             context,
             pass,
             scroll: Vec::new(),
+            scale: self.scale,
         };
         Self::render_node(self.root, &mut self.nodes, &self.children, &mut renderer);
         for popup in self.popups.iter() {
@@ -887,9 +920,9 @@ impl Gui {
 
     /// If the children of `node` are clipped to its content box, the offset they are moved by: the scroll offset of a
     /// widget that scrolls them, or zero for children that [overflowed](Area::overflowed).
-    fn children_offset(node: &Node) -> Option<Vector> {
+    fn children_offset(node: &Node) -> Option<PhysicalVector> {
         let scroll_offset = node.widget.as_ref().and_then(|widget| widget.scroll_offset(&node.area));
-        scroll_offset.or(node.area.overflowed.then(Vector::zero))
+        scroll_offset.or(node.area.overflowed.then(PhysicalVector::zero))
     }
     /// The region the children of `node` are seen through.
     fn child_region(node: &Node, region: ScrollRegion) -> ScrollRegion {
@@ -902,8 +935,8 @@ impl Gui {
     /// the pointer is over no widget.
     fn base_region(&self) -> ScrollRegion {
         ScrollRegion {
-            clip: (!self.pointer_inside).then(Rect::zero),
-            offset: Vector::zero(),
+            clip: (!self.pointer_inside).then(PhysicalRect::zero),
+            offset: PhysicalVector::zero(),
         }
     }
     /// The region `id` is seen through: the combination of the scroll areas among its ancestors.

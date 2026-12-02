@@ -25,7 +25,7 @@ fn theme() -> Rc<StandardTheme> {
 /// A GUI with the bundled light theme, laid out in an 800 × 600 area. No GPU device is needed.
 pub(crate) fn test_gui() -> Gui {
     let mut gui = Gui::new(theme());
-    gui.set_area(Rect::new(Point::origin(), Size::new(800, 600)));
+    gui.set_area(PhysicalRect::new(PhysicalPoint::origin(), PhysicalSize::new(800, 600)));
     gui
 }
 
@@ -83,7 +83,7 @@ impl PartialEq for Event {
 }
 
 pub(crate) fn motion(x: i32, y: i32) -> Event {
-    InputEvent::MouseMotion(Point::new(x, y))
+    InputEvent::MouseMotion(PhysicalPoint::new(x, y))
 }
 pub(crate) fn press() -> Event {
     InputEvent::MouseButton(Mouse {
@@ -146,7 +146,7 @@ pub(crate) type Log = Rc<RefCell<Vec<Seen>>>;
 /// A widget that records every event it sees, and responds with `respond`.
 pub(crate) struct Probe {
     name: &'static str,
-    size: Size,
+    size: PhysicalSize,
     log: Log,
     respond: fn(&GuiInput, &Area) -> InputAction,
 }
@@ -169,7 +169,7 @@ impl Probe {
         gui: &mut Gui,
         log: &Log,
         name: &'static str,
-        size: Size,
+        size: PhysicalSize,
         respond: fn(&GuiInput, &Area) -> InputAction,
     ) -> WidgetId<Probe> {
         gui.create_widget(
@@ -184,7 +184,7 @@ impl Probe {
     }
 }
 impl Widget for Probe {
-    fn measure(&mut self, _available_space: SizeLimit) -> Size {
+    fn measure(&mut self, _available_space: PhysicalSizeLimit, _scale: ScaleFactor) -> PhysicalSize {
         self.size
     }
     fn input(&mut self, input: &GuiInput, _executor: &mut EventExecutor, area: &Area) -> InputAction {
@@ -235,4 +235,60 @@ fn label_draws_text_wrapped_as_measured() {
     assert!(area.content_rect.width() <= 150);
     let drawn = gui.get_widget_mut(label).unwrap().drawn_size();
     assert_eq!(drawn, area.content_rect.size);
+}
+
+// Scaling
+
+#[test]
+fn scale_factor_change_requests_layout() {
+    let mut gui = test_gui();
+    draw(&mut gui);
+    gui.set_scale_factor(1.0);
+    assert!(!gui.needs_layout(), "the scale didn't change");
+    gui.set_scale_factor(1.5);
+    assert!(gui.needs_layout());
+}
+
+#[test]
+fn widgets_scale_with_the_gui() {
+    let mut gui = test_gui();
+    let label = Label::create(&mut gui, "Hello");
+    let button = Button::create(&mut gui, "OK", |_| {});
+    let root = NodeBuilder::new()
+        .modify_style(|style| {
+            style.direction = Direction::Column;
+            style.cross_align = Align::Start;
+        })
+        .child(label)
+        .child(button)
+        .build(&mut gui);
+    gui.set_root(root);
+    gui.layout();
+    let size = |gui: &Gui, node: NodeId| gui.get_area(node).unwrap().content_rect.size;
+    let label_1x = size(&gui, label.into());
+    assert_eq!(size(&gui, button.into()), PhysicalSize::new(128, 32));
+
+    gui.set_scale_factor(2.0);
+    gui.layout();
+    // The button's minimum size is in logical pixels.
+    assert_eq!(size(&gui, button.into()), PhysicalSize::new(256, 64));
+    // Text is shaped at twice the size, so it is about twice as large, give or take a pixel of rounding.
+    let label_2x = size(&gui, label.into());
+    assert!(
+        (label_2x.width - 2 * label_1x.width).abs() <= 2,
+        "{label_1x:?} at 2x is {label_2x:?}"
+    );
+    assert!(
+        (label_2x.height - 2 * label_1x.height).abs() <= 2,
+        "{label_1x:?} at 2x is {label_2x:?}"
+    );
+    // The label draws the text it measured.
+    let drawn = gui.get_widget_mut(label).unwrap().drawn_size();
+    assert_eq!(drawn, label_2x);
+}
+
+#[test]
+#[should_panic(expected = "scale factor must be positive")]
+fn zero_scale_factor_panics() {
+    test_gui().set_scale_factor(0.0);
 }

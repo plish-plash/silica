@@ -370,7 +370,7 @@ fn popups_request_redraw() {
     let mut gui = test_gui();
     let popup = Label::create(&mut gui, "Popup");
     draw(&mut gui);
-    gui.add_popup(popup, Point::origin(), false);
+    gui.add_popup(popup, PhysicalPoint::origin(), false);
     assert!(gui.needs_redraw());
     draw(&mut gui);
     gui.remove_popup(popup);

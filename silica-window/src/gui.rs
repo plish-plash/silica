@@ -1,7 +1,7 @@
 use std::{path::PathBuf, rc::Rc, sync::Arc};
 
 use silica_asset::DirectorySource;
-use silica_gui::{CursorIcon, Gui, NodeId, Point, Rect, render::GuiResources, theme::StandardTheme};
+use silica_gui::{CursorIcon, Gui, NodeId, PhysicalPoint, PhysicalRect, render::GuiResources, theme::StandardTheme};
 use silica_wgpu::{Context, SurfaceSize, wgpu};
 use winit::window::{Window, WindowAttributes};
 
@@ -26,6 +26,7 @@ impl<A: 'static> App for GuiApp<A> {
         let resources = GuiResources::new(context);
         let theme = StandardTheme::load(&mut DirectorySource::new(theme)).unwrap_or_else(|e| panic!("{e}"));
         let mut gui = Gui::new(Rc::new(theme));
+        gui.set_scale_factor(window.scale_factor() as f32);
         let root = build_gui(&mut gui);
         gui.set_root(root);
         GuiApp {
@@ -37,8 +38,12 @@ impl<A: 'static> App for GuiApp<A> {
         }
     }
     fn resize_window(&mut self, context: &Context, size: SurfaceSize) {
-        self.gui.set_area(Rect::new(Point::origin(), size.to_i32().cast_unit()));
+        self.gui
+            .set_area(PhysicalRect::new(PhysicalPoint::origin(), size.to_i32().cast_unit()));
         self.resources.surface_resize(context, size);
+    }
+    fn scale_factor_changed(&mut self, scale: f64) {
+        self.gui.set_scale_factor(scale as f32);
     }
     fn input(&mut self, event: InputEvent) -> AppRequest {
         let (executor, _) = self.gui.handle_input(event);

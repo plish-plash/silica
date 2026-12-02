@@ -180,7 +180,7 @@ These change callback signatures everywhere, so they come first.
 - [x] Activate buttons on **release** inside the widget, so dragging off cancels the click. This is a desktop convention silica should enforce.
   A widget that consumes a press of the primary button captures the pointer until release: it sees every pointer event first, with `GuiInput::captured` set, and everyone else sees them blocked. This replaces `InputAction::Grab`. Popup menus are now *modal* popups (`add_popup(…, modal)`): they see every event first while open, and the tree below sees it blocked.
 - [x] Mouse wheel: have `silica-window` produce `MouseWheel` events, and make `ScrollArea` handle them.
-  `WheelDelta` is in lines or pixels. The topmost widget under the pointer gets the event first, then its ancestors, through the new `Widget::wheel`, until a scroll area that can scroll takes it. The scroll area and its scrollbars share a `ScrollState`, so the scrollbar follows the wheel and `set_scroll`. One line is `ScrollArea::LINE_HEIGHT` (48) pixels, which Phase 4.3 must scale.
+  `WheelDelta` is in lines or pixels. The topmost widget under the pointer gets the event first, then its ancestors, through the new `Widget::wheel`, until a scroll area that can scroll takes it. The scroll area and its scrollbars share a `ScrollState`, so the scrollbar follows the wheel and `set_scroll`. One line is `ScrollArea::LINE_HEIGHT` (48) logical pixels.
 - [x] Double-click detection (`double_clicked` exists but is never set).
   `InputKind::PointerDown { clicks }` counts presses of the same button within `Gui::set_double_click_time` (500 ms by default) and 4 pixels. `Gui` reads the time with `web-time`, which works on the web too.
 - [x] Cursor icons (text beam, resize, pointer), requested by widgets and applied by the host.
@@ -189,9 +189,12 @@ These change callback signatures everywhere, so they come first.
   `GuiInput` now has the event (`InputKind`: key, pointer move, leave, down, up or wheel), the pointer position in the widget's coordinates, `blocked` and `captured`. `Gui` keeps the persistent state (pointer position, capture, previous press). `MouseButtonEvent::button` returns a `PointerButton` instead of `is_primary_button`.
 
 ### 4.3 HiDPI
-- [ ] Handle the scale factor by laying out in integer physical pixels (see DESIGN.md, Units and scaling). Convert each logical style value to `round(value × scale)` physical pixels (at least 1 for a non-zero value) before measuring, and convert again, then lay out, on `ScaleFactorChanged`.
-- [ ] Give logical and physical sizes separate euclid unit types: logical in `Style` and theme metrics, physical in `Area`, hit-testing and drawing.
-- [ ] Specify font sizes and theme metrics in logical units, and shape text at its physical size. Scale nine-slice insets, and load or rasterize nine-slice textures at an appropriate scale.
+- [x] Handle the scale factor by laying out in integer physical pixels (see DESIGN.md, Units and scaling). Convert each logical style value to `round(value × scale)` physical pixels (at least 1 for a non-zero value) before measuring, and convert again, then lay out, on `ScaleFactorChanged`.
+  `measure` converts each node's style with `ToPhysical` when it measures the node, and caches the result for `layout`. `Gui::set_scale_factor` requests layout when the scale changes; `silica-window` passes the window's scale at start and on `ScaleFactorChanged` (the new `App::scale_factor_changed`). `Area::scale` and `GuiRenderer::scale` give widgets and themes the scale for their own sizes, and `Area::border` is the physical border.
+- [x] Give logical and physical sizes separate euclid unit types: logical in `Style` and theme metrics, physical in `Area`, hit-testing and drawing.
+  The units are `Logical` and `Physical`. The aliases without a prefix (`Size`, `SideOffsets`, `Rect`, ...) are logical, since apps write styles, and the physical ones have a prefix (`PhysicalSize`, `PhysicalRect`, ...). `SizeLimit` is generic over its unit and logical by default, and `PhysicalSizeLimit` is the space offered while measuring. `Style::gap` is a plain `i32` in logical pixels. The split caught one real mix-up while it was being made: borders were drawn with the style's widths.
+- [x] Specify font sizes and theme metrics in logical units, and shape text at its physical size. Scale nine-slice insets, and load or rasterize nine-slice textures at an appropriate scale.
+  Label font sizes, widget minimum sizes, the slider handle, the wheel's line height and the theme's nine-slice insets and icons are logical. Labels reshape at the physical size when the scale changes. Scaled theme images sample half a texel inside their atlas rectangle, so the images next to them don't bleed in. Loading atlases made for other scales is moved to Phase 5, with the new theme format: the current themes only have 100% art, so for now it is magnified.
 
 ### 4.4 Focus and keyboard
 - [ ] A focus model: one focused widget, Tab and Shift+Tab traversal in tree order, and a visible focus indicator drawn by the theme.
@@ -233,6 +236,7 @@ See DESIGN.md, Theming, for the target design.
 - [ ] Theme extensions: apps load extension files on top of the base theme. A value can be a literal, a reference to another role, or a map of values for each variant.
 - [ ] Role sets: apps declare the roles they use, and theme loading fails with an error naming each missing role.
 - [ ] Define a new theme file format for the above, document it, and convert the light and dark themes.
+- [ ] Let themes provide images for several scales (or vector sources rasterized at the scale in use), and draw with the closest one, so nine-slices are sharp on HiDPI screens (moved from Phase 4.3). The light theme's button art already has an SVG source.
 - [ ] Move hard-coded metrics into the theme: button minimum size, label font sizes, slider handle size, padding, gaps.
 - [ ] Move the semantic color type out of `silica-layout` and into `silica-theme`. Replace `Style::background_color`, `border_color` and `border` with surface roles (`panel`, `group`, `popup`, `field`). `silica-layout` then no longer depends on `silica-color`.
 - [ ] Remove the ways around the theme from UI-building APIs (`Color::Custom`, `LabelBuilder::color`). Keep literal colors only in APIs where the color is content (an image or swatch, for example).

@@ -7,12 +7,13 @@
 //!
 //! # How layout works
 //!
-//! Layout runs in two passes over integer pixels, and visits each node once in each:
+//! Layout runs in two passes over integer physical pixels, and visits each node once in each:
 //!
-//! 1. [`measure`] runs bottom-up. Each node is offered some space as [`SizeLimit`], in which an axis may be unbounded.
-//!    Its size is the larger of its children's combined size and its widget's intrinsic size, clamped to
-//!    [`Style::min_size`] and [`Style::max_size`], plus its margin, border and padding. It is stored in
-//!    [`Area::measured_size`].
+//! 1. [`measure`] runs bottom-up. It first converts the node's [`Style`], which is in logical pixels, to physical
+//!    pixels at the scale factor (see [`ToPhysical`]). Each node is offered some space as [`PhysicalSizeLimit`], in
+//!    which an axis may be unbounded. Its size is the larger of its children's combined size and its widget's intrinsic
+//!    size, clamped to [`Style::min_size`] and [`Style::max_size`], plus its margin, border and padding. It is stored
+//!    in [`Area::measured_size`].
 //! 2. [`layout`] runs top-down. Each container gives its children rectangles according to its [`Layout`], and each node
 //!    stores its final rectangles in its [`Area`].
 //!
@@ -43,9 +44,9 @@
 //! use silica_layout::*;
 //! use slotmap::{DefaultKey, SecondaryMap, SlotMap};
 //!
-//! struct Fixed(Size);
+//! struct Fixed(PhysicalSize);
 //! impl LayoutWidget for Fixed {
-//!     fn measure(&mut self, _available_space: SizeLimit) -> Size {
+//!     fn measure(&mut self, _available_space: PhysicalSizeLimit, _scale: ScaleFactor) -> PhysicalSize {
 //!         self.0
 //!     }
 //!     fn layout(&mut self, _area: &Area) {}
@@ -62,17 +63,19 @@
 //!     },
 //!     None,
 //! ));
-//! let a = nodes.insert(Node::new(Style::default(), Some(Fixed(Size::new(100, 20)))));
-//! let b = nodes.insert(Node::new(Style::default(), Some(Fixed(Size::new(60, 20)))));
+//! let a = nodes.insert(Node::new(Style::default(), Some(Fixed(PhysicalSize::new(100, 20)))));
+//! let b = nodes.insert(Node::new(Style::default(), Some(Fixed(PhysicalSize::new(60, 20)))));
 //! children.insert(root, vec![a, b]);
 //!
-//! measure_and_layout(&mut nodes, &children, root, Rect::new(Point::zero(), Size::new(400, 300)), false);
+//! let area = PhysicalRect::new(PhysicalPoint::zero(), PhysicalSize::new(400, 300));
+//! measure_and_layout(&mut nodes, &children, root, area, false, ScaleFactor::identity());
 //!
-//! // The children are stacked vertically inside the padding, 4 pixels apart. The default cross alignment is
+//! // At 100% scale, logical and physical pixels are the same. The children are stacked vertically inside the
+//! // padding, 4 pixels apart. The default cross alignment is
 //! // `Stretch`, so both are as wide as the content box.
-//! assert_eq!(nodes[a].area.content_rect, Rect::new(Point::new(8, 8), Size::new(384, 20)));
-//! assert_eq!(nodes[b].area.content_rect, Rect::new(Point::new(8, 32), Size::new(384, 20)));
-//! assert_eq!(nodes[root].area.measured_size, Size::new(116, 60));
+//! assert_eq!(nodes[a].area.content_rect, PhysicalRect::new(PhysicalPoint::new(8, 8), PhysicalSize::new(384, 20)));
+//! assert_eq!(nodes[b].area.content_rect, PhysicalRect::new(PhysicalPoint::new(8, 32), PhysicalSize::new(384, 20)));
+//! assert_eq!(nodes[root].area.measured_size, PhysicalSize::new(116, 60));
 //! ```
 
 #![warn(missing_docs)]
@@ -89,20 +92,107 @@ use slotmap::{Key, SecondaryMap, SlotMap};
 
 use crate::layout::*;
 
-/// The unit of layout coordinates: whole pixels, with the origin at the top left and y pointing down.
-#[derive(Clone, Copy)]
-pub struct Pixel;
+/// The unit of [`Style`] values and theme metrics: logical pixels, which are [`ScaleFactor`] physical pixels each.
+/// At 100% scale, a logical pixel is a physical one. The types without a prefix ([`Size`], [`SideOffsets`], ...) use
+/// it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Logical;
 
-/// A position in layout coordinates.
-pub type Point = euclid::Point2D<i32, Pixel>;
-/// An offset in layout coordinates.
-pub type Vector = euclid::Vector2D<i32, Pixel>;
-/// A size in pixels.
-pub type Size = euclid::Size2D<i32, Pixel>;
-/// A rectangle in layout coordinates.
-pub type Rect = euclid::Rect<i32, Pixel>;
-/// Per-side widths (top, right, bottom, left), used for margin, border and padding.
-pub type SideOffsets = euclid::SideOffsets2D<i32, Pixel>;
+/// The unit of layout coordinates: whole physical pixels of the screen, with the origin at the top left and y pointing
+/// down. [`Area`]s, pointer positions, hit-testing and drawing use it, through the `Physical` types
+/// ([`PhysicalSize`], [`PhysicalRect`], ...).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Physical;
+
+/// A position in logical pixels.
+pub type Point = euclid::Point2D<i32, Logical>;
+/// An offset in logical pixels.
+pub type Vector = euclid::Vector2D<i32, Logical>;
+/// A size in logical pixels.
+pub type Size = euclid::Size2D<i32, Logical>;
+/// A rectangle in logical pixels.
+pub type Rect = euclid::Rect<i32, Logical>;
+/// Per-side widths (top, right, bottom, left) in logical pixels, used for margin, border and padding.
+pub type SideOffsets = euclid::SideOffsets2D<i32, Logical>;
+
+/// A position in layout coordinates, in physical pixels.
+pub type PhysicalPoint = euclid::Point2D<i32, Physical>;
+/// An offset in physical pixels.
+pub type PhysicalVector = euclid::Vector2D<i32, Physical>;
+/// A size in physical pixels.
+pub type PhysicalSize = euclid::Size2D<i32, Physical>;
+/// A rectangle in layout coordinates, in physical pixels.
+pub type PhysicalRect = euclid::Rect<i32, Physical>;
+/// Per-side widths (top, right, bottom, left) in physical pixels.
+pub type PhysicalSideOffsets = euclid::SideOffsets2D<i32, Physical>;
+
+/// How many physical pixels a logical pixel is: 1.5 at 150% scale.
+pub type ScaleFactor = euclid::Scale<f32, Logical, Physical>;
+
+/// Conversion from logical to physical pixels.
+///
+/// Each whole-pixel value is converted on its own to `round(value × scale)`, and a non-zero value is at least 1 pixel
+/// (or -1 for a negative one), so a 1-pixel border never disappears. Sizes don't scale exactly proportionally: at
+/// 150%, a 1-pixel gap becomes 2 pixels. Font sizes are `f32`, and are scaled without rounding. See DESIGN.md, Units
+/// and scaling.
+pub trait ToPhysical {
+    /// The value in physical pixels.
+    type Physical;
+    /// Converts `self` to physical pixels at `scale`.
+    fn to_physical(self, scale: ScaleFactor) -> Self::Physical;
+}
+
+impl ToPhysical for i32 {
+    type Physical = i32;
+    fn to_physical(self, scale: ScaleFactor) -> i32 {
+        let scaled = (self as f32 * scale.get()).round() as i32;
+        if scaled == 0 { self.signum() } else { scaled }
+    }
+}
+impl ToPhysical for f32 {
+    type Physical = f32;
+    fn to_physical(self, scale: ScaleFactor) -> f32 {
+        self * scale.get()
+    }
+}
+impl ToPhysical for Size {
+    type Physical = PhysicalSize;
+    fn to_physical(self, scale: ScaleFactor) -> PhysicalSize {
+        PhysicalSize::new(self.width.to_physical(scale), self.height.to_physical(scale))
+    }
+}
+impl ToPhysical for Vector {
+    type Physical = PhysicalVector;
+    fn to_physical(self, scale: ScaleFactor) -> PhysicalVector {
+        PhysicalVector::new(self.x.to_physical(scale), self.y.to_physical(scale))
+    }
+}
+impl ToPhysical for SideOffsets {
+    type Physical = PhysicalSideOffsets;
+    fn to_physical(self, scale: ScaleFactor) -> PhysicalSideOffsets {
+        PhysicalSideOffsets::new(
+            self.top.to_physical(scale),
+            self.right.to_physical(scale),
+            self.bottom.to_physical(scale),
+            self.left.to_physical(scale),
+        )
+    }
+}
+impl ToPhysical for Limit {
+    type Physical = Limit;
+    fn to_physical(self, scale: ScaleFactor) -> Limit {
+        match self {
+            Limit::Max(max) => Limit::Max(max.to_physical(scale)),
+            Limit::Unbounded => Limit::Unbounded,
+        }
+    }
+}
+impl ToPhysical for SizeLimit {
+    type Physical = PhysicalSizeLimit;
+    fn to_physical(self, scale: ScaleFactor) -> PhysicalSizeLimit {
+        PhysicalSizeLimit::new(self.width.to_physical(scale), self.height.to_physical(scale))
+    }
+}
 
 /// A limit on the size along one axis: at most a number of pixels, or unbounded.
 ///
@@ -155,25 +245,36 @@ impl Limit {
     }
 }
 
-/// A [`Limit`] on each axis: the space offered to a node while measuring, or a maximum size.
+/// A [`Limit`] on each axis: a maximum size, or the space offered to a node while measuring.
+///
+/// `U` is the unit: [`Logical`] (the default) for [`Style::max_size`], [`Physical`] for the space offered while
+/// measuring, which is [`PhysicalSizeLimit`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SizeLimit {
+pub struct SizeLimit<U = Logical> {
     /// The limit on the width.
     pub width: Limit,
     /// The limit on the height.
     pub height: Limit,
+    unit: PhantomData<U>,
 }
 
-impl SizeLimit {
+/// A [`SizeLimit`] in physical pixels: the space offered to a node or widget while measuring.
+pub type PhysicalSizeLimit = SizeLimit<Physical>;
+
+impl<U> SizeLimit<U> {
     /// No limit on either axis.
-    pub const UNBOUNDED: SizeLimit = SizeLimit::new(Limit::Unbounded, Limit::Unbounded);
+    pub const UNBOUNDED: SizeLimit<U> = SizeLimit::new(Limit::Unbounded, Limit::Unbounded);
 
     /// A size limit with the given width and height limits.
     pub const fn new(width: Limit, height: Limit) -> Self {
-        SizeLimit { width, height }
+        SizeLimit {
+            width,
+            height,
+            unit: PhantomData,
+        }
     }
     /// The limits after `size` is taken away from each axis, stopping at zero.
-    pub fn shrink(self, size: Size) -> Self {
+    pub fn shrink(self, size: euclid::Size2D<i32, U>) -> Self {
         SizeLimit::new(self.width.shrink(size.width), self.height.shrink(size.height))
     }
     /// The tighter limit on each axis.
@@ -181,12 +282,12 @@ impl SizeLimit {
         SizeLimit::new(self.width.min(other.width), self.height.min(other.height))
     }
     /// The limits raised to at least `size` on each axis.
-    pub fn at_least(self, size: Size) -> Self {
+    pub fn at_least(self, size: euclid::Size2D<i32, U>) -> Self {
         SizeLimit::new(self.width.at_least(size.width), self.height.at_least(size.height))
     }
     /// `size`, reduced to the limits on each axis.
-    pub fn clamp(self, size: Size) -> Size {
-        Size::new(self.width.clamp(size.width), self.height.clamp(size.height))
+    pub fn clamp(self, size: euclid::Size2D<i32, U>) -> euclid::Size2D<i32, U> {
+        euclid::Size2D::new(self.width.clamp(size.width), self.height.clamp(size.height))
     }
     /// Whether either axis is limited to zero pixels or fewer, so nothing fits.
     pub fn is_empty(self) -> bool {
@@ -207,9 +308,15 @@ impl SizeLimit {
     }
 }
 
-impl From<Size> for SizeLimit {
+impl<U> Default for SizeLimit<U> {
+    /// No limit on either axis.
+    fn default() -> Self {
+        Self::UNBOUNDED
+    }
+}
+impl<U> From<euclid::Size2D<i32, U>> for SizeLimit<U> {
     /// A limit of exactly `size` on each axis.
-    fn from(size: Size) -> Self {
+    fn from(size: euclid::Size2D<i32, U>) -> Self {
         SizeLimit::new(Limit::Max(size.width), Limit::Max(size.height))
     }
 }
@@ -285,12 +392,13 @@ impl Layout {
         nodes: &mut SlotMap<Id, Node<Id, Widget>>,
         children: &SecondaryMap<Id, Vec<Id>>,
         id: Id,
-        available_space: SizeLimit,
-    ) -> Size {
+        available_space: PhysicalSizeLimit,
+        scale: ScaleFactor,
+    ) -> PhysicalSize {
         match self {
-            Layout::Box => BoxLayout::measure(nodes, children, id, available_space),
-            Layout::Stack => StackLayout::measure(nodes, children, id, available_space),
-            Layout::Grid(columns) => GridLayout::measure(nodes, children, id, available_space, columns),
+            Layout::Box => BoxLayout::measure(nodes, children, id, available_space, scale),
+            Layout::Stack => StackLayout::measure(nodes, children, id, available_space, scale),
+            Layout::Grid(columns) => GridLayout::measure(nodes, children, id, available_space, columns, scale),
         }
     }
     /// Lays out the children of `id` in its content box `rect`, and returns on which axes they don't fit in it.
@@ -299,7 +407,7 @@ impl Layout {
         nodes: &mut SlotMap<Id, Node<Id, Widget>>,
         children: &SecondaryMap<Id, Vec<Id>>,
         id: Id,
-        rect: Rect,
+        rect: PhysicalRect,
     ) -> BoolVector2D {
         match self {
             Layout::Box => BoxLayout::layout(nodes, children, id, rect),
@@ -332,27 +440,27 @@ impl Direction {
     }
     /// Takes `length` pixels and a gap from the start of `rect` along the main axis, and returns the rectangle of
     /// those pixels, which has the whole cross size of `rect`.
-    fn layout_area(&self, rect: &mut Rect, length: i32, gap: i32) -> Rect {
+    fn layout_area(&self, rect: &mut PhysicalRect, length: i32, gap: i32) -> PhysicalRect {
         match self {
             Direction::Row => {
-                let area = Rect::new(rect.origin, size2(length, rect.height()));
+                let area = PhysicalRect::new(rect.origin, size2(length, rect.height()));
                 rect.origin.x += length + gap;
                 rect.size.width -= length + gap;
                 area
             }
             Direction::Column => {
-                let area = Rect::new(rect.origin, size2(rect.width(), length));
+                let area = PhysicalRect::new(rect.origin, size2(rect.width(), length));
                 rect.origin.y += length + gap;
                 rect.size.height -= length + gap;
                 area
             }
             Direction::RowReverse => {
                 rect.size.width -= length + gap;
-                Rect::new(point2(rect.max_x() + gap, rect.min_y()), size2(length, rect.height()))
+                PhysicalRect::new(point2(rect.max_x() + gap, rect.min_y()), size2(length, rect.height()))
             }
             Direction::ColumnReverse => {
                 rect.size.height -= length + gap;
-                Rect::new(point2(rect.min_x(), rect.max_y() + gap), size2(rect.width(), length))
+                PhysicalRect::new(point2(rect.min_x(), rect.max_y() + gap), size2(rect.width(), length))
             }
         }
     }
@@ -392,6 +500,9 @@ pub enum Align {
 /// [`grow`](Self::grow), [`align_self`](Self::align_self), margins, and so on) are read by the parent's layout. Fields
 /// that describe the children ([`layout`](Self::layout), [`direction`](Self::direction), [`gap`](Self::gap), the
 /// alignments) are read by the node's own layout.
+///
+/// Every length is in logical pixels ([`Logical`]), and is converted to physical pixels when the node is measured
+/// (see [`ToPhysical`]).
 ///
 /// Build one with struct update syntax: `Style { gap: 8, ..Default::default() }`.
 #[derive(Clone)]
@@ -433,8 +544,8 @@ pub struct Style {
     /// Alignment of the children across the main axis. A child can override it with
     /// [`align_self`](Self::align_self). See [`Layout`].
     pub cross_align: Align,
-    /// Space between adjacent children, in pixels. A negative gap makes children overlap; this is a workaround that
-    /// is planned to be removed.
+    /// Space between adjacent children, in logical pixels. A negative gap makes children overlap; this is a workaround
+    /// that is planned to be removed.
     pub gap: i32,
     /// Space outside the border. Nothing is drawn here.
     pub margin: SideOffsets,
@@ -450,24 +561,48 @@ impl Style {
     pub fn new() -> Self {
         Self::default()
     }
-    fn box_offsets(&self) -> SideOffsets {
+}
+
+/// The lengths of a [`Style`] converted to physical pixels, when its node is measured.
+#[derive(Debug, Default, Clone)]
+struct Metrics {
+    min_size: PhysicalSize,
+    max_size: PhysicalSizeLimit,
+    gap: i32,
+    margin: PhysicalSideOffsets,
+    border: PhysicalSideOffsets,
+    padding: PhysicalSideOffsets,
+}
+
+impl Metrics {
+    fn new(style: &Style, scale: ScaleFactor) -> Self {
+        Metrics {
+            min_size: style.min_size.to_physical(scale),
+            max_size: style.max_size.to_physical(scale),
+            gap: style.gap.to_physical(scale),
+            margin: style.margin.to_physical(scale),
+            border: style.border.to_physical(scale),
+            padding: style.padding.to_physical(scale),
+        }
+    }
+    fn box_offsets(&self) -> PhysicalSideOffsets {
         self.margin + self.border + self.padding
     }
-    fn box_size(&self) -> Size {
+    fn box_size(&self) -> PhysicalSize {
         let offsets = self.box_offsets();
-        Size::new(offsets.horizontal(), offsets.vertical())
+        PhysicalSize::new(offsets.horizontal(), offsets.vertical())
     }
-    fn apply_min_max(&self, size: Size) -> Size {
+    fn apply_min_max(&self, size: PhysicalSize) -> PhysicalSize {
         self.max_size.clamp(size.max(self.min_size))
     }
     /// The maximum size including margin, border and padding.
-    fn outer_max_size(&self) -> SizeLimit {
+    fn outer_max_size(&self) -> PhysicalSizeLimit {
         let box_size = self.box_size();
         let grow = |limit: Limit, pixels: i32| match limit {
             Limit::Max(max) => Limit::Max(max + pixels),
             Limit::Unbounded => Limit::Unbounded,
         };
-        SizeLimit::new(
+        PhysicalSizeLimit::new(
             grow(self.max_size.width, box_size.width),
             grow(self.max_size.height, box_size.height),
         )
@@ -496,16 +631,16 @@ impl Default for Style {
     }
 }
 
-/// The layout outputs of a node, written by [`measure`] and [`layout`].
-#[derive(Default, Clone)]
+/// The layout outputs of a node, written by [`measure`] and [`layout`], in physical pixels.
+#[derive(Clone)]
 pub struct Area {
     /// The combined size of the children, as measured by this node's [`Layout`]. Unlike
     /// [`measured_size`](Self::measured_size), this includes the full size on axes with [`Style::overflow`], so
     /// scroll areas use it to find how far they can scroll.
-    pub children_size: Size,
+    pub children_size: PhysicalSize,
     /// The size the node asked for, including margin, border and padding. Containers use it when laying out their
     /// children.
-    pub measured_size: Size,
+    pub measured_size: PhysicalSize,
     /// Whether the node is hidden: because its [`Style::visibility`] isn't [`Visibility::Visible`], or because it was
     /// given no more space than its margin, border and padding. Hidden nodes and their children are not drawn and
     /// don't receive input.
@@ -517,9 +652,15 @@ pub struct Area {
     /// children outside the content box should be clipped; `silica-gui` does this when drawing and for pointer input.
     pub overflowed: bool,
     /// The content box: where the widget draws and where children are placed.
-    pub content_rect: Rect,
+    pub content_rect: PhysicalRect,
     /// The padding box (the content box plus padding), where the background is drawn. The border surrounds it.
-    pub background_rect: Rect,
+    pub background_rect: PhysicalRect,
+    /// The width of the border on each side, in physical pixels: [`Style::border`] converted at
+    /// [`scale`](Self::scale).
+    pub border: PhysicalSideOffsets,
+    /// The scale factor the node was laid out at. Widgets use it to convert their own logical sizes, such as a
+    /// slider's handle, with [`ToPhysical`].
+    pub scale: ScaleFactor,
 }
 
 impl Area {
@@ -528,15 +669,31 @@ impl Area {
         Self::default()
     }
 }
+impl Default for Area {
+    /// An empty area at 100% scale.
+    fn default() -> Self {
+        Area {
+            children_size: PhysicalSize::zero(),
+            measured_size: PhysicalSize::zero(),
+            hidden: false,
+            overflowed: false,
+            content_rect: PhysicalRect::zero(),
+            background_rect: PhysicalRect::zero(),
+            border: PhysicalSideOffsets::zero(),
+            scale: ScaleFactor::identity(),
+        }
+    }
+}
 
 /// The part of a widget that takes part in layout.
 pub trait LayoutWidget {
-    /// Returns the size of the widget's content, given the space available for the content box.
+    /// Returns the size of the widget's content in physical pixels, given the space available for the content box
+    /// and the scale factor.
     ///
     /// - It is called once per layout pass, and must return the same result for the same input.
     /// - An axis may be [`Limit::Unbounded`], and the widget must still return a finite size for it.
     /// - The final [`Area`] may be larger or smaller than the size returned here.
-    fn measure(&mut self, available_space: SizeLimit) -> Size;
+    fn measure(&mut self, available_space: PhysicalSizeLimit, scale: ScaleFactor) -> PhysicalSize;
     /// Called once per layout pass with the node's final area, unless the node is hidden. Cache anything that
     /// depends on the final size here.
     fn layout(&mut self, area: &Area);
@@ -553,6 +710,7 @@ pub struct Node<Id, Widget> {
     pub area: Area,
     /// The widget, if any. Its measured size is combined with the children's (see [`measure`]).
     pub widget: Option<Widget>,
+    metrics: Metrics,
     _id: PhantomData<Id>,
 }
 
@@ -563,6 +721,7 @@ impl<Id, Widget> Node<Id, Widget> {
             style,
             area: Area::new(),
             widget,
+            metrics: Metrics::default(),
             _id: PhantomData,
         }
     }
@@ -573,6 +732,7 @@ impl<Id, Widget> Default for Node<Id, Widget> {
             style: Style::default(),
             area: Area::new(),
             widget: None,
+            metrics: Metrics::default(),
             _id: PhantomData,
         }
     }
@@ -581,27 +741,32 @@ impl<Id, Widget> Default for Node<Id, Widget> {
 /// Measures `id` and its subtree bottom-up, storing each node's [`Area::measured_size`] and
 /// [`Area::children_size`], and returns `id`'s measured size.
 ///
-/// `available_space` is the space the parent offers, including margin, border and padding. A
+/// `available_space` is the space the parent offers, including margin, border and padding. Each node's style is
+/// converted to physical pixels at `scale` here, before it is measured, and [`layout`] uses the converted values. A
 /// [collapsed](Visibility::Collapsed) node measures as zero, and its subtree isn't measured.
 pub fn measure<Id: Key, Widget: LayoutWidget>(
     nodes: &mut SlotMap<Id, Node<Id, Widget>>,
     children: &SecondaryMap<Id, Vec<Id>>,
     id: Id,
-    available_space: SizeLimit,
-) -> Size {
+    available_space: PhysicalSizeLimit,
+    scale: ScaleFactor,
+) -> PhysicalSize {
     let node = &mut nodes[id];
+    node.metrics = Metrics::new(&node.style, scale);
+    node.area.scale = scale;
     if node.style.visibility == Visibility::Collapsed {
-        node.area.measured_size = Size::zero();
-        node.area.children_size = Size::zero();
-        return Size::zero();
+        node.area.measured_size = PhysicalSize::zero();
+        node.area.children_size = PhysicalSize::zero();
+        return PhysicalSize::zero();
     }
     let style = &node.style;
-    let box_size = style.box_size();
+    let metrics = &node.metrics;
+    let box_size = metrics.box_size();
     let available_space = available_space
         .shrink(box_size)
-        .at_least(style.min_size)
-        .min(style.max_size);
-    let children_space = SizeLimit::new(
+        .at_least(metrics.min_size)
+        .min(metrics.max_size);
+    let children_space = PhysicalSizeLimit::new(
         if style.overflow.x {
             Limit::Unbounded
         } else {
@@ -613,14 +778,14 @@ pub fn measure<Id: Key, Widget: LayoutWidget>(
             available_space.height
         },
     );
-    let mut size = style.layout.measure(nodes, children, id, children_space);
+    let mut size = style.layout.measure(nodes, children, id, children_space, scale);
     let node = &mut nodes[id];
     node.area.children_size = size;
-    size = node.style.overflow.select_size(Size::zero(), size);
+    size = node.style.overflow.select_size(PhysicalSize::zero(), size);
     if let Some(widget) = node.widget.as_mut() {
-        size = size.max(widget.measure(available_space));
+        size = size.max(widget.measure(available_space, scale));
     }
-    size = node.style.apply_min_max(size) + box_size;
+    size = node.metrics.apply_min_max(size) + box_size;
     node.area.measured_size = size;
     size
 }
@@ -633,10 +798,10 @@ pub fn layout<Id: Key, Widget: LayoutWidget>(
     nodes: &mut SlotMap<Id, Node<Id, Widget>>,
     children: &SecondaryMap<Id, Vec<Id>>,
     id: Id,
-    mut rect: Rect,
+    mut rect: PhysicalRect,
 ) {
     let node = &mut nodes[id];
-    let box_offsets = node.style.box_offsets();
+    let box_offsets = node.metrics.box_offsets();
     if node.style.visibility == Visibility::Collapsed
         || rect.width() <= box_offsets.horizontal()
         || rect.height() <= box_offsets.vertical()
@@ -647,7 +812,8 @@ pub fn layout<Id: Key, Widget: LayoutWidget>(
     rect = rect.inner_rect(box_offsets);
     node.area.hidden = node.style.visibility == Visibility::Hidden;
     node.area.content_rect = rect;
-    node.area.background_rect = rect.outer_rect(node.style.padding);
+    node.area.background_rect = rect.outer_rect(node.metrics.padding);
+    node.area.border = node.metrics.border;
     if node.area.hidden {
         return;
     }
@@ -669,7 +835,8 @@ pub fn layout<Id: Key, Widget: LayoutWidget>(
         log::warn!("the children of node {id:?} don't fit in its content box {rect:?}, and are clipped");
     }
 }
-/// Measures and lays out `id` in `rect`, which includes the node's margin.
+/// Measures and lays out `id` in `rect`, which includes the node's margin, converting styles to physical pixels at
+/// `scale`.
 ///
 /// The node fills `rect`, up to its [`Style::max_size`]. If `shrink` is true, it gets its measured size at
 /// `rect.origin` instead, which is for sizing a window to its content: pass the largest size the window may have, and
@@ -678,14 +845,15 @@ pub fn measure_and_layout<Id: Key, Widget: LayoutWidget>(
     nodes: &mut SlotMap<Id, Node<Id, Widget>>,
     children: &SecondaryMap<Id, Vec<Id>>,
     id: Id,
-    mut rect: Rect,
+    mut rect: PhysicalRect,
     shrink: bool,
+    scale: ScaleFactor,
 ) {
-    let size = measure(nodes, children, id, rect.size.into());
+    let size = measure(nodes, children, id, rect.size.into(), scale);
     rect.size = if shrink {
         size
     } else {
-        nodes[id].style.outer_max_size().clamp(rect.size)
+        nodes[id].metrics.outer_max_size().clamp(rect.size)
     };
     layout(nodes, children, id, rect);
 }

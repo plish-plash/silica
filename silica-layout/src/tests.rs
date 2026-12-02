@@ -11,15 +11,15 @@ use crate::*;
 /// A widget with a fixed intrinsic size, which records what layout told it.
 #[derive(Default)]
 struct Fixed {
-    size: Size,
+    size: PhysicalSize,
     /// The `available_space` of the last `measure` call.
-    available: Option<SizeLimit>,
+    available: Option<PhysicalSizeLimit>,
     /// The content rect of the last `layout` call.
-    laid_out: Option<Rect>,
+    laid_out: Option<PhysicalRect>,
 }
 
 impl LayoutWidget for Fixed {
-    fn measure(&mut self, available_space: SizeLimit) -> Size {
+    fn measure(&mut self, available_space: PhysicalSizeLimit, _scale: ScaleFactor) -> PhysicalSize {
         self.available = Some(available_space);
         self.size
     }
@@ -44,7 +44,7 @@ impl Tree {
     }
     fn leaf_with(&mut self, style: Style, width: i32, height: i32) -> Id {
         let widget = Fixed {
-            size: Size::new(width, height),
+            size: PhysicalSize::new(width, height),
             ..Default::default()
         };
         self.nodes.insert(Node::new(style, Some(widget)))
@@ -52,15 +52,26 @@ impl Tree {
     fn leaf(&mut self, width: i32, height: i32) -> Id {
         self.leaf_with(Style::default(), width, height)
     }
-    /// Measures and lays out `root` filling a `width` × `height` area at the origin.
+    /// Measures and lays out `root` filling a `width` × `height` area at the origin, at 100% scale.
     fn layout(&mut self, root: Id, width: i32, height: i32) {
-        measure_and_layout(&mut self.nodes, &self.children, root, rect(0, 0, width, height), false);
+        self.layout_at(root, width, height, 1.0);
+    }
+    /// Measures and lays out `root` filling a `width` × `height` area at the origin, at `scale`.
+    fn layout_at(&mut self, root: Id, width: i32, height: i32, scale: f32) {
+        measure_and_layout(
+            &mut self.nodes,
+            &self.children,
+            root,
+            rect(0, 0, width, height),
+            false,
+            ScaleFactor::new(scale),
+        );
     }
     fn area(&self, id: Id) -> &Area {
         &self.nodes[id].area
     }
     /// The content rect of `id`.
-    fn rect(&self, id: Id) -> Rect {
+    fn rect(&self, id: Id) -> PhysicalRect {
         self.area(id).content_rect
     }
     fn widget(&self, id: Id) -> &Fixed {
@@ -68,8 +79,8 @@ impl Tree {
     }
 }
 
-fn rect(x: i32, y: i32, width: i32, height: i32) -> Rect {
-    Rect::new(Point::new(x, y), Size::new(width, height))
+fn rect(x: i32, y: i32, width: i32, height: i32) -> PhysicalRect {
+    PhysicalRect::new(PhysicalPoint::new(x, y), PhysicalSize::new(width, height))
 }
 
 fn style(f: impl FnOnce(&mut Style)) -> Style {
@@ -132,19 +143,19 @@ fn column_reverse() {
 #[test]
 fn box_measured_size() {
     let (tree, root, a, _) = two_children(style(|s| s.gap = 4));
-    assert_eq!(tree.area(root).measured_size, Size::new(54, 10));
-    assert_eq!(tree.area(a).measured_size, Size::new(20, 10));
+    assert_eq!(tree.area(root).measured_size, PhysicalSize::new(54, 10));
+    assert_eq!(tree.area(a).measured_size, PhysicalSize::new(20, 10));
 
     let (tree, root, _, _) = two_children(style(|s| {
         s.direction = Direction::Column;
         s.gap = 4;
     }));
-    assert_eq!(tree.area(root).measured_size, Size::new(30, 24));
+    assert_eq!(tree.area(root).measured_size, PhysicalSize::new(30, 24));
 }
 
 // Box layout: alignment
 
-fn main_aligned(direction: Direction, main_align: Align, width: i32) -> (Rect, Rect) {
+fn main_aligned(direction: Direction, main_align: Align, width: i32) -> (PhysicalRect, PhysicalRect) {
     let mut tree = Tree::default();
     let a = tree.leaf(20, 10);
     let b = tree.leaf(30, 10);
@@ -225,7 +236,7 @@ fn main_align_reverse() {
     );
 }
 
-fn cross_aligned(direction: Direction, cross_align: Align, height: i32) -> Rect {
+fn cross_aligned(direction: Direction, cross_align: Align, height: i32) -> PhysicalRect {
     let mut tree = Tree::default();
     let a = tree.leaf(20, 10);
     let root = tree.container(
@@ -342,7 +353,7 @@ fn min_size() {
     let empty = tree.container(style(|s| s.min_size = Size::new(15, 5)), &[]);
     let root = tree.container(style(|s| s.cross_align = Align::Start), &[a, empty]);
     tree.layout(root, 100, 50);
-    assert_eq!(tree.area(a).measured_size, Size::new(40, 30));
+    assert_eq!(tree.area(a).measured_size, PhysicalSize::new(40, 30));
     assert_eq!(tree.rect(a), rect(0, 0, 40, 30));
     assert_eq!(tree.rect(empty), rect(40, 0, 15, 5));
 }
@@ -361,10 +372,10 @@ fn max_size() {
     let root = tree.container(style(|s| s.cross_align = Align::Start), &[a]);
     tree.layout(root, 100, 50);
     // The content box is clamped, then the padding is added.
-    assert_eq!(tree.area(a).measured_size, Size::new(19, 9));
+    assert_eq!(tree.area(a).measured_size, PhysicalSize::new(19, 9));
     assert_eq!(tree.rect(a), rect(2, 2, 15, 5));
     // The widget is offered at most the maximum size.
-    assert_eq!(tree.widget(a).available, Some(Size::new(15, 5).into()));
+    assert_eq!(tree.widget(a).available, Some(PhysicalSize::new(15, 5).into()));
 }
 
 #[test]
@@ -377,8 +388,8 @@ fn max_size_limits_children() {
     );
     let root = tree.container(style(|s| s.cross_align = Align::Start), &[parent]);
     tree.layout(root, 100, 50);
-    assert_eq!(tree.area(parent).measured_size, Size::new(50, 10));
-    assert_eq!(tree.area(parent).children_size, Size::new(80, 10));
+    assert_eq!(tree.area(parent).measured_size, PhysicalSize::new(50, 10));
+    assert_eq!(tree.area(parent).children_size, PhysicalSize::new(80, 10));
 }
 
 #[test]
@@ -394,11 +405,11 @@ fn margin_border_padding() {
         10,
     );
     tree.layout(root, 100, 50);
-    assert_eq!(tree.area(root).measured_size, Size::new(32, 22));
+    assert_eq!(tree.area(root).measured_size, PhysicalSize::new(32, 22));
     assert_eq!(tree.rect(root), rect(6, 6, 88, 38));
     assert_eq!(tree.area(root).background_rect, rect(3, 3, 94, 44));
     // The widget is offered the space inside the box.
-    assert_eq!(tree.widget(root).available, Some(Size::new(88, 38).into()));
+    assert_eq!(tree.widget(root).available, Some(PhysicalSize::new(88, 38).into()));
 }
 
 #[test]
@@ -450,8 +461,8 @@ fn overflow() {
     assert_eq!(tree.rect(scroll), rect(0, 0, 20, 50));
     // On the overflowing axis, the children don't count towards the measured size, but do count towards
     // `children_size`.
-    assert_eq!(tree.area(scroll).measured_size, Size::new(20, 0));
-    assert_eq!(tree.area(scroll).children_size, Size::new(20, 120));
+    assert_eq!(tree.area(scroll).measured_size, PhysicalSize::new(20, 0));
+    assert_eq!(tree.area(scroll).children_size, PhysicalSize::new(20, 120));
     // Children are measured with unbounded space on that axis, and laid out past the end of the parent.
     assert_eq!(tree.widget(children[0]).available.unwrap().height, Limit::Unbounded);
     assert_eq!(tree.rect(children[2]), rect(0, 80, 20, 40));
@@ -482,10 +493,10 @@ fn collapsed_node_takes_no_space_or_gaps() {
     let root = tree.container(style(|s| s.gap = 5), &[a, collapsed, b]);
     tree.layout(root, 100, 50);
     assert!(tree.area(collapsed).hidden);
-    assert_eq!(tree.area(collapsed).measured_size, Size::zero());
+    assert_eq!(tree.area(collapsed).measured_size, PhysicalSize::zero());
     assert_eq!(tree.widget(inner).laid_out, None);
     // One gap, between `a` and `b`.
-    assert_eq!(tree.area(root).measured_size, Size::new(55, 10));
+    assert_eq!(tree.area(root).measured_size, PhysicalSize::new(55, 10));
     assert_eq!(tree.rect(b), rect(25, 0, 30, 50));
 }
 
@@ -525,7 +536,7 @@ fn stack_measures_largest_child() {
     let b = tree.leaf(30, 5);
     let root = tree.container(style(|s| s.layout = Layout::Stack), &[a, b]);
     tree.layout(root, 100, 50);
-    assert_eq!(tree.area(root).measured_size, Size::new(30, 10));
+    assert_eq!(tree.area(root).measured_size, PhysicalSize::new(30, 10));
     // Both children fill the stack by default.
     assert_eq!(tree.rect(a), rect(0, 0, 100, 50));
     assert_eq!(tree.rect(b), rect(0, 0, 100, 50));
@@ -592,7 +603,7 @@ fn grid_uneven_columns_and_partial_last_row() {
     );
     tree.layout(root, 100, 50);
     // Each column is as wide as its widest child: 20 and 30. There are three rows, the last one partial.
-    assert_eq!(tree.area(root).measured_size, Size::new(52, 34));
+    assert_eq!(tree.area(root).measured_size, PhysicalSize::new(52, 34));
     assert_eq!(tree.rect(children[0]), rect(0, 0, 20, 10));
     assert_eq!(tree.rect(children[1]), rect(22, 0, 30, 10));
     assert_eq!(tree.rect(children[2]), rect(0, 12, 20, 10));
@@ -647,7 +658,7 @@ fn grid_column_direction() {
     );
     tree.layout(root, 100, 50);
     // With a column direction, the "columns" run down the page, and children fill them top to bottom.
-    assert_eq!(tree.area(root).measured_size, Size::new(20, 20));
+    assert_eq!(tree.area(root).measured_size, PhysicalSize::new(20, 20));
     assert_eq!(tree.rect(children[0]), rect(0, 0, 10, 10));
     assert_eq!(tree.rect(children[1]), rect(0, 10, 10, 10));
     assert_eq!(tree.rect(children[2]), rect(10, 0, 10, 10));
@@ -661,7 +672,7 @@ fn grid_row_fits_tallest_child() {
     let b = tree.leaf(10, 30);
     let root = tree.container(style(|s| s.layout = Layout::Grid(2)), &[a, b]);
     tree.layout(root, 100, 50);
-    assert_eq!(tree.area(root).measured_size, Size::new(20, 30));
+    assert_eq!(tree.area(root).measured_size, PhysicalSize::new(20, 30));
     assert_eq!(tree.rect(b).height(), 30);
 }
 
@@ -670,7 +681,7 @@ fn grid_row_fits_tallest_child() {
 #[test]
 fn negative_gap_overlaps_children() {
     let (tree, root, a, b) = two_children(style(|s| s.gap = -5));
-    assert_eq!(tree.area(root).measured_size, Size::new(45, 10));
+    assert_eq!(tree.area(root).measured_size, PhysicalSize::new(45, 10));
     assert_eq!(tree.rect(a), rect(0, 0, 20, 50));
     assert_eq!(tree.rect(b), rect(15, 0, 30, 50));
 }
@@ -685,7 +696,7 @@ fn zero_size_child_gets_gaps() {
     let root = tree.container(style(|s| s.gap = 5), &[a, b]);
     tree.layout(root, 100, 50);
     // Measuring and layout agree: one gap after the empty child.
-    assert_eq!(tree.area(root).measured_size, Size::new(25, 10));
+    assert_eq!(tree.area(root).measured_size, PhysicalSize::new(25, 10));
     assert_eq!(tree.rect(b), rect(5, 0, 20, 50));
 }
 
@@ -713,7 +724,7 @@ fn unbounded_survives_box_model() {
     tree.layout(scroll, 100, 50);
     assert_eq!(
         tree.widget(a).available,
-        Some(SizeLimit::new(Limit::Max(84), Limit::Unbounded))
+        Some(PhysicalSizeLimit::new(Limit::Max(84), Limit::Unbounded))
     );
 }
 
@@ -920,9 +931,65 @@ fn grid_keeps_measured_sizes() {
     let c = tree.leaf(20, 5);
     let root = tree.container(style(|s| s.layout = Layout::Grid(2)), &[a, b, c]);
     tree.layout(root, 100, 50);
-    assert_eq!(tree.area(a).measured_size, Size::new(10, 10));
-    assert_eq!(tree.area(c).measured_size, Size::new(20, 5));
+    assert_eq!(tree.area(a).measured_size, PhysicalSize::new(10, 10));
+    assert_eq!(tree.area(c).measured_size, PhysicalSize::new(20, 5));
     // Each child is still laid out in its cell.
     assert_eq!(tree.rect(a), rect(0, 0, 20, 10));
     assert_eq!(tree.rect(c), rect(0, 10, 20, 10));
+}
+
+// Scaling
+
+#[test]
+fn logical_values_round_to_physical_pixels() {
+    let scale = ScaleFactor::new(1.5);
+    assert_eq!(0.to_physical(scale), 0);
+    // 1.5 rounds up, and 2.25 down.
+    assert_eq!(1.to_physical(scale), 2);
+    assert_eq!(3.to_physical(ScaleFactor::new(0.75)), 2);
+    assert_eq!((-1).to_physical(scale), -2);
+    // A non-zero value never disappears.
+    assert_eq!(1.to_physical(ScaleFactor::new(0.25)), 1);
+    assert_eq!((-1).to_physical(ScaleFactor::new(0.25)), -1);
+    assert_eq!(
+        SideOffsets::new(1, 2, 3, 4).to_physical(scale),
+        PhysicalSideOffsets::new(2, 3, 5, 6)
+    );
+    assert_eq!(
+        SizeLimit::new(Limit::Max(10), Limit::Unbounded).to_physical(scale),
+        PhysicalSizeLimit::new(Limit::Max(15), Limit::Unbounded)
+    );
+}
+
+#[test]
+fn style_is_scaled_before_measuring() {
+    let mut tree = Tree::default();
+    // The widget's intrinsic size is already physical, so it isn't scaled.
+    let a = tree.leaf_with(style(|s| s.min_size = Size::new(10, 10)), 5, 30);
+    let b = tree.leaf(20, 20);
+    let root = tree.container(
+        style(|s| {
+            s.direction = Direction::Column;
+            s.cross_align = Align::Start;
+            s.gap = 1;
+            s.padding = SideOffsets::new_all_same(4);
+            s.border = SideOffsets::new_all_same(1);
+        }),
+        &[a, b],
+    );
+    tree.layout_at(root, 200, 200, 1.5);
+    // Border 2, padding 6, gap 2, and `a`'s minimum size 15 × 15.
+    assert_eq!(tree.rect(a), rect(8, 8, 15, 30));
+    assert_eq!(tree.rect(b), rect(8, 40, 20, 20));
+    assert_eq!(tree.area(root).border, PhysicalSideOffsets::new_all_same(2));
+    assert_eq!(tree.area(root).background_rect, rect(2, 2, 196, 196));
+    assert_eq!(tree.area(a).scale, ScaleFactor::new(1.5));
+}
+
+#[test]
+fn max_size_is_scaled() {
+    let mut tree = Tree::default();
+    let root = tree.leaf_with(style(|s| s.max_size = Size::new(30, 20).into()), 10, 10);
+    tree.layout_at(root, 100, 100, 2.0);
+    assert_eq!(tree.rect(root), rect(0, 0, 60, 40));
 }

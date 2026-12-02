@@ -76,6 +76,13 @@ pub fn draw_border<U>(
     }
 }
 
+/// `uv` moved half a texel inwards on each side, so that linear filtering of a magnified image doesn't sample the
+/// texels around it.
+pub fn half_texel_inside(uv: UvRect, texture_size: TextureSize) -> UvRect {
+    let half = vec2(0.5 / texture_size.width as f32, 0.5 / texture_size.height as f32);
+    UvRect::new(uv.min + half, uv.max - half)
+}
+
 /// An image that stretches to any size without distorting its corners.
 ///
 /// The image is split by its insets into a 3x3 grid. When it is drawn, the corners keep their size, the edges stretch
@@ -86,6 +93,7 @@ pub struct NineSlice<U> {
     uv_outer: UvRect,
     uv_inner: UvRect,
     insets: SideOffsets2D<i32, U>,
+    texture_size: TextureSize,
 }
 
 impl<U> NineSlice<U> {
@@ -103,7 +111,30 @@ impl<U> NineSlice<U> {
                 insets.bottom as i32,
                 insets.left as i32,
             ),
+            texture_size,
         }
+    }
+    /// The nine-slice drawn `scale` times larger: its corners are `round(inset × scale)` pixels (at least 1 for a
+    /// non-zero inset), and the texture is magnified to fit.
+    ///
+    /// At any scale but 1, the outer edge samples half a texel inside the image, so that filtering doesn't blend in the
+    /// texels next to it in the texture.
+    pub fn scaled(mut self, scale: f32) -> Self {
+        if scale == 1.0 {
+            return self;
+        }
+        let side = |inset: i32| {
+            let scaled = (inset as f32 * scale).round() as i32;
+            if inset > 0 { scaled.max(1) } else { scaled }
+        };
+        self.insets = SideOffsets2D::new(
+            side(self.insets.top),
+            side(self.insets.right),
+            side(self.insets.bottom),
+            side(self.insets.left),
+        );
+        self.uv_outer = half_texel_inside(self.uv_outer, self.texture_size);
+        self
     }
     /// Draws the nine-slice stretched over `rect`, tinted with `color`.
     pub fn draw(&self, drawer: &mut impl DrawQuad<i32, U>, rect: Box2D<i32, U>, color: Rgba) {

@@ -7,16 +7,16 @@ use crate::{render::GuiRenderer, *};
 /// Extra methods for glyphon text buffers.
 pub trait BufferExt {
     /// The size of the shaped text: the widest line by the total height of the lines, rounded up.
-    fn text_size(&self) -> Size;
+    fn text_size(&self) -> PhysicalSize;
 }
 
 impl BufferExt for Buffer {
-    fn text_size(&self) -> Size {
+    fn text_size(&self) -> PhysicalSize {
         let (width, total_lines) = self.layout_runs().fold((0.0, 0usize), |(width, total_lines), run| {
             (run.line_w.max(width), total_lines + 1)
         });
         let height = (total_lines as f32) * self.metrics().line_height;
-        Size::new(width.ceil() as i32, height.ceil() as i32)
+        PhysicalSize::new(width.ceil() as i32, height.ceil() as i32)
     }
 }
 
@@ -68,7 +68,7 @@ impl<'a> LabelBuilder<'a> {
         self.node = self.node.parent(parent);
         self
     }
-    /// Sets the font size in pixels. The default is 18.
+    /// Sets the font size in logical pixels. The default is 18.
     pub fn font_size(mut self, font_size: f32) -> Self {
         self.font_size = font_size;
         self
@@ -135,13 +135,17 @@ pub struct Label {
     font_system: FontSystem,
     text_renderer: Option<TextRenderer>,
     buffer: Buffer,
+    /// The font size and line height in logical pixels. The buffer holds them in physical pixels, at `scale`.
+    metrics: Metrics,
+    scale: ScaleFactor,
     attrs: Attrs<'static>,
     align: Option<TextAlign>,
 }
 
 impl Label {
     const DEFAULT_FONT_SIZE: f32 = 18.0;
-    /// A label widget, for use with [`NodeBuilder::build_widget`]. Prefer [`LabelBuilder`].
+    /// A label widget, for use with [`NodeBuilder::build_widget`]. Prefer [`LabelBuilder`]. The font size and line
+    /// height in `metrics` are in logical pixels.
     pub fn new(
         font_system: &FontSystem,
         metrics: Metrics,
@@ -157,6 +161,8 @@ impl Label {
             font_system: font_system.clone(),
             text_renderer: None,
             buffer,
+            metrics,
+            scale: ScaleFactor::identity(),
             attrs,
             align,
         }
@@ -179,7 +185,7 @@ impl Label {
 
     /// The size of the text as it will be drawn, after the last layout.
     #[cfg(test)]
-    pub(crate) fn drawn_size(&mut self) -> Size {
+    pub(crate) fn drawn_size(&mut self) -> PhysicalSize {
         self.buffer
             .shape_until_scroll(&mut self.font_system.borrow_mut(), false);
         self.buffer.text_size()
@@ -208,9 +214,18 @@ impl Label {
     }
 }
 impl Widget for Label {
-    fn measure(&mut self, available_space: SizeLimit) -> Size {
+    fn measure(&mut self, available_space: PhysicalSizeLimit, scale: ScaleFactor) -> PhysicalSize {
+        if scale != self.scale {
+            // Shape the text at its physical size.
+            self.scale = scale;
+            let metrics = Metrics::new(
+                self.metrics.font_size.to_physical(scale),
+                self.metrics.line_height.to_physical(scale),
+            );
+            self.buffer.set_metrics(metrics);
+        }
         if available_space.is_empty() {
-            return Size::zero();
+            return PhysicalSize::zero();
         }
         let width_constraint = available_space.width.bound().map(|width| width as f32);
         let height_constraint = available_space.height.bound().map(|height| height as f32);
