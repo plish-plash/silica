@@ -401,6 +401,13 @@ pub trait Widget: Upcast + 'static {
     /// Draws the widget within `area`. Called every frame for visible nodes, after the node's background and border and
     /// before its children.
     fn draw(&mut self, renderer: &mut GuiRenderer, area: &Area);
+    /// For a widget that scrolls its children, the offset to move them by. The children are then clipped to
+    /// `area.content_rect`, both when drawing and for pointer input. Offsets and clips of nested scroll areas combine.
+    ///
+    /// The default returns `None`: the children are neither moved nor clipped.
+    fn scroll_offset(&self, area: &Area) -> Option<Vector> {
+        None
+    }
 }
 
 impl<T: Widget> Upcast for T {
@@ -752,6 +759,9 @@ impl Gui {
         let scroll_count = renderer.scroll.len();
         if let Some(widget) = node.widget.as_mut() {
             widget.draw(renderer, &node.area);
+            if let Some(offset) = widget.scroll_offset(&node.area) {
+                renderer.push_scroll_area(node.area.content_rect, offset);
+            }
         }
         if let Some(node_children) = children.get(id) {
             for child in node_children.iter() {

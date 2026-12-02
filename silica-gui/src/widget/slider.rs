@@ -185,13 +185,11 @@ impl Widget for ScrollArea {
             size.set(area.children_size);
         }
     }
-    fn draw(&mut self, renderer: &mut GuiRenderer, area: &Area) {
-        renderer.push_scroll_area(
-            area.content_rect,
-            self.scroll
-                .component_mul((area.content_rect.size.to_vector() - area.children_size.to_vector()).to_f32())
-                .to_i32(),
-        );
+    fn draw(&mut self, _renderer: &mut GuiRenderer, _area: &Area) {}
+    fn scroll_offset(&self, area: &Area) -> Option<Vector> {
+        // How far the content can move: zero on an axis where it fits.
+        let range = (area.content_rect.size.to_vector() - area.children_size.to_vector()).min(Vector::zero());
+        Some(self.scroll.component_mul(range.to_f32()).to_i32())
     }
 }
 impl WidgetId<ScrollArea> {

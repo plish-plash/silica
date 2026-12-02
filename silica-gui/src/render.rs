@@ -254,9 +254,30 @@ impl GuiResources {
     }
 }
 
-pub(crate) struct ScrollArea {
-    clip: Rect,
-    offset: Vector,
+/// The clip region and offset that apply to a node: the combination of every scroll area it is inside.
+///
+/// `offset` is added to layout coordinates to get the position on the render target. `clip` is in render target
+/// coordinates; `None` means nothing clips.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct View {
+    pub clip: Option<Rect>,
+    pub offset: Vector,
+}
+
+impl View {
+    /// The view inside a scroll area whose content box is `content_rect` (in layout coordinates, seen through `self`)
+    /// and which offsets its children by `offset`. The clips intersect and the offsets add up.
+    pub fn enter(self, content_rect: Rect, offset: Vector) -> View {
+        let clip = content_rect.translate(self.offset);
+        let clip = match self.clip {
+            Some(parent) => parent.intersection(&clip).unwrap_or_default(),
+            None => clip,
+        };
+        View {
+            clip: Some(clip),
+            offset: self.offset + offset,
+        }
+    }
 }
 
 /// Draws the GUI into a render pass. [`Gui::render`](crate::Gui::render) creates one and passes it to each widget's
@@ -271,7 +292,7 @@ pub struct GuiRenderer<'a, 'b> {
     pub(crate) batcher: ImmediateBatcher<Quad>,
     pub(crate) context: &'a Context,
     pub(crate) pass: &'a mut wgpu::RenderPass<'b>,
-    pub(crate) scroll: Vec<ScrollArea>,
+    pub(crate) scroll: Vec<View>,
 }
 
 impl GuiRenderer<'_, '_> {
@@ -361,26 +382,35 @@ impl GuiRenderer<'_, '_> {
             .unwrap();
     }
 
+    fn view(&self) -> View {
+        self.scroll.last().copied().unwrap_or_default()
+    }
     fn scroll_offset(&self) -> Vector {
-        self.scroll.last().map(|area| area.offset).unwrap_or_default()
+        self.view().offset
     }
     fn set_scissor_rect(&mut self) {
-        let rect = self.scroll.last().map(|area| area.clip.to_u32()).unwrap_or_else(|| {
-            let res = self.resources.text_resources.viewport.resolution();
-            euclid::Rect::new(point2(0, 0), size2(res.width, res.height))
-        });
+        let res = self.resources.text_resources.viewport.resolution();
+        let target = Rect::new(point2(0, 0), size2(res.width as i32, res.height as i32));
+        // Clamp to the render target, which wgpu requires, so the rectangle is never negative.
+        let rect = match self.view().clip {
+            Some(clip) => clip.intersection(&target).unwrap_or_default(),
+            None => target,
+        };
+        let rect = rect.to_u32();
         self.pass
             .set_scissor_rect(rect.origin.x, rect.origin.y, rect.size.width, rect.size.height);
     }
     /// Clips everything drawn after this to `clip`, and offsets it by `offset`, until the matching
-    /// [`pop_scroll_area`](Self::pop_scroll_area). [`Gui`](crate::Gui) pops any scroll areas a widget pushed after drawing
-    /// its children.
+    /// [`pop_scroll_area`](Self::pop_scroll_area).
     ///
-    /// Nested scroll areas don't combine their clips or offsets yet: the innermost replaces the others (ROADMAP Phase
-    /// 3).
+    /// `clip` is in layout coordinates, so it is moved by the enclosing scroll areas' offsets and intersected with
+    /// their clips; `offset` is added to theirs. [`Gui`](crate::Gui) calls this for widgets that return
+    /// [`Widget::scroll_offset`](crate::Widget::scroll_offset), and pops any scroll areas a widget pushed after drawing
+    /// its children.
     pub fn push_scroll_area(&mut self, clip: Rect, offset: Vector) {
         self.batcher.draw(self.pass, &self.resources.quad_pipeline);
-        self.scroll.push(ScrollArea { clip, offset });
+        let view = self.view().enter(clip, offset);
+        self.scroll.push(view);
         self.set_scissor_rect();
     }
     /// Ends the innermost scroll area, restoring the previous clip and offset.

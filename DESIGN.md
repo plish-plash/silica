@@ -226,7 +226,7 @@ Widgets don't call application code directly. They queue an event, and the host 
 - Quads are batched into one instanced pipeline, with a new draw call each time the texture changes. Text is drawn by glyphon.
 - Scroll areas clip and offset their subtree. Clip regions nest: each one is intersected with its parent's and with the render target.
 
-> **Current state:** there is no prepare step; `Gui::render` needs a `silica_wgpu::Context` that owns the window surface (Phase 4.7). Each label flushes the batcher and draws its own text. Clip regions don't nest, and the glyph atlas is never trimmed (Phase 3).
+> **Current state:** there is no prepare step; `Gui::render` needs a `silica_wgpu::Context` that owns the window surface (Phase 4.7). Each label flushes the batcher and draws its own text. The glyph atlas is never trimmed (Phase 3).
 
 ### Theming
 A theme is data: a configuration file, a texture atlas and fonts, loaded from any `AssetSource` by `silica-theme`. `silica-theme` has no GPU types, so a `Gui` can be built in tests without a device; `silica-gui` uploads the atlas and draws the roles. The theme defines **roles** of four kinds:
