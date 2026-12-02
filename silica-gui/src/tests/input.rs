@@ -165,7 +165,6 @@ fn hotkey() {
 }
 
 #[test]
-#[ignore = "a hotkey press is returned to the host as unhandled (ROADMAP Phase 3)"]
 fn hotkey_is_handled() {
     let mut gui = test_gui();
     let (_, clicks, _) = button_gui(&mut gui, ButtonBuilder::new().hotkey(Hotkey::new('s')));

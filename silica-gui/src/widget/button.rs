@@ -49,8 +49,8 @@ impl ButtonState {
     /// Updates the state for an input event, for widgets that behave like a button.
     ///
     /// The pointer is over the widget if it is inside `rect` and the event isn't blocked. The widget is activated when
-    /// the primary button goes down over it, or when `hotkey` is pressed. Disabled widgets still block the pointer but
-    /// never change state.
+    /// the primary button goes down over it, or when `hotkey` is pressed, which consumes the key event. Disabled
+    /// widgets still block the pointer but never change state or react to their hotkey.
     pub fn handle_input(&mut self, input: &GuiInput, hotkey: Option<Hotkey>, rect: Rect) -> ButtonStateInput {
         let pointer_over = !input.blocked && rect.contains(input.pointer);
         let action = if pointer_over {
@@ -90,6 +90,8 @@ impl ButtonState {
             changed = true;
         }
         let clicked = *self == ButtonState::Press && (hotkey_pressed || (input.clicked && pointer_over));
+        // A hotkey press is consumed, wherever the pointer is.
+        let action = if hotkey_pressed { InputAction::Block } else { action };
         ButtonStateInput {
             action,
             changed,
