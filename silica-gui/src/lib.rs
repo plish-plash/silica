@@ -380,10 +380,9 @@ pub trait Widget: Upcast + 'static {
     /// Returns the size of the widget's content, given the space available for the node's content box. The node is at
     /// least this size, and at least as large as its children.
     ///
-    /// - It may be called several times in one layout pass with different constraints, and must return the same result
-    ///   for the same input.
+    /// - It is called once per layout pass, and must return the same result for the same input.
     /// - An axis may be [`Limit::Unbounded`], and the widget must still return a finite size for it.
-    /// - The final area may be larger or smaller than any size returned here.
+    /// - The final area may be larger or smaller than the size returned here.
     ///
     /// The default returns zero, so the node's size comes from its style and children.
     fn measure(&mut self, available_space: SizeLimit) -> Size {

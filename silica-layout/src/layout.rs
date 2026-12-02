@@ -2,25 +2,46 @@ use crate::*;
 
 /// Shares free space between the children that grow. Space that doesn't divide evenly goes one pixel each to the
 /// first children, so none is lost.
-#[derive(Default)]
 struct GrowSpace {
-    share: Size,
-    remainder: Size,
+    share: i32,
+    remainder: i32,
 }
 
 impl GrowSpace {
-    fn new(unused_size: Size, grow_count: i32) -> Self {
+    /// Shares `free` pixels between `count` children. `count` must not be zero.
+    fn new(free: i32, count: i32) -> Self {
         GrowSpace {
-            share: unused_size / grow_count,
-            remainder: Size::new(unused_size.width % grow_count, unused_size.height % grow_count),
+            share: free / count,
+            remainder: free % count,
         }
     }
     /// The space for the next child that grows.
-    fn next(&mut self) -> Size {
-        let extra = Size::new(self.remainder.width.min(1), self.remainder.height.min(1));
+    fn next(&mut self) -> i32 {
+        let extra = self.remainder.min(1);
         self.remainder -= extra;
         self.share + extra
     }
+}
+
+/// Shares a [`Limit`] between the children that grow while measuring: each is offered an equal share of bounded
+/// space, or unbounded space.
+struct GrowLimit(Option<GrowSpace>);
+
+impl GrowLimit {
+    fn new(free: Limit, count: i32) -> Self {
+        GrowLimit(free.bound().map(|free| GrowSpace::new(free, count.max(1))))
+    }
+    fn next(&mut self) -> Limit {
+        match &mut self.0 {
+            Some(space) => Limit::Max(space.next()),
+            None => Limit::Unbounded,
+        }
+    }
+}
+
+/// The length of `size` along the horizontal axis if `horizontal` is true, otherwise along the vertical one.
+fn length(size: Size, horizontal: bool) -> i32 {
+    if horizontal { size.width } else { size.height }
 }
 
 /// The children of `id` that take part in layout: those that aren't collapsed.
@@ -38,6 +59,11 @@ fn participating<Id: Key, Widget>(
     })
 }
 
+/// The total size of `count` gaps of `gap` pixels between children, which is zero if there are no children.
+fn gaps(gap: i32, count: usize) -> i32 {
+    gap * (count as i32 - 1).max(0)
+}
+
 pub struct BoxLayout;
 
 impl BoxLayout {
@@ -45,32 +71,50 @@ impl BoxLayout {
         nodes: &mut SlotMap<Id, Node<Id, Widget>>,
         children: &SecondaryMap<Id, Vec<Id>>,
         id: Id,
-        mut available_space: SizeLimit,
+        available_space: SizeLimit,
     ) -> Size {
         let child_ids = participating(nodes, children, id);
         let style = &nodes[id].style;
-        let direction = style.direction;
-        let gap = style.gap;
-        let mut size = Size::zero();
-        for (index, child_id) in child_ids.iter().enumerate() {
-            let child_size = measure(nodes, children, *child_id, available_space);
-            if direction.horizontal() {
-                available_space.width = available_space.width.shrink(child_size.width + gap);
-                if index > 0 {
-                    size.width += gap;
-                }
-                size.width += child_size.width;
-                size.height = size.height.max(child_size.height);
-            } else {
-                available_space.height = available_space.height.shrink(child_size.height + gap);
-                size.width = size.width.max(child_size.width);
-                if index > 0 {
-                    size.height += gap;
-                }
-                size.height += child_size.height;
-            }
+        let horizontal = style.direction.horizontal();
+        let gaps = gaps(style.gap, child_ids.len());
+        let main_space = available_space.axis(horizontal).shrink(gaps);
+        let (growing, fixed): (Vec<Id>, Vec<Id>) = child_ids
+            .iter()
+            .copied()
+            .partition(|child_id| nodes[*child_id].style.grow);
+        let mut used = 0;
+        let mut cross_size = 0;
+        let mut add = |child_size: Size| {
+            used += length(child_size, horizontal);
+            cross_size = cross_size.max(length(child_size, !horizontal));
+        };
+        let mut fixed_used = 0;
+        for child_id in fixed {
+            let child_size = measure(
+                nodes,
+                children,
+                child_id,
+                available_space.with_axis(horizontal, main_space),
+            );
+            fixed_used += length(child_size, horizontal);
+            add(child_size);
         }
-        size
+        let mut grow_limit = GrowLimit::new(main_space.shrink(fixed_used), growing.len() as i32);
+        for child_id in growing {
+            let limit = grow_limit.next();
+            add(measure(
+                nodes,
+                children,
+                child_id,
+                available_space.with_axis(horizontal, limit),
+            ));
+        }
+        let main_size = if child_ids.is_empty() { 0 } else { used + gaps };
+        if horizontal {
+            Size::new(main_size, cross_size)
+        } else {
+            Size::new(cross_size, main_size)
+        }
     }
     pub fn layout<Id: Key, Widget: LayoutWidget>(
         nodes: &mut SlotMap<Id, Node<Id, Widget>>,
@@ -103,7 +147,7 @@ impl BoxLayout {
             Size::new(0, (rect.size.height - used_size.height + gap).max(0))
         };
         let mut grow_space = if grow_count > 0 {
-            GrowSpace::new(unused_size, grow_count)
+            GrowSpace::new(length(unused_size, direction.horizontal()), grow_count)
         } else {
             match main_align {
                 Align::End => {
@@ -114,13 +158,18 @@ impl BoxLayout {
                 }
                 _ => {}
             }
-            GrowSpace::default()
+            GrowSpace::new(0, 1)
         };
         for child_id in child_ids.iter() {
             let child = &nodes[*child_id];
             let mut child_size = child.area.measured_size;
             if child.style.grow {
-                child_size += grow_space.next();
+                let extra = grow_space.next();
+                if direction.horizontal() {
+                    child_size.width += extra;
+                } else {
+                    child_size.height += extra;
+                }
             }
             let mut child_rect = direction.layout_area(&mut rect, child_size, gap);
             child_rect = cross_align.align_area(!direction.horizontal(), child_rect, child_size);
@@ -175,45 +224,49 @@ impl GridLayout {
         nodes: &mut SlotMap<Id, Node<Id, Widget>>,
         children: &SecondaryMap<Id, Vec<Id>>,
         id: Id,
-        mut available_space: SizeLimit,
+        available_space: SizeLimit,
         columns: usize,
     ) -> Size {
         let child_ids = participating(nodes, children, id);
+        if child_ids.is_empty() {
+            return Size::zero();
+        }
         let style = &nodes[id].style;
-        let direction = style.direction;
+        let horizontal = style.direction.horizontal();
         let gap = style.gap;
-        let mut size = Size::zero();
-        // Empty columns take no space and no gaps.
-        for column in 0..columns.min(child_ids.len()) {
-            let mut child_size = Size::zero();
-            for i in (column..child_ids.len()).step_by(columns) {
-                child_size = child_size.max(measure(nodes, children, child_ids[i], available_space));
+        let columns = columns.min(child_ids.len());
+        let rows = child_ids.len().div_ceil(columns);
+        let main_gaps = gaps(gap, columns);
+        let main_space = available_space.axis(horizontal).shrink(main_gaps);
+        let mut used = 0;
+        let mut row_size = 0;
+        // Measures the children in a column with `limit` on the main axis, and returns the column's size.
+        let mut measure_column = |nodes: &mut SlotMap<Id, Node<Id, Widget>>, column: usize, limit: Limit| {
+            let mut column_size = 0;
+            for child_id in child_ids[column..].iter().step_by(columns) {
+                let child_size = measure(nodes, children, *child_id, available_space.with_axis(horizontal, limit));
+                column_size = column_size.max(length(child_size, horizontal));
+                row_size = row_size.max(length(child_size, !horizontal));
             }
-            if direction.horizontal() {
-                available_space.width = available_space.width.shrink(child_size.width + gap);
-                if column > 0 {
-                    size.width += gap;
-                }
-                size.width += child_size.width;
-                size.height = size.height.max(child_size.height);
-            } else {
-                available_space.height = available_space.height.shrink(child_size.height + gap);
-                size.width = size.width.max(child_size.width);
-                if column > 0 {
-                    size.height += gap;
-                }
-                size.height += child_size.height;
-            }
+            column_size
+        };
+        // A column grows if its first child does.
+        let (growing, fixed): (Vec<usize>, Vec<usize>) =
+            (0..columns).partition(|column| nodes[child_ids[*column]].style.grow);
+        for column in fixed {
+            used += measure_column(nodes, column, main_space);
         }
-        let rows = child_ids.len().div_ceil(columns) as i32;
-        if rows > 0 {
-            if direction.horizontal() {
-                size.height = (size.height * rows) + (gap * (rows - 1));
-            } else {
-                size.width = (size.width * rows) + (gap * (rows - 1));
-            }
+        let mut grow_limit = GrowLimit::new(main_space.shrink(used), growing.len() as i32);
+        for column in growing {
+            used += measure_column(nodes, column, grow_limit.next());
         }
-        size
+        let main_size = used + main_gaps;
+        let cross_size = row_size * rows as i32 + gaps(gap, rows);
+        if horizontal {
+            Size::new(main_size, cross_size)
+        } else {
+            Size::new(cross_size, main_size)
+        }
     }
     pub fn layout<Id: Key, Widget: LayoutWidget>(
         nodes: &mut SlotMap<Id, Node<Id, Widget>>,
@@ -293,7 +346,7 @@ impl GridLayout {
             Size::new(0, (rect.size.height - used_size.height + gap).max(0))
         };
         let mut grow_space = if grow_count > 0 {
-            GrowSpace::new(unused_size, grow_count)
+            GrowSpace::new(length(unused_size, direction.horizontal()), grow_count)
         } else {
             match main_align {
                 Align::End => {
@@ -304,13 +357,18 @@ impl GridLayout {
                 }
                 _ => {}
             }
-            GrowSpace::default()
+            GrowSpace::new(0, 1)
         };
         for (row_index, child_id) in row_ids.iter().enumerate() {
             let child = &nodes[*child_id];
             let mut child_size = column_sizes[row_index];
             if child.style.grow {
-                child_size += grow_space.next();
+                let extra = grow_space.next();
+                if direction.horizontal() {
+                    child_size.width += extra;
+                } else {
+                    child_size.height += extra;
+                }
             }
             let mut child_rect = direction.layout_area(&mut rect, child_size, gap);
             if direction.horizontal() {

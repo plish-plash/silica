@@ -7,7 +7,7 @@
 //!
 //! # How layout works
 //!
-//! Layout runs in two passes over integer pixels:
+//! Layout runs in two passes over integer pixels, and visits each node once in each:
 //!
 //! 1. [`measure`] runs bottom-up. Each node is offered some space as [`SizeLimit`], in which an axis may be unbounded.
 //!    Its size is the larger of its children's combined size and its widget's intrinsic size, clamped to
@@ -20,6 +20,9 @@
 //!
 //! - Only the children that take part in layout count: a [collapsed](Visibility::Collapsed) child takes no space and no
 //!   gaps. [`Style::gap`] goes between each pair of adjacent children that do take part, whatever their size.
+//! - In a [`Layout::Box`] or [`Layout::Grid`], the children that don't [grow](Style::grow) are measured first, each in
+//!   the whole space less the gaps. The children that grow then share what is left equally. So the order of the
+//!   children decides only where they are placed.
 //!
 //! There is no absolute positioning: a node's position always comes from its parent's layout.
 //!
@@ -183,6 +186,19 @@ impl SizeLimit {
     /// Whether either axis is limited to zero pixels or fewer, so nothing fits.
     pub fn is_empty(self) -> bool {
         self.width.bound().is_some_and(|max| max <= 0) || self.height.bound().is_some_and(|max| max <= 0)
+    }
+    /// The limit on the horizontal axis if `horizontal` is true, otherwise on the vertical one.
+    fn axis(self, horizontal: bool) -> Limit {
+        if horizontal { self.width } else { self.height }
+    }
+    /// These limits with the limit on one axis replaced.
+    fn with_axis(mut self, horizontal: bool, limit: Limit) -> Self {
+        if horizontal {
+            self.width = limit;
+        } else {
+            self.height = limit;
+        }
+        self
     }
 }
 
@@ -505,10 +521,9 @@ impl Area {
 pub trait LayoutWidget {
     /// Returns the size of the widget's content, given the space available for the content box.
     ///
-    /// - It may be called several times in one layout pass with different constraints, and must return the same result
-    ///   for the same input.
+    /// - It is called once per layout pass, and must return the same result for the same input.
     /// - An axis may be [`Limit::Unbounded`], and the widget must still return a finite size for it.
-    /// - The final [`Area`] may be larger or smaller than any size returned here.
+    /// - The final [`Area`] may be larger or smaller than the size returned here.
     fn measure(&mut self, available_space: SizeLimit) -> Size;
     /// Called once per layout pass with the node's final area, unless the node is hidden. Cache anything that
     /// depends on the final size here.

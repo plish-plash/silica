@@ -734,6 +734,58 @@ fn limit_arithmetic() {
     assert_eq!(Limit::Unbounded.clamp(9), 9);
 }
 
+// Measuring order
+
+#[test]
+fn growing_children_are_offered_the_space_left() {
+    let mut tree = Tree::default();
+    let a = tree.leaf_with(style(|s| s.grow = true), 10, 10);
+    let b = tree.leaf(30, 10);
+    let c = tree.leaf_with(style(|s| s.grow = true), 10, 10);
+    let root = tree.container(style(|s| s.gap = 10), &[a, b, c]);
+    tree.layout(root, 100, 50);
+    // The child that doesn't grow is offered the whole width less the gaps, wherever it is.
+    assert_eq!(tree.widget(b).available.unwrap().width, Limit::Max(80));
+    // The growing children share what it left.
+    assert_eq!(tree.widget(a).available.unwrap().width, Limit::Max(25));
+    assert_eq!(tree.widget(c).available.unwrap().width, Limit::Max(25));
+}
+
+#[test]
+fn children_that_dont_grow_are_measured_independently() {
+    let mut tree = Tree::default();
+    let a = tree.leaf(30, 10);
+    let b = tree.leaf(40, 10);
+    let root = tree.container(Style::default(), &[a, b]);
+    tree.layout(root, 100, 50);
+    assert_eq!(tree.widget(a).available.unwrap().width, Limit::Max(100));
+    assert_eq!(tree.widget(b).available.unwrap().width, Limit::Max(100));
+}
+
+#[test]
+fn offered_space_is_never_negative() {
+    let mut tree = Tree::default();
+    let a = tree.leaf(80, 10);
+    let b = tree.leaf_with(style(|s| s.grow = true), 10, 10);
+    let root = tree.container(style(|s| s.gap = 5), &[a, b]);
+    tree.layout(root, 50, 50);
+    assert_eq!(tree.widget(b).available.unwrap().width, Limit::Max(0));
+}
+
+#[test]
+fn grid_growing_columns_are_offered_the_space_left() {
+    let mut tree = Tree::default();
+    let a = tree.leaf_with(style(|s| s.grow = true), 10, 10);
+    let b = tree.leaf(30, 10);
+    let c = tree.leaf(10, 10);
+    let root = tree.container(style(|s| s.layout = Layout::Grid(2)), &[a, b, c]);
+    tree.layout(root, 100, 50);
+    assert_eq!(tree.widget(b).available.unwrap().width, Limit::Max(100));
+    // The first column grows, so both of its children are offered what the second column left.
+    assert_eq!(tree.widget(a).available.unwrap().width, Limit::Max(70));
+    assert_eq!(tree.widget(c).available.unwrap().width, Limit::Max(70));
+}
+
 // Grid measured sizes
 
 #[test]

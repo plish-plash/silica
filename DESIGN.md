@@ -125,9 +125,9 @@ It's better to have fewer widgets that are complete (keyboard, accessibility, di
 A widget implements four responsibilities. The contracts are part of the design. The exact signatures will change in Phases 4 and 5.
 
 - **`measure(available_space) -> Size`:** returns the widget's intrinsic content size.
-  - It may be called several times in one layout pass, with different constraints, and must return the same result for the same input.
+  - It is called once per layout pass, and must return the same result for the same input.
   - The available space is a `SizeLimit`: each axis is either a number of pixels or unbounded, so arithmetic on it can't turn "unbounded" into a large number. A widget must still return a finite size for an unbounded axis.
-  - The widget must not assume that the final layout area equals any size it returned.
+  - The widget must not assume that the final layout area equals the size it returned.
 - **`layout(area)`:** called once per layout pass with the final `Area`. Widgets cache anything that depends on their final size here.
 - **Input:** called for every routed event, including events another widget has already consumed (so the widget can clear its hover state). Returns whether it consumed the event. See [Input](#input).
 - **`draw(renderer, area)`:** draws within the node's area, using theme roles.
@@ -138,11 +138,12 @@ A widget also declares whether it can take focus and what it exposes to accessib
 - **Box model**, from the outside in: margin → border → padding → content.
   - `Area.background_rect` is the padding box. The surface (background and border) is drawn here.
   - `Area.content_rect` is the content box. Widgets draw into it.
-- **Two passes:**
+- **Two passes**, each visiting every node once:
   - `measure` runs bottom-up. A node's size is the larger of its children's combined size and its widget's intrinsic size, clamped to `min_size` and `max_size`, plus the box offsets.
   - `layout` runs top-down. Each container assigns rectangles to its children.
 - **One set of rules for both passes:**
   - Gaps go between the children that take part in layout, which are all but the collapsed ones.
+  - In a box or grid, the children that don't grow are measured first, each in the whole space less the gaps. The children that grow then share what is left. Order only decides placement.
 - **Layouts:**
   - `Box`: children in a row or column, with `direction`, `gap`, `main_align`, `cross_align` and per-child `grow`. Extra space is shared equally between children that grow, and leftover pixels are distributed so none are lost.
   - `Stack`: children overlap, each aligned within the parent.

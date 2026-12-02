@@ -294,8 +294,8 @@ impl ScrollAreaBuilder {
             style.overflow.y = self.vertical_scrollbar.is_some();
             style.grow = true;
         });
-        // Each scrollbar comes before the content in a reversed direction, so it is measured first and the content is
-        // measured in the space that is left (text wraps beside a vertical scrollbar, for example).
+        // The scroll area grows, so it is measured in the space the scrollbars leave (text wraps beside a vertical
+        // scrollbar, for example).
         let line = |gui: &mut Gui, direction: Direction, first: NodeId, second: NodeId| {
             NodeBuilder::new()
                 .modify_style(|style| style.direction = direction)
@@ -305,7 +305,7 @@ impl ScrollAreaBuilder {
         };
         let container = match (self.horizontal_scrollbar, self.vertical_scrollbar) {
             (Some(horizontal), Some(vertical)) => {
-                let content = line(gui, Direction::RowReverse, vertical.into(), self.area.into());
+                let content = line(gui, Direction::Row, self.area.into(), vertical.into());
                 gui.modify_style(content, |style| style.grow = true);
                 // An empty square below the vertical scrollbar, so the horizontal one ends where the content does.
                 let corner = gui.create_node(Style {
@@ -313,11 +313,11 @@ impl ScrollAreaBuilder {
                     ..Default::default()
                 });
                 gui.modify_style(horizontal, |style| style.grow = true);
-                let bottom = line(gui, Direction::RowReverse, corner, horizontal.into());
-                line(gui, Direction::ColumnReverse, bottom, content)
+                let bottom = line(gui, Direction::Row, horizontal.into(), corner);
+                line(gui, Direction::Column, content, bottom)
             }
-            (Some(horizontal), None) => line(gui, Direction::ColumnReverse, horizontal.into(), self.area.into()),
-            (None, Some(vertical)) => line(gui, Direction::RowReverse, vertical.into(), self.area.into()),
+            (Some(horizontal), None) => line(gui, Direction::Column, self.area.into(), horizontal.into()),
+            (None, Some(vertical)) => line(gui, Direction::Row, self.area.into(), vertical.into()),
             (None, None) => unreachable!(),
         };
         gui.modify_style(container, |style| style.border = SideOffsets::new_all_same(1));
