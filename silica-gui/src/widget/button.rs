@@ -554,6 +554,15 @@ impl TabsBuilder {
     }
 }
 
+/// The arrow at the right of a dropdown button, drawn by the theme.
+struct DropdownArrow;
+
+impl Widget for DropdownArrow {
+    fn draw(&mut self, renderer: &mut GuiRenderer, area: &Area) {
+        renderer.theme().draw_dropdown_arrow(renderer, area.content_rect);
+    }
+}
+
 struct PopupMenu(EventFn);
 
 impl Widget for PopupMenu {
@@ -618,21 +627,34 @@ impl<T: Clone + 'static> DropdownButton<T> {
         ))
     }
 
-    /// Creates a detached dropdown with `options`, shown with the matching `labels`, and `selected_index` selected.
+    /// Creates a detached dropdown with `options`, each an option and the label it is shown with, and the option at
+    /// `selected_index` selected.
+    ///
+    /// Options and their labels are given together, so each option always has a label, and the app's own option type
+    /// doesn't need to be displayable.
     ///
     /// # Panics
     ///
-    /// Panics if `selected_index` is out of range. `labels` should have one entry per option.
-    pub fn create<F>(
+    /// Panics if `selected_index` is out of range, which includes `options` being empty.
+    pub fn create<F, S>(
         gui: &mut Gui,
-        options: Vec<T>,
-        labels: Vec<String>,
+        options: impl IntoIterator<Item = (T, S)>,
         selected_index: usize,
         on_selected: F,
     ) -> WidgetId<Self>
     where
         F: Fn(EventContext, T) + 'static,
+        S: Into<String>,
     {
+        let (options, labels): (Vec<T>, Vec<String>) = options
+            .into_iter()
+            .map(|(option, label)| (option, label.into()))
+            .unzip();
+        assert!(
+            selected_index < options.len(),
+            "dropdown selected index {selected_index} is out of range for {} options",
+            options.len()
+        );
         let show_fn = EventFn::new_param(move |mut context, rect: Rect| {
             let dropdown = context.widget_id();
             let gui = context.gui();
@@ -647,10 +669,13 @@ impl<T: Clone + 'static> DropdownButton<T> {
         });
 
         let label = Self::create_label(gui, &labels[selected_index]);
-        let arrow = gui.create_node(Style {
-            min_size: Size::splat(32),
-            ..Default::default()
-        }); // TODO
+        let arrow = gui.create_widget(
+            Style {
+                min_size: Size::splat(32),
+                ..Default::default()
+            },
+            DropdownArrow,
+        );
         let button = Button::new_custom(ButtonStyle::Normal, move |executor, area, toggled| {
             *toggled = true;
             executor.queue(show_fn.clone(), Some(Box::new(area.content_rect)));
@@ -668,7 +693,6 @@ impl<T: Clone + 'static> DropdownButton<T> {
         NodeBuilder::new()
             .style(Button::style())
             .child(label)
-            .child(Separator::create(gui))
             .child(arrow)
             .build_widget(gui, dropdown)
     }

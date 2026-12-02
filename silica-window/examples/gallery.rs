@@ -75,20 +75,14 @@ fn build_gui(gui: &mut Gui) -> NodeId {
                 )
                 .build(gui),
         )
-        // Options and their labels are separate, so the app's own type doesn't need to be displayable.
+        // Each option comes with its label, so the app's own type doesn't need to be displayable.
         .child(DropdownButton::create(
             gui,
-            vec![
-                DropdownOptions::One,
-                DropdownOptions::Two,
-                DropdownOptions::Three,
-                DropdownOptions::Four,
-            ],
-            vec![
-                "One".to_string(),
-                "Two".to_string(),
-                "Three".to_string(),
-                "Four".to_string(),
+            [
+                (DropdownOptions::One, "One"),
+                (DropdownOptions::Two, "Two"),
+                (DropdownOptions::Three, "Three"),
+                (DropdownOptions::Four, "Four"),
             ],
             0,
             |_, _| {},

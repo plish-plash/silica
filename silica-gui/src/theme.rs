@@ -2,7 +2,7 @@ use euclid::{Box2D, SideOffsets2D};
 use silica_asset::Image;
 use silica_layout::Size;
 pub use silica_theme::StandardTheme;
-use silica_theme::{ButtonVisual, NineSliceRect, Palette};
+use silica_theme::{AtlasRect, ButtonVisual, NineSliceRect, Palette};
 use silica_wgpu::{Uv, draw::*};
 
 use crate::{
@@ -27,6 +27,8 @@ pub trait Theme {
     fn button_foreground_color(&self, state: ButtonState) -> Rgba;
     /// Draws a recessed track, such as behind a slider. Not used by the built-in widgets yet.
     fn draw_gutter(&self, renderer: &mut GuiRenderer, rect: Rect);
+    /// Draws the arrow of a dropdown button, centered in `rect`.
+    fn draw_dropdown_arrow(&self, renderer: &mut GuiRenderer, rect: Rect);
     /// Draws a button-like widget filling `rect`, for its style, toggled state and interaction state.
     fn draw_button(
         &self,
@@ -51,6 +53,16 @@ fn state_color(palette: &Palette, color: Rgba, state: ButtonState) -> Rgba {
         ButtonState::Press => color * 0.9,
         ButtonState::Disable => color.mul_alpha(0.5),
     }
+}
+
+/// Draws `image` from the atlas at its own size, centered in `rect`.
+fn draw_centered_image(theme: &StandardTheme, renderer: &mut GuiRenderer, image: AtlasRect, rect: Box2D<i32, Pixel>) {
+    let size: Size = image.size().to_i32().cast_unit();
+    renderer.draw_theme_quad(Quad {
+        rect: Box2D::from_origin_and_size(rect.center() - (size / 2), size),
+        uv: Uv::normalize(image.cast_unit(), theme.atlas().size().cast_unit()),
+        color: Rgba::WHITE,
+    });
 }
 
 fn draw_button_visual(
@@ -98,6 +110,9 @@ impl Theme for StandardTheme {
     fn button_foreground_color(&self, state: ButtonState) -> Rgba {
         state_color(self.palette(), self.palette().text_color, state)
     }
+    fn draw_dropdown_arrow(&self, renderer: &mut GuiRenderer, rect: Rect) {
+        draw_centered_image(self, renderer, *self.dropdown_arrow(), rect.to_box2d());
+    }
     fn draw_gutter(&self, renderer: &mut GuiRenderer, rect: Rect) {
         nine_slice(self.atlas(), self.gutter()).draw(renderer, rect.to_box2d(), Rgba::WHITE);
     }
@@ -143,14 +158,7 @@ impl Theme for StandardTheme {
             ButtonStyle::Checkbox => {
                 if toggled {
                     draw_button_visual(self, self.button_toggled(), renderer, rect, state);
-                    let checkmark = *self.checkmark();
-                    let size: Size = checkmark.size().to_i32().cast_unit();
-                    let checkmark_rect = Box2D::from_origin_and_size(rect.center() - (size / 2), size);
-                    renderer.draw_theme_quad(Quad {
-                        rect: checkmark_rect,
-                        uv: Uv::normalize(checkmark.cast_unit(), self.atlas().size().cast_unit()),
-                        color: Rgba::WHITE,
-                    });
+                    draw_centered_image(self, renderer, *self.checkmark(), rect);
                 } else {
                     draw_button_visual(self, self.button(), renderer, rect, state);
                 }

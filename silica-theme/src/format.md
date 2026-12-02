@@ -29,6 +29,7 @@ Every key is required unless it is marked optional.
 | `tab` | [button visual](#button-visual) | Tabs that aren't active. |
 | `tab_active` | [nine-slice](#nine-slice) | The active tab. It has no hover or press look. |
 | `checkmark` | [image](#image) | The check mark, drawn at its size in the atlas, centered on a check box that is on. |
+| `dropdown_arrow` | [image](#image) | The arrow at the right of a dropdown button, drawn at its size in the atlas. |
 
 ## Palette
 

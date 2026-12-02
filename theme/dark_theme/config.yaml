@@ -45,3 +45,5 @@ tab_active:
   insets: { top: 9, right: 7, bottom: 5, left: 7, _unit: null }
 checkmark:
   rect: { min: [48, 0], max: [64, 16] }
+dropdown_arrow:
+  rect: { min: [32, 32], max: [48, 48] }

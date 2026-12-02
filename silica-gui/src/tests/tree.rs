@@ -180,7 +180,7 @@ fn stale_node_ids_do_nothing() {
     let mut gui = test_gui();
     let parent = node(&mut gui);
     let deleted = node(&mut gui);
-    let dropdown = DropdownButton::create(&mut gui, vec![1, 2], vec!["One".into(), "Two".into()], 0, |_, _| {});
+    let dropdown = DropdownButton::create(&mut gui, [(1, "One"), (2, "Two")], 0, |_, _| {});
     assert_eq!(dropdown.value(&gui), Some(1));
     gui.delete(deleted);
     gui.delete(dropdown);
@@ -375,4 +375,11 @@ fn add_child_to_same_parent_moves_to_end() {
     gui.add_child(parent, a);
     assert_eq!(children_of(&gui, parent), [b, a]);
     assert_eq!(gui.get_parent(a), Some(parent));
+}
+
+#[test]
+#[should_panic(expected = "dropdown selected index 2 is out of range for 2 options")]
+fn dropdown_rejects_bad_index() {
+    let mut gui = test_gui();
+    let _ = DropdownButton::create(&mut gui, [(1, "One"), (2, "Two")], 2, |_, _| {});
 }

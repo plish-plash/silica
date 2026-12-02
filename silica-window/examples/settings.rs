@@ -113,8 +113,11 @@ fn build_gui(gui: &mut Gui) -> NodeId {
     // General page.
     let language = DropdownButton::create(
         gui,
-        vec![Language::English, Language::German, Language::French],
-        vec!["English".to_string(), "Deutsch".to_string(), "Français".to_string()],
+        [
+            (Language::English, "English"),
+            (Language::German, "Deutsch"),
+            (Language::French, "Français"),
+        ],
         0,
         {
             let settings = settings.clone();

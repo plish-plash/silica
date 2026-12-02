@@ -152,6 +152,7 @@ struct StandardThemeConfig {
     tab: ButtonVisual,
     tab_active: NineSliceRect,
     checkmark: ImageConfig,
+    dropdown_arrow: ImageConfig,
 }
 
 /// The theme silica provides: a palette, nine-slice images from an atlas, and fonts, loaded from a theme directory
@@ -173,6 +174,7 @@ pub struct StandardTheme {
     tab: ButtonVisual,
     tab_active: NineSliceRect,
     checkmark: AtlasRect,
+    dropdown_arrow: AtlasRect,
 }
 
 impl StandardTheme {
@@ -198,6 +200,7 @@ impl StandardTheme {
             tab: config.tab,
             tab_active: config.tab_active,
             checkmark: config.checkmark.rect,
+            dropdown_arrow: config.dropdown_arrow.rect,
         };
         theme.check_rects().map_err(|message| {
             AssetError::with_path(
@@ -243,7 +246,8 @@ impl StandardTheme {
         }
         check_nine_slice("gutter", &self.gutter)?;
         check_nine_slice("tab_active", &self.tab_active)?;
-        check("checkmark", &self.checkmark)
+        check("checkmark", &self.checkmark)?;
+        check("dropdown_arrow", &self.dropdown_arrow)
     }
 
     /// The fonts that labels are measured and drawn with.
@@ -289,6 +293,10 @@ impl StandardTheme {
     /// The check mark, drawn at its size in the atlas.
     pub fn checkmark(&self) -> &AtlasRect {
         &self.checkmark
+    }
+    /// The arrow on a dropdown button, drawn at its size in the atlas.
+    pub fn dropdown_arrow(&self) -> &AtlasRect {
+        &self.dropdown_arrow
     }
 }
 
