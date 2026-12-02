@@ -61,6 +61,10 @@ impl NodeBuilder {
         self
     }
     /// Creates the container node.
+    ///
+    /// # Panics
+    ///
+    /// Panics if a child already has a parent.
     pub fn build(self, gui: &mut Gui) -> NodeId {
         let node = gui.create_node(self.style);
         gui.set_node_children(node, self.children);
@@ -70,6 +74,10 @@ impl NodeBuilder {
         node
     }
     /// Creates a node holding `widget`. Use this when writing a builder for your own widget.
+    ///
+    /// # Panics
+    ///
+    /// Panics if a child already has a parent.
     pub fn build_widget<W: Widget>(self, gui: &mut Gui, widget: W) -> WidgetId<W> {
         let widget = gui.create_widget(self.style, widget);
         gui.set_node_children(widget, self.children);

@@ -605,11 +605,22 @@ impl Gui {
     pub fn create_node(&mut self, style: Style) -> NodeId {
         self.nodes.insert(Node::new(style, None))
     }
+    /// Gives a new node its children. Builders use this.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `node` already has children, or a child already has a parent.
     pub(crate) fn set_node_children(&mut self, node: impl Into<NodeId>, children: Vec<NodeId>) {
-        // assumes the node does not already have children
         if !children.is_empty() {
             let node = node.into();
+            assert!(
+                !self.children.contains_key(node),
+                "{node:?} already has children; set_node_children is only for new nodes"
+            );
             for child in children.iter() {
+                if let Some(parent) = self.parents.get(*child) {
+                    panic!("{child:?} already has a parent ({parent:?}); a builder's children must be detached");
+                }
                 self.parents.insert(*child, node);
             }
             self.children.insert(node, children);
@@ -644,10 +655,20 @@ impl Gui {
 
     /// Appends `child` to `parent`'s children. If `child` already has a parent, it is moved.
     ///
-    /// Adding a node as its own descendant isn't detected yet, and corrupts the tree (ROADMAP Phase 3).
+    /// # Panics
+    ///
+    /// Panics if `child` is `parent` or one of its ancestors, since that would make a cycle.
     pub fn add_child(&mut self, parent: impl Into<NodeId>, child: impl Into<NodeId>) {
         let parent = parent.into();
         let child = child.into();
+        let mut ancestor = Some(parent);
+        while let Some(node) = ancestor {
+            assert!(
+                node != child,
+                "can't add {child:?} as a child of {parent:?}: it is that node or one of its ancestors"
+            );
+            ancestor = self.parents.get(node).copied();
+        }
         if let Some(prev_parent) = self.parents.insert(child, parent) {
             self.remove_child(prev_parent, child);
         }

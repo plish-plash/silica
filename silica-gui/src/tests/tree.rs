@@ -313,3 +313,31 @@ fn detaching_releases_grab() {
     gui.remove_child(gui.root(), parent);
     assert_eq!(gui.grabbed_node, None);
 }
+
+#[test]
+#[should_panic(expected = "it is that node or one of its ancestors")]
+fn add_child_rejects_cycles() {
+    let mut gui = test_gui();
+    let grandparent = node(&mut gui);
+    let parent = node(&mut gui);
+    gui.add_child(grandparent, parent);
+    gui.add_child(parent, grandparent);
+}
+
+#[test]
+#[should_panic(expected = "it is that node or one of its ancestors")]
+fn add_child_rejects_self() {
+    let mut gui = test_gui();
+    let a = node(&mut gui);
+    gui.add_child(a, a);
+}
+
+#[test]
+#[should_panic(expected = "a builder's children must be detached")]
+fn builder_rejects_attached_child() {
+    let mut gui = test_gui();
+    let parent = node(&mut gui);
+    let child = node(&mut gui);
+    gui.add_child(parent, child);
+    let _ = NodeBuilder::new().child(child).build(&mut gui);
+}
