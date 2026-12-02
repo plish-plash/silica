@@ -92,3 +92,41 @@ fn pointer_input_is_clipped() {
     assert!(!hovered(&gui, buttons[4]));
     assert!(unhandled.is_some());
 }
+
+#[test]
+fn both_scrollbars() {
+    let mut gui = test_gui();
+    let content = gui.create_node(Style {
+        min_size: Size::new(1000, 1000),
+        ..Default::default()
+    });
+    let container = ScrollAreaBuilder::new(&mut gui, Style::default())
+        .child(content)
+        .horizontal_scroll(&mut gui)
+        .vertical_scroll(&mut gui)
+        .build(&mut gui);
+    gui.set_root(container);
+    gui.layout();
+
+    let area = gui.get_parent(content).unwrap();
+    assert!(gui.get_style(area).overflow.all());
+    // The scroll area fills the window inside the 1-pixel border, apart from a 32-pixel scrollbar on the right and at
+    // the bottom.
+    assert_eq!(
+        gui.get_area(area).content_rect,
+        Rect::new(Point::new(1, 1), Size::new(766, 566))
+    );
+    let sliders: Vec<Rect> = gui
+        .nodes
+        .values()
+        .filter(|node| {
+            node.widget
+                .as_ref()
+                .is_some_and(|widget| widget.as_any().is::<Slider>())
+        })
+        .map(|node| node.area.content_rect)
+        .collect();
+    assert_eq!(sliders.len(), 2);
+    assert!(sliders.contains(&Rect::new(Point::new(767, 1), Size::new(32, 566))));
+    assert!(sliders.contains(&Rect::new(Point::new(1, 567), Size::new(766, 32))));
+}

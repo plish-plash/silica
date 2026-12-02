@@ -205,7 +205,8 @@ impl WidgetId<ScrollArea> {
     }
 }
 
-/// Builds a [`ScrollArea`] with a scrollbar, inside a container with a 1-pixel border.
+/// Builds a [`ScrollArea`] with one or two scrollbars, inside a container with a 1-pixel border. The scroll area grows
+/// to fill the container.
 ///
 /// ```no_run
 /// # use silica_gui::*;
@@ -265,8 +266,7 @@ impl ScrollAreaBuilder {
         self.horizontal_scrollbar = Some(gui.create_widget(Slider::style(), scrollbar));
         self
     }
-    /// Scrolls vertically, with a scrollbar to the right of the content. Don't combine this with horizontal scrolling
-    /// yet: only the horizontal scrollbar is kept (ROADMAP Phase 3).
+    /// Scrolls vertically, with a scrollbar to the right of the content.
     pub fn vertical_scroll(mut self, gui: &mut Gui) -> Self {
         let area = self.area;
         let scrollbar = Slider::new_scrollbar(true, Some(self.size.clone()), move |mut context, value| {
@@ -288,28 +288,35 @@ impl ScrollAreaBuilder {
         gui.modify_style(self.area, |style| {
             style.overflow.x = self.horizontal_scrollbar.is_some();
             style.overflow.y = self.vertical_scrollbar.is_some();
+            style.grow = true;
         });
-        let container = if let Some(horizontal_scrollbar) = self.horizontal_scrollbar {
-            let container = gui.create_node(Style {
-                direction: Direction::ColumnReverse,
-                border: SideOffsets::new_all_same(1),
-                ..Default::default()
-            });
-            gui.add_child(container, horizontal_scrollbar);
-            gui.add_child(container, self.area);
-            container
-        } else if let Some(vertical_scrollbar) = self.vertical_scrollbar {
-            let container = gui.create_node(Style {
-                direction: Direction::RowReverse,
-                border: SideOffsets::new_all_same(1),
-                ..Default::default()
-            });
-            gui.add_child(container, vertical_scrollbar);
-            gui.add_child(container, self.area);
-            container
-        } else {
-            todo!()
+        // Each scrollbar comes before the content in a reversed direction, so it is measured first and the content is
+        // measured in the space that is left (text wraps beside a vertical scrollbar, for example).
+        let line = |gui: &mut Gui, direction: Direction, first: NodeId, second: NodeId| {
+            NodeBuilder::new()
+                .modify_style(|style| style.direction = direction)
+                .child(first)
+                .child(second)
+                .build(gui)
         };
+        let container = match (self.horizontal_scrollbar, self.vertical_scrollbar) {
+            (Some(horizontal), Some(vertical)) => {
+                let content = line(gui, Direction::RowReverse, vertical.into(), self.area.into());
+                gui.modify_style(content, |style| style.grow = true);
+                // An empty square below the vertical scrollbar, so the horizontal one ends where the content does.
+                let corner = gui.create_node(Style {
+                    min_size: Slider::MIN_SIZE,
+                    ..Default::default()
+                });
+                gui.modify_style(horizontal, |style| style.grow = true);
+                let bottom = line(gui, Direction::RowReverse, corner, horizontal.into());
+                line(gui, Direction::ColumnReverse, bottom, content)
+            }
+            (Some(horizontal), None) => line(gui, Direction::ColumnReverse, horizontal.into(), self.area.into()),
+            (None, Some(vertical)) => line(gui, Direction::RowReverse, vertical.into(), self.area.into()),
+            (None, None) => unreachable!(),
+        };
+        gui.modify_style(container, |style| style.border = SideOffsets::new_all_same(1));
         gui.set_node_children(self.area, self.children);
         if let Some(parent) = self.parent {
             gui.add_child(parent, container);
