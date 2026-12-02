@@ -2,7 +2,6 @@ use std::io::{BufRead, Error as IoError, ErrorKind, Seek};
 
 use png::*;
 use silica_color::Rgba32Gamma;
-use silica_wgpu::{Context, Texture, TextureConfig, TextureRect, Uv, UvRect, wgpu};
 
 /// A position in an image, in pixels.
 pub type ImagePoint = euclid::Point2D<u32, Image>;
@@ -10,15 +9,15 @@ pub type ImagePoint = euclid::Point2D<u32, Image>;
 pub type ImageSize = euclid::Size2D<u32, Image>;
 
 /// An 8-bit RGBA image in memory, gamma-encoded (sRGB), stored row by row.
+///
+/// Images have no GPU types. Crates that draw them upload the [`data`](Self::data) to a texture themselves, in an sRGB
+/// RGBA format (`Rgba8UnormSrgb` in wgpu).
 pub struct Image {
     size: ImageSize,
     data: Vec<u8>,
 }
 
 impl Image {
-    /// The texture format of textures created from images.
-    pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
-
     /// Creates a transparent black image.
     pub fn new(width: usize, height: usize) -> Self {
         Image {
@@ -92,27 +91,5 @@ impl Image {
     /// The pixels as colors, mutably.
     pub fn color_data_mut(&mut self) -> &mut [Rgba32Gamma] {
         bytemuck::cast_slice_mut(&mut self.data)
-    }
-
-    /// Uploads the image to a new texture of the same size.
-    pub fn create_texture(&self, context: &Context, config: &TextureConfig) -> Texture {
-        Texture::new_with_data(context, config, self.size().cast_unit(), Self::FORMAT, &self.data)
-    }
-    /// Copies part of the image into `texture` and returns the destination's normalized texture coordinates.
-    ///
-    /// The pixels starting at `source` are written to `rect` in the texture (by default, the image's size at the
-    /// texture's origin).
-    pub fn write_to_texture(
-        &self,
-        context: &Context,
-        source: ImagePoint,
-        texture: &Texture,
-        rect: Option<TextureRect>,
-    ) -> UvRect {
-        const BPP: u32 = 4;
-        let rect = rect.unwrap_or(TextureRect::from_size(self.size().cast_unit()));
-        let offset = (source.x + (source.y * self.size.width)) * BPP;
-        texture.write_data(context, rect, &self.data, offset as u64, self.size.width * BPP);
-        Uv::normalize(rect, texture.size())
     }
 }

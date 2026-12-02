@@ -2077,14 +2077,11 @@ name = "silica-asset"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
- "etagere",
  "euclid",
- "log",
  "png",
  "serde",
  "serde-saphyr",
  "silica-color",
- "silica-wgpu",
  "zip",
 ]
 

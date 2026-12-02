@@ -1,10 +1,16 @@
-//! Loading assets (themes, fonts, images, YAML) from directories and zip archives.
+//! Loading assets that apps bundle (themes, fonts, images, YAML) from directories, and from zip archives with the
+//! `zip` cargo feature.
 //!
 //! An [`AssetSource`] opens files by a `/`-separated path relative to its root. The `load_*` functions read a file
 //! from any source and convert it, and every error is an [`AssetError`] naming the source and the path.
 //!
-//! This crate is built on `silica-wgpu` (to create [`Texture`]s) and `silica-color`. `silica-gui` uses it to load
-//! themes (see `silica_gui::theme::StandardTheme::load`).
+//! This crate has no GPU types: PNGs are decoded into CPU [`Image`]s, and the crates that draw them upload them.
+//! It depends only on `silica-color`. `silica-gui` uses it to load themes (see
+//! `silica_gui::theme::StandardTheme::load`).
+//!
+//! # Cargo features
+//!
+//! - `zip`: `ArchiveSource`, which loads assets from a zip archive. Off by default.
 //!
 //! # Example
 //!
@@ -30,7 +36,6 @@
 #![warn(missing_docs)]
 
 mod image;
-mod texture;
 
 use std::{
     error::Error,
@@ -41,10 +46,10 @@ use std::{
 };
 
 use serde::de::DeserializeOwned;
-use silica_wgpu::{Context, Texture, TextureConfig};
+#[cfg(feature = "zip")]
 use zip::{ZipArchive, read::ZipFileSeek};
 
-pub use crate::{image::*, texture::*};
+pub use crate::image::*;
 
 type AssetPath = str;
 
@@ -107,8 +112,8 @@ pub trait AssetSource: Display {
     fn load(&mut self, path: &AssetPath) -> Result<BufReader<Self::Reader<'_>>>;
     /// Lists the files under `path`, sorted, as paths relative to the source's root.
     ///
-    /// A [`DirectorySource`] lists only the files directly in the directory. An [`ArchiveSource`] lists every entry
-    /// whose name starts with `path`, including those in subdirectories.
+    /// A [`DirectorySource`] lists only the files directly in the directory. An `ArchiveSource` (with the `zip`
+    /// feature) lists every entry whose name starts with `path`, including those in subdirectories.
     fn read_directory(&self, path: &AssetPath) -> Result<Vec<String>>;
 }
 
@@ -159,13 +164,15 @@ impl AssetSource for DirectorySource {
     }
 }
 
-/// Loads assets from a zip archive on disk.
+/// Loads assets from a zip archive on disk. Requires the `zip` cargo feature.
+#[cfg(feature = "zip")]
 #[derive(Debug)]
 pub struct ArchiveSource {
     path: PathBuf,
     archive: ZipArchive<BufReader<File>>,
 }
 
+#[cfg(feature = "zip")]
 impl ArchiveSource {
     /// Opens the zip archive at `path` and reads its index.
     pub fn new(path: PathBuf) -> Result<Self> {
@@ -174,11 +181,13 @@ impl ArchiveSource {
         Ok(ArchiveSource { path, archive })
     }
 }
+#[cfg(feature = "zip")]
 impl Display for ArchiveSource {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         self.path.display().fmt(f)
     }
 }
+#[cfg(feature = "zip")]
 impl AssetSource for ArchiveSource {
     type Reader<'a> = ZipFileSeek<'a, BufReader<File>>;
     fn load(&mut self, path: &AssetPath) -> Result<BufReader<Self::Reader<'_>>> {
@@ -273,13 +282,4 @@ pub fn load_image<S: AssetSource>(asset_source: &mut S, path: &AssetPath) -> Res
         };
         AssetError::with_path(asset_source, path, error)
     })
-}
-/// Reads and decodes the PNG at `path` and uploads it to a new texture.
-pub fn load_texture<S: AssetSource>(
-    context: &Context,
-    config: &TextureConfig,
-    asset_source: &mut S,
-    path: &str,
-) -> Result<Texture> {
-    Ok(load_image(asset_source, path)?.create_texture(context, config))
 }

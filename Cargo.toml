@@ -17,7 +17,6 @@ silica-layout = { path = "silica-layout" }
 silica-wgpu = { path = "silica-wgpu" }
 
 bytemuck = "1.25"
-etagere = "0.3"
 euclid = "0.22"
 fast-srgb8 = "1.0"
 glyphon = "0.12"

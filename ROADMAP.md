@@ -52,9 +52,11 @@ The phases are listed in the order they should be done. Within a phase, tasks ar
 
 **Goal:** layout, input and events can be tested without a GPU or a window.
 
-- [ ] **Slim down `silica-asset`** into a general loader for apps that bundle assets (see DESIGN.md, Architecture).
+- [x] **Slim down `silica-asset`** into a general loader for apps that bundle assets (see DESIGN.md, Architecture).
   - Remove the `silica-wgpu` dependency: `silica-asset` decodes PNGs into `Image`s, and the crates that need textures upload them.
   - Put zip archives (`ArchiveSource`) behind a cargo feature.
+
+  `ArchiveSource` is behind the `zip` feature, which is off by default. `TextureAtlas` and the texture helpers on `Image` were only used by the game, so they were removed rather than moved; the game can keep its own copy.
 - [ ] **Create `silica-theme` and split theme data from GPU resources.** At the moment `Gui::new` needs an `Rc<dyn Theme>`, and the theme owns a wgpu `Texture`. Split this into:
   - theme *data* (palette, metrics, nine-slice rects, the theme file format and its loading, the font system), in a new `silica-theme` crate with no GPU types;
   - theme *GPU resources* (the uploaded atlas), which only the renderer in `silica-gui` needs.

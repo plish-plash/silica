@@ -7,12 +7,13 @@ repository.workspace = true
 
 [dependencies]
 silica-color.workspace = true
-silica-wgpu.workspace = true
 bytemuck.workspace = true
-etagere.workspace = true
 euclid.workspace = true
-log.workspace = true
 png.workspace = true
 serde.workspace = true
 serde-saphyr.workspace = true
-zip.workspace = true
+zip = { workspace = true, optional = true }
+
+[features]
+# Loading assets from zip archives (`ArchiveSource`).
+zip = ["dep:zip"]

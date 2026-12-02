@@ -20,7 +20,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo +nightly fmt            # must be nightly: stable rustfmt errors on the unstable options in rustfmt.toml
 cargo test --workspace        # only doctests so far
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps   # broken doc links fail CI
-cargo check --target wasm32-unknown-unknown -p silica-color -p silica-layout -p silica-wgpu -p silica-gui   # core crates must keep building for the web
+cargo check --target wasm32-unknown-unknown -p silica-color -p silica-layout -p silica-wgpu -p silica-asset -p silica-gui   # core crates must keep building for the web
 cargo test -p silica-layout <test_name>   # a single test in one crate
 cargo check -p silica-gui --all-targets   # one crate on its own, without features unified from the others
 
@@ -36,8 +36,7 @@ CI (`.github/workflows/ci.yml`) runs `cargo +nightly fmt --check`, then clippy w
 ## Architecture
 
 How the crates depend on each other:
-- `silica-wgpu` and `silica-layout` each depend only on `silica-color`.
-- `silica-asset` depends on `silica-wgpu`.
+- `silica-wgpu`, `silica-layout` and `silica-asset` each depend only on `silica-color`. `silica-asset` has no GPU types; zip archives are behind its `zip` feature.
 - `silica-gui` depends on all four.
 - `silica-window` is built on `silica-gui`.
 

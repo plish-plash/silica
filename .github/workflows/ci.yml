@@ -52,6 +52,7 @@ jobs:
             cargo check -p "$crate" --all-targets
             echo "::endgroup::"
           done
+      - run: cargo check -p silica-asset --features zip --all-targets
 
   wasm:
     name: Web build (core crates)
@@ -62,7 +63,7 @@ jobs:
         with:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
-      - run: cargo check --target wasm32-unknown-unknown -p silica-color -p silica-layout -p silica-wgpu -p silica-gui
+      - run: cargo check --target wasm32-unknown-unknown -p silica-color -p silica-layout -p silica-wgpu -p silica-asset -p silica-gui
 
   docs:
     name: Docs

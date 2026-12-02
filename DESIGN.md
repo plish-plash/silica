@@ -103,7 +103,7 @@ It's better to have fewer widgets that are complete (keyboard, accessibility, di
 | `silica-gui` | Widget tree, input routing, focus, events, the renderer (which draws theme roles and uploads theme images), built-in widgets. | color, layout, wgpu, theme | yes |
 | `silica-window` | Desktop host built on winit: event loop, windows, `run_gui_app`. Enables system themes. | gui, wgpu, theme | no |
 
-> **Current state:** there is no `silica-theme` yet; themes live in `silica-gui` and own a GPU texture. `silica-asset` depends on `silica-wgpu`, has no memory source, and still contains helpers written for the game engine (Phase 2, and Phase 4.7 for the memory source). `silica-layout` depends on `silica-color` because the semantic `Color` enum and the visual fields (`background_color`, `border_color`) live in its `Style`; these move to `silica-theme` in Phase 5. CI checks that the core crates build for wasm.
+> **Current state:** there is no `silica-theme` yet; themes live in `silica-gui` and own a GPU texture. `silica-asset` has no memory source yet (Phase 4.7). `silica-layout` depends on `silica-color` because the semantic `Color` enum and the visual fields (`background_color`, `border_color`) live in its `Style`; these move to `silica-theme` in Phase 5. CI checks that the core crates build for wasm.
 
 ---
 
