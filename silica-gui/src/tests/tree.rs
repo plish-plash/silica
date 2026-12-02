@@ -240,7 +240,6 @@ fn grabbing_popup_gets_next_event() {
 }
 
 #[test]
-#[ignore = "delete and clear leave dangling popup and grab ids (ROADMAP Phase 3)"]
 fn deleting_grabbing_popup_is_safe() {
     let mut gui = test_gui();
     let popup = gui.create_node(Style::default());
@@ -252,4 +251,29 @@ fn deleting_grabbing_popup_is_safe() {
     gui.request_layout();
     gui.layout();
     assert!(gui.popups.is_empty());
+}
+
+#[test]
+fn clear_removes_popups_and_grab() {
+    let mut gui = test_gui();
+    let popup = gui.create_node(Style::default());
+    gui.add_popup(popup, Point::new(100, 100), true);
+    gui.clear();
+    assert!(gui.popups.is_empty());
+    assert_eq!(gui.grabbed_node, None);
+}
+
+#[test]
+fn detaching_releases_grab() {
+    let mut gui = test_gui();
+    let log = Log::default();
+    let grabber = Probe::create(&mut gui, &log, "grabber", Size::new(10, 10), Probe::grab);
+    let parent = NodeBuilder::new().child(grabber).build(&mut gui);
+    gui.add_child(gui.root(), parent);
+    gui.layout();
+    send(&mut gui, motion(1, 1));
+    assert_eq!(gui.grabbed_node, Some(grabber.into()));
+    // Detaching an ancestor takes the grabbing node out of the tree.
+    gui.remove_child(gui.root(), parent);
+    assert_eq!(gui.grabbed_node, None);
 }

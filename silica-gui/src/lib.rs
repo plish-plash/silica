@@ -533,16 +533,41 @@ impl Gui {
     pub fn set_root(&mut self, root: impl Into<NodeId>) {
         self.root = root.into();
         self.needs_layout = true;
+        self.forget_hidden_nodes();
     }
-    /// Deletes every node and creates a new, empty root. Every existing id becomes stale.
-    ///
-    /// Popups and input grabs are not cleared yet (ROADMAP Phase 3), so remove popups first.
+    /// Deletes every node and creates a new, empty root. Every existing id becomes stale, and every popup is removed.
     pub fn clear(&mut self) {
         self.nodes.clear();
         self.parents.clear();
         self.children.clear();
+        self.popups.clear();
+        self.grabbed_node = None;
         self.root = self.nodes.insert(Node::default());
         self.needs_layout = true;
+    }
+    /// Whether `id` is shown: it exists and is the root, a popup, or a descendant of one. (It may still be hidden by
+    /// its style or for lack of space.)
+    fn is_shown(&self, id: NodeId) -> bool {
+        let mut node = id;
+        loop {
+            if !self.nodes.contains_key(node) {
+                return false;
+            }
+            if node == self.root || self.popups.contains(&node) {
+                return true;
+            }
+            match self.parents.get(node) {
+                Some(parent) => node = *parent,
+                None => return false,
+            }
+        }
+    }
+    /// Drops the references `Gui` keeps to nodes that were deleted or are no longer shown: popups and the input grab.
+    fn forget_hidden_nodes(&mut self) {
+        self.popups.retain(|popup| self.nodes.contains_key(*popup));
+        if self.grabbed_node.is_some_and(|node| !self.is_shown(node)) {
+            self.grabbed_node = None;
+        }
     }
 
     /// The widget of `id`, or `None` if the node has been deleted.
@@ -580,7 +605,8 @@ impl Gui {
             self.needs_layout = true;
         }
     }
-    /// Destroys `node` and its whole subtree, detaching it from its parent first.
+    /// Destroys `node` and its whole subtree, detaching it from its parent first. A deleted popup stops being shown,
+    /// and a deleted node loses its input grab.
     ///
     /// Ids for the deleted nodes become stale: accessors return `None` for them and `WidgetId` methods do nothing.
     pub fn delete(&mut self, node: impl Into<NodeId>) {
@@ -590,6 +616,7 @@ impl Gui {
         }
         self.delete_children(node);
         self.nodes.remove(node);
+        self.forget_hidden_nodes();
     }
     /// Destroys every child of `parent`, and their subtrees.
     pub fn delete_children(&mut self, parent: impl Into<NodeId>) {
@@ -600,6 +627,7 @@ impl Gui {
                 self.nodes.remove(child);
             }
             self.needs_layout = true;
+            self.forget_hidden_nodes();
         }
     }
 
@@ -615,13 +643,15 @@ impl Gui {
         self.children.entry(parent).unwrap().or_default().push(child);
         self.needs_layout = true;
     }
-    /// Detaches `child` from `parent`. The child stays allocated and can be attached again.
+    /// Detaches `child` from `parent`. The child stays allocated and can be attached again. If the child or one of its
+    /// descendants had grabbed input, the grab is released.
     pub fn remove_child(&mut self, parent: impl Into<NodeId>, child: impl Into<NodeId>) {
         if let Some(children) = self.children.get_mut(parent.into()) {
             let child = child.into();
             children.retain(|c| *c != child);
             self.parents.remove(child);
             self.needs_layout = true;
+            self.forget_hidden_nodes();
         }
     }
     /// The parent of `child`, or `None` if it is detached or is the root.

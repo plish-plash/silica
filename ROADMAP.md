@@ -103,7 +103,8 @@ Tests are concise and each checks one piece of functionality or one regression. 
 - [x] **Nested scroll areas.** Accumulate offsets, intersect each scissor with its parent's clip and with the surface, and avoid the `to_u32()` panic on negative coordinates.
   Widgets that scroll their children now say so with `Widget::scroll_offset`, and `Gui` pushes the scroll area for them. A scroll area also no longer moves content that fits.
 - [x] **`ScrollAreaBuilder` with both scrollbars** silently drops the vertical one. Support both, and remove the `todo!()`.
-- [ ] **Dangling ids after `delete` and `clear`.** Clean up `grabbed_node` and `popups`, or make dispatch and render tolerate missing nodes. Un-ignore `deleting_grabbing_popup_is_safe`.
+- [x] **Dangling ids after `delete` and `clear`.** Clean up `grabbed_node` and `popups`, or make dispatch and render tolerate missing nodes. Un-ignore `deleting_grabbing_popup_is_safe`.
+  Deleting or detaching nodes now drops popups that were deleted and releases a grab held by a node that is no longer shown.
 - [ ] **Popups:** dispatch input to popups that don't grab, re-lay-out popups when the window resizes, and keep them inside the window bounds.
 - [ ] **Blank window if winit sends no initial `Resized`.** `GuiApp` only sets the layout area in `resize_window`, so if the platform doesn't report the initial size (as under Xvfb with no window manager), nothing but the background is drawn. Call `resize_window` with the initial size in `resumed`.
 - [ ] **`CursorLeft` isn't handled**, so hover gets stuck when the cursor leaves the window.
