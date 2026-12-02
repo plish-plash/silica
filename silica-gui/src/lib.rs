@@ -460,6 +460,12 @@ impl<T> From<WidgetId<T>> for NodeId {
 /// A node in a [`Gui`]'s tree, holding a boxed [`Widget`].
 pub type Node = silica_layout::Node<NodeId, Box<dyn Widget>>;
 
+/// A node shown above the tree, and the point it was shown at.
+struct Popup {
+    node: NodeId,
+    point: Point,
+}
+
 /// The widget tree, plus the state needed to lay it out, route input to it and draw it.
 ///
 /// # Building the tree
@@ -482,7 +488,7 @@ pub struct Gui {
     parents: SecondaryMap<NodeId, NodeId>,
     children: SecondaryMap<NodeId, Vec<NodeId>>,
     root: NodeId,
-    popups: Vec<NodeId>,
+    popups: Vec<Popup>,
     input: GuiInput,
     grabbed_node: Option<NodeId>,
     layout_area: Rect,
@@ -553,7 +559,7 @@ impl Gui {
             if !self.nodes.contains_key(node) {
                 return false;
             }
-            if node == self.root || self.popups.contains(&node) {
+            if node == self.root || self.popups.iter().any(|popup| popup.node == node) {
                 return true;
             }
             match self.parents.get(node) {
@@ -564,7 +570,7 @@ impl Gui {
     }
     /// Drops the references `Gui` keeps to nodes that were deleted or are no longer shown: popups and the input grab.
     fn forget_hidden_nodes(&mut self) {
-        self.popups.retain(|popup| self.nodes.contains_key(*popup));
+        self.popups.retain(|popup| self.nodes.contains_key(popup.node));
         if self.grabbed_node.is_some_and(|node| !self.is_shown(node)) {
             self.grabbed_node = None;
         }
@@ -659,31 +665,35 @@ impl Gui {
         self.parents.get(child.into()).copied()
     }
 
-    /// Shows `popup` above the rest of the GUI, with its top-left corner at `point` and at its measured size.
+    /// Shows `popup` above the rest of the GUI, at its measured size, with its top-left corner at `point` or as close
+    /// to it as fits inside the area set by [`set_area`](Self::set_area).
     ///
-    /// Popups are drawn after the root, in the order they were added. If `grab_input` is true, the next event is routed
-    /// only to the popup (see [`InputAction::Grab`]); the popup keeps the grab by returning `Grab`. Popups are laid out
-    /// once, here, and not kept inside the window yet (ROADMAP Phase 3).
+    /// Popups are drawn after the root, in the order they were added, and receive input before it, the most recent
+    /// first. They are laid out again whenever the tree is, so they stay inside the area when it changes. If
+    /// `grab_input` is true, the next event is routed only to the popup (see [`InputAction::Grab`]); the popup keeps
+    /// the grab by returning `Grab`.
     pub fn add_popup(&mut self, popup: impl Into<NodeId>, point: Point, grab_input: bool) {
-        let popup = popup.into();
-        measure_and_layout(
-            &mut self.nodes,
-            &self.children,
-            popup,
-            Rect::new(point, Size::splat(i32::MAX)),
-            true,
-        );
-        self.popups.push(popup);
+        let node = popup.into();
+        self.popups.push(Popup { node, point });
+        self.layout_popup(self.popups.len() - 1);
         if grab_input {
-            self.grabbed_node = Some(popup);
+            self.grabbed_node = Some(node);
         }
+    }
+    fn layout_popup(&mut self, index: usize) {
+        let Popup { node, point } = self.popups[index];
+        let bounds = self.layout_area;
+        let size = measure(&mut self.nodes, &self.children, node, bounds.size).min(bounds.size);
+        let origin = Point::new(
+            point.x.min(bounds.max_x() - size.width).max(bounds.min_x()),
+            point.y.min(bounds.max_y() - size.height).max(bounds.min_y()),
+        );
+        silica_layout::layout(&mut self.nodes, &self.children, node, Rect::new(origin, size));
     }
     /// Stops showing `popup`, and releases its input grab. The node is not deleted.
     pub fn remove_popup(&mut self, popup: impl Into<NodeId>) {
         let popup = popup.into();
-        if let Some(index) = self.popups.iter().position(|p| *p == popup) {
-            self.popups.remove(index);
-        }
+        self.popups.retain(|p| p.node != popup);
         if self.grabbed_node == Some(popup) {
             self.grabbed_node = None;
         }
@@ -757,6 +767,9 @@ impl Gui {
     pub fn layout(&mut self) {
         if self.needs_layout {
             measure_and_layout(&mut self.nodes, &self.children, self.root, self.layout_area, false);
+            for index in 0..self.popups.len() {
+                self.layout_popup(index);
+            }
             self.needs_layout = false;
         }
     }
@@ -828,7 +841,7 @@ impl Gui {
         };
         Self::render_node(self.root, &mut self.nodes, &self.children, &mut renderer);
         for popup in self.popups.iter() {
-            Self::render_node(*popup, &mut self.nodes, &self.children, &mut renderer);
+            Self::render_node(popup.node, &mut self.nodes, &self.children, &mut renderer);
         }
         renderer.finish();
         self.batcher = Some(renderer.batcher);
@@ -907,11 +920,12 @@ impl Gui {
     /// Routes one input event to the widgets, and returns the events they raised and, if no widget consumed it, the
     /// input event itself.
     ///
-    /// Routing is depth-first, children before their parent and later children before earlier ones, so the topmost
-    /// widget sees the event first. Every visible widget sees every event (see [`Widget::input`]). Scroll areas move
-    /// and clip the pointer for the widgets inside them, as they do when drawing. If a node grabbed input, only that
-    /// node and its children see the event. A container without a widget but with a background
-    /// consumes the event when the pointer is over it, so clicks don't fall through panels.
+    /// Popups are routed to first, the most recent first, then the root. Routing is depth-first, children before their
+    /// parent and later children before earlier ones, so the topmost widget sees the event first. Every visible widget
+    /// sees every event (see [`Widget::input`]). Scroll areas move and clip the pointer for the widgets inside them, as
+    /// they do when drawing. If a node grabbed input, only that node and its children see the event. A container
+    /// without a widget but with a background consumes the event when the pointer is over it, so clicks don't fall
+    /// through panels.
     ///
     /// The returned [`EventExecutor`] must be run with [`EventExecutor::execute`]. An unconsumed event can be used by
     /// the host, for example a game reacting to clicks that missed the GUI.
@@ -934,6 +948,17 @@ impl Gui {
                 &mut executor,
             );
         } else {
+            for popup in self.popups.iter().rev() {
+                Self::dispatch_input_event(
+                    popup.node,
+                    View::default(),
+                    &mut self.nodes,
+                    &self.children,
+                    &mut self.input,
+                    &mut self.grabbed_node,
+                    &mut executor,
+                );
+            }
             Self::dispatch_input_event(
                 self.root,
                 View::default(),

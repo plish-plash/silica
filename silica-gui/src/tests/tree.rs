@@ -234,9 +234,45 @@ fn grabbing_popup_gets_next_event() {
     gui.add_popup(popup, Point::new(100, 100), true);
     send(&mut gui, motion(1, 1));
     assert_eq!(take_names(&log), ["popup"]);
-    // The popup didn't renew the grab.
+    // The popup didn't renew the grab, so the next event goes to the popup first, then to the tree.
     send(&mut gui, motion(1, 1));
-    assert_eq!(take_names(&log), ["under"]);
+    assert_eq!(take_names(&log), ["popup", "under"]);
+}
+
+#[test]
+fn popups_get_input_before_the_tree() {
+    let mut gui = test_gui();
+    let log = Log::default();
+    let under = Probe::create(&mut gui, &log, "under", Size::new(10, 10), Probe::block_over);
+    gui.add_child(gui.root(), under);
+    let first = Probe::create(&mut gui, &log, "first", Size::new(10, 10), Probe::pass);
+    let second = Probe::create(&mut gui, &log, "second", Size::new(10, 10), Probe::block_over);
+    gui.layout();
+    gui.add_popup(first, Point::new(0, 0), false);
+    gui.add_popup(second, Point::new(0, 0), false);
+    send(&mut gui, motion(5, 5));
+    // The most recent popup is on top, and blocks the widgets below it.
+    let seen = log.borrow().iter().map(|s| (s.name, s.blocked)).collect::<Vec<_>>();
+    assert_eq!(seen, [("second", false), ("first", true), ("under", true)]);
+}
+
+#[test]
+fn popups_stay_inside_the_area() {
+    let mut gui = test_gui();
+    let log = Log::default();
+    let popup = Probe::create(&mut gui, &log, "popup", Size::new(50, 20), Probe::pass);
+    gui.layout();
+    gui.add_popup(popup, Point::new(780, 590), false);
+    let rect = |gui: &Gui| gui.get_area(popup).content_rect;
+    assert_eq!(rect(&gui), Rect::new(Point::new(750, 580), Size::new(50, 20)));
+    // When the area shrinks, the popup is moved back inside it.
+    gui.set_area(Rect::new(Point::origin(), Size::new(640, 480)));
+    gui.layout();
+    assert_eq!(rect(&gui), Rect::new(Point::new(590, 460), Size::new(50, 20)));
+    // When it grows again, the popup returns to the point it was shown at.
+    gui.set_area(Rect::new(Point::origin(), Size::new(800, 600)));
+    gui.layout();
+    assert_eq!(rect(&gui), Rect::new(Point::new(750, 580), Size::new(50, 20)));
 }
 
 #[test]

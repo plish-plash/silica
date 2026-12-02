@@ -119,7 +119,7 @@ It's better to have fewer widgets that are complete (keyboard, accessibility, di
 - Tree operations that would corrupt the tree (adding a node as its own descendant, for example) panic with a clear message. These are programming errors in tree construction, not interaction-time failures.
 - **Popups** are nodes drawn above the root at a given point, outside normal layout. They are kept inside the window bounds and laid out again when the window resizes.
 
-> **Current state:** accessors are inconsistent (`get_style` and `get_area` panic), and popups are laid out only once (Phase 3). Visual properties are still raw fields on `Style` (Phase 5).
+> **Current state:** accessors are inconsistent (`get_style` and `get_area` panic) (Phase 3). Visual properties are still raw fields on `Style` (Phase 5).
 
 ### The `Widget` trait
 A widget implements four responsibilities. The contracts are part of the design. The exact signatures will change in Phases 4 and 5.
