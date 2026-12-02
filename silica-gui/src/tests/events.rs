@@ -295,3 +295,15 @@ fn exclusive_group_selects_one() {
     assert_eq!(selected.get(), None);
     assert!(b.toggled(&gui));
 }
+
+#[test]
+fn handlers_request_redraw() {
+    let mut gui = test_gui();
+    let mut executor = EventExecutor::new();
+    executor.queue(EventFn::new(|mut context| context.executor().request_redraw()), None);
+    assert!(executor.execute(&mut gui));
+
+    let mut executor = EventExecutor::new();
+    executor.queue(EventFn::new(|_| {}), None);
+    assert!(!executor.execute(&mut gui));
+}

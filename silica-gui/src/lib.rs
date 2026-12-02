@@ -326,7 +326,11 @@ impl EventExecutor {
     }
     /// Runs every queued handler in order, passing `container` to each. Handlers may queue more events, which also run
     /// before this returns.
-    pub fn execute(mut self, container: &mut impl EventContainer) {
+    ///
+    /// Returns whether a redraw was requested, either by a widget during input or by a handler through
+    /// [`EventContext::executor`]. The host should also check [`Gui::needs_layout`] afterwards, since handlers that
+    /// change the tree request layout rather than redraw.
+    pub fn execute(mut self, container: &mut impl EventContainer) -> bool {
         while !self.funcs.is_empty() {
             for func in std::mem::take(&mut self.funcs) {
                 self.current_node = func.0;
@@ -337,15 +341,15 @@ impl EventExecutor {
                 func.1.0(context, func.2);
             }
         }
+        self.redraw
     }
-    /// Asks the host to draw a new frame. Widgets call this from [`Widget::input`] when their appearance changes.
+    /// Asks the host to draw a new frame. Widgets call this from [`Widget::input`] when their appearance changes, and
+    /// handlers can call it through [`EventContext::executor`].
     pub fn request_redraw(&mut self) {
         self.redraw = true;
     }
-    /// Whether a redraw was requested.
-    ///
-    /// Check this **before** [`execute`](Self::execute), which consumes the queue. Redraw requests from inside handlers are
-    /// currently lost; check [`Gui::needs_layout`] after running them instead (ROADMAP Phase 3).
+    /// Whether a redraw has been requested so far. [`execute`](Self::execute) returns the final answer, including
+    /// requests made by handlers.
     pub fn needs_redraw(&self) -> bool {
         self.redraw
     }

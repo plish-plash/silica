@@ -80,7 +80,7 @@ The phases are listed in the order they should be done. Within a phase, tasks ar
   They are in `silica-gui/src/tests/input.rs`, with shared helpers (a test `Gui`, synthetic events, and a `Probe` widget that records what it sees) in `silica-gui/src/tests/mod.rs`.
 - [x] Add event tests: callbacks are deferred, events queued by events run in the same `execute`, parameters are passed through correctly, and `request_redraw` / `request_layout` propagate.
 
-  They are in `silica-gui/src/tests/events.rs`. A redraw requested from inside a handler can't be observed at all yet, because `execute` consumes the executor and its flag; add that test with the Phase 3 fix.
+  They are in `silica-gui/src/tests/events.rs`.
 - [x] Add tree tests: `add_child` re-parenting, `delete` and `delete_children`, `clear`, stale `WidgetId`s.
 
   They are in `silica-gui/src/tests/tree.rs`, along with popups and layout invalidation by style changes.
@@ -95,7 +95,8 @@ Tests are concise and each checks one piece of functionality or one regression. 
 
 **Goal:** fix the bugs that are known now. Each fix comes with a test from Phase 2's harness.
 
-- [ ] **Redraw requests from callbacks are lost.** `GuiApp::input` reads `needs_redraw()` before `execute()` ([silica-window/src/gui.rs](silica-window/src/gui.rs)). Have `execute` return or keep the flag, and check it afterwards.
+- [x] **Redraw requests from callbacks are lost.** `GuiApp::input` reads `needs_redraw()` before `execute()` ([silica-window/src/gui.rs](silica-window/src/gui.rs)). Have `execute` return or keep the flag, and check it afterwards.
+  `execute` now returns whether a redraw was requested during input or by a handler.
 - [ ] **`Label::set_text` doesn't invalidate layout**, so its measured size goes stale. A short-term fix is for the `WidgetId<Label>` setters to call `request_layout`. The long-term fix is the invalidation model in Phase 4.
 - [ ] **Label wrapping is inconsistent.** `measure` wraps to the available width, but `layout` clears the width when `align` is `None`, so the text is drawn unwrapped.
 - [ ] **Input ignores scrolling and clipping.** Hit-testing should apply the accumulated scroll offset and reject points outside the clip region.

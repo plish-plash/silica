@@ -101,8 +101,7 @@ pub(crate) fn key(key: char) -> Event {
 /// Routes `event`, runs the events it raised, and returns whether a redraw was requested and the unhandled event.
 pub(crate) fn send(gui: &mut Gui, event: Event) -> (bool, Option<Event>) {
     let (executor, unhandled) = gui.handle_input(event);
-    let redraw = executor.needs_redraw();
-    executor.execute(gui);
+    let redraw = executor.execute(gui);
     (redraw, unhandled)
 }
 

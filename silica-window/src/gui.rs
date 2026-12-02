@@ -31,8 +31,7 @@ impl App for GuiApp {
     }
     fn input(&mut self, event: InputEvent) -> AppRequest {
         let (executor, _) = self.gui.handle_input(event);
-        let redraw = executor.needs_redraw();
-        executor.execute(&mut self.gui);
+        let redraw = executor.execute(&mut self.gui);
         if self.gui.exit_requested() {
             AppRequest::Exit
         } else if redraw || self.gui.needs_layout() {
