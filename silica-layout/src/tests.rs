@@ -733,3 +733,20 @@ fn limit_arithmetic() {
     assert_eq!(Limit::Max(7).clamp(9), 7);
     assert_eq!(Limit::Unbounded.clamp(9), 9);
 }
+
+// Grid measured sizes
+
+#[test]
+fn grid_keeps_measured_sizes() {
+    let mut tree = Tree::default();
+    let a = tree.leaf(10, 10);
+    let b = tree.leaf(30, 10);
+    let c = tree.leaf(20, 5);
+    let root = tree.container(style(|s| s.layout = Layout::Grid(2)), &[a, b, c]);
+    tree.layout(root, 100, 50);
+    assert_eq!(tree.area(a).measured_size, Size::new(10, 10));
+    assert_eq!(tree.area(c).measured_size, Size::new(20, 5));
+    // Each child is still laid out in its cell.
+    assert_eq!(tree.rect(a), rect(0, 0, 20, 10));
+    assert_eq!(tree.rect(c), rect(0, 10, 20, 10));
+}

@@ -189,9 +189,6 @@ impl GridLayout {
             for i in (column..child_ids.len()).step_by(columns) {
                 child_size = child_size.max(measure(nodes, children, child_ids[i], available_space));
             }
-            for i in (column..child_ids.len()).step_by(columns) {
-                nodes[child_ids[i]].area.measured_size = child_size;
-            }
             if direction.horizontal() {
                 available_space.width = available_space.width.shrink(child_size.width + gap);
                 if column > 0 {
@@ -234,11 +231,17 @@ impl GridLayout {
         let direction = style.direction;
         let main_align = style.main_align;
         let gap = style.gap;
-        // Every row is as tall as the tallest child, as in `measure`. Each child was measured as the size of the
-        // largest child in its column, so the first row has one child of each column's size.
-        let largest_child_size = child_ids[0..columns.min(child_ids.len())]
+        // The column and row sizes are found again from the measured sizes, rather than stored while measuring, so
+        // that each child's measured size stays the size it asked for.
+        let mut column_sizes = vec![Size::zero(); columns.min(child_ids.len())];
+        for (index, child_id) in child_ids.iter().enumerate() {
+            let column_size = &mut column_sizes[index % columns];
+            *column_size = column_size.max(nodes[*child_id].area.measured_size);
+        }
+        // Every row is as tall as the tallest child, as in `measure`.
+        let largest_child_size = column_sizes
             .iter()
-            .fold(Size::zero(), |size, id| size.max(nodes[*id].area.measured_size));
+            .fold(Size::zero(), |size, column_size| size.max(*column_size));
         let row_size = if direction.horizontal() {
             let row_size = largest_child_size.height;
             let unused_size = rect.size.height - ((row_size * rows) + (gap * (rows - 1)));
@@ -273,12 +276,12 @@ impl GridLayout {
         let row_ids = &child_ids[0..columns.min(child_ids.len())];
         let mut used_size = Size::zero();
         let mut grow_count = 0;
-        for child_id in row_ids.iter() {
+        for (column, child_id) in row_ids.iter().enumerate() {
             let child = &nodes[*child_id];
             if direction.horizontal() {
-                used_size.width += child.area.measured_size.width + gap;
+                used_size.width += column_sizes[column].width + gap;
             } else {
-                used_size.height += child.area.measured_size.height + gap;
+                used_size.height += column_sizes[column].height + gap;
             }
             if child.style.grow {
                 grow_count += 1;
@@ -305,7 +308,7 @@ impl GridLayout {
         };
         for (row_index, child_id) in row_ids.iter().enumerate() {
             let child = &nodes[*child_id];
-            let mut child_size = child.area.measured_size;
+            let mut child_size = column_sizes[row_index];
             if child.style.grow {
                 child_size += grow_space.next();
             }

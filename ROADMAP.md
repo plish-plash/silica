@@ -142,7 +142,7 @@ These change `Style`, so they come before Phase 6 adds widgets that depend on it
   `Style::visibility` is `Visible`, `Hidden` or `Collapsed`, and `Layout::None` is gone.
 - [ ] **Alignment comes from different places in different layouts.** A `Box` places every child by the parent's `cross_align`, and ignores the child's own. A `Stack` uses the parent's `main_align` on one axis and the child's own `cross_align` on the other, with `direction` choosing which. Use the parent's alignments everywhere, plus one optional per-child override (`align_self`) that works the same in every layout.
 - [ ] **No defined behavior when content doesn't fit.** A `Box` never gives a child less than its measured size, so overflow spills over the parent's siblings, unclipped, while a `Stack` shrinks children to its own size, which can hide them. Pick one policy and document it, for example: children keep their minimum size, overflow is clipped to the parent, and debug builds log a warning naming the node. Do this after the greedy measuring fix above, which changes how space is shared.
-- [ ] **`Grid` overwrites its children's measured sizes** with the size of their column, so `Area::measured_size` no longer says what the child asked for. Keep the column sizes in the grid's own pass instead.
+- [x] **`Grid` overwrites its children's measured sizes** with the size of their column, so `Area::measured_size` no longer says what the child asked for. Keep the column sizes in the grid's own pass instead.
 - [ ] Document that the `shrink` parameter of `measure_and_layout` is for sizing a window to its content.
 - [ ] *(After Phase 5)* Make `Style::gap` unsigned. Negative gaps exist only so tabs can overlap, which the tab visual should handle once the theme is redesigned.
 
