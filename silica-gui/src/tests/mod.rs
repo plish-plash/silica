@@ -2,6 +2,7 @@
 
 mod events;
 mod input;
+mod tree;
 
 use std::{cell::RefCell, path::Path, rc::Rc};
 

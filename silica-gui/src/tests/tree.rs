@@ -1,0 +1,255 @@
+//! Tree operations: attaching and re-parenting, detaching, deleting, clearing, popups, and stale handles.
+
+use super::*;
+
+/// The children of `node`, read from the `Gui`'s private child lists.
+fn children_of(gui: &Gui, node: impl Into<NodeId>) -> Vec<NodeId> {
+    gui.children.get(node.into()).cloned().unwrap_or_default()
+}
+
+fn node(gui: &mut Gui) -> NodeId {
+    gui.create_node(Style::default())
+}
+
+#[test]
+fn new_nodes_are_detached() {
+    let mut gui = test_gui();
+    let a = node(&mut gui);
+    assert_eq!(gui.get_parent(a), None);
+    assert_eq!(gui.get_parent(gui.root()), None);
+}
+
+#[test]
+fn add_child_appends() {
+    let mut gui = test_gui();
+    let parent = node(&mut gui);
+    let a = node(&mut gui);
+    let b = node(&mut gui);
+    gui.add_child(parent, a);
+    gui.add_child(parent, b);
+    assert_eq!(children_of(&gui, parent), [a, b]);
+    assert_eq!(gui.get_parent(a), Some(parent));
+    assert_eq!(gui.get_parent(b), Some(parent));
+}
+
+#[test]
+fn builder_attaches_children_and_parent() {
+    let mut gui = test_gui();
+    let outer = node(&mut gui);
+    let a = node(&mut gui);
+    let b = node(&mut gui);
+    let built = NodeBuilder::new().child(a).child(b).parent(outer).build(&mut gui);
+    assert_eq!(children_of(&gui, built), [a, b]);
+    assert_eq!(gui.get_parent(a), Some(built));
+    assert_eq!(gui.get_parent(built), Some(outer));
+}
+
+#[test]
+fn add_child_moves_from_previous_parent() {
+    let mut gui = test_gui();
+    let first = node(&mut gui);
+    let second = node(&mut gui);
+    let child = node(&mut gui);
+    gui.add_child(first, child);
+    gui.add_child(second, child);
+    assert_eq!(children_of(&gui, first), []);
+    assert_eq!(children_of(&gui, second), [child]);
+}
+
+#[test]
+#[ignore = "re-parenting with add_child loses the child's new parent link (ROADMAP Phase 3)"]
+fn add_child_moves_parent_link() {
+    let mut gui = test_gui();
+    let first = node(&mut gui);
+    let second = node(&mut gui);
+    let child = node(&mut gui);
+    gui.add_child(first, child);
+    gui.add_child(second, child);
+    assert_eq!(gui.get_parent(child), Some(second));
+    // So deleting the child detaches it from its new parent.
+    gui.delete(child);
+    assert_eq!(children_of(&gui, second), []);
+}
+
+#[test]
+fn remove_child_detaches_without_deleting() {
+    let mut gui = test_gui();
+    let parent = node(&mut gui);
+    let label = Label::create(&mut gui, "Keep me");
+    gui.add_child(parent, label);
+    gui.layout();
+    gui.remove_child(parent, label);
+    assert!(gui.needs_layout());
+    assert_eq!(children_of(&gui, parent), []);
+    assert_eq!(gui.get_parent(label), None);
+    // The node still exists and can be attached again, to swap content.
+    assert!(gui.get_widget(label).is_some());
+    gui.add_child(parent, label);
+    assert_eq!(children_of(&gui, parent), [label.into()]);
+    assert_eq!(gui.get_parent(label), Some(parent));
+}
+
+#[test]
+fn delete_removes_subtree() {
+    let mut gui = test_gui();
+    let parent = node(&mut gui);
+    let child = node(&mut gui);
+    let label = Label::create(&mut gui, "Grandchild");
+    let sibling = node(&mut gui);
+    gui.add_child(child, label);
+    gui.add_child(parent, child);
+    gui.add_child(parent, sibling);
+
+    gui.delete(child);
+    assert_eq!(children_of(&gui, parent), [sibling]);
+    assert!(gui.get_widget(label).is_none());
+    assert!(!gui.nodes.contains_key(child));
+    assert!(!gui.nodes.contains_key(label.into()));
+    assert!(gui.nodes.contains_key(sibling));
+}
+
+#[test]
+fn delete_children_keeps_parent() {
+    let mut gui = test_gui();
+    let parent = node(&mut gui);
+    let a = node(&mut gui);
+    let b = Label::create(&mut gui, "b");
+    let grandchild = node(&mut gui);
+    gui.add_child(a, grandchild);
+    gui.add_child(parent, a);
+    gui.add_child(parent, b);
+    gui.layout();
+
+    gui.delete_children(parent);
+    assert!(gui.needs_layout());
+    assert!(gui.nodes.contains_key(parent));
+    assert_eq!(children_of(&gui, parent), []);
+    for gone in [a, b.into(), grandchild] {
+        assert!(!gui.nodes.contains_key(gone));
+    }
+    // The parent can take new children.
+    let c = node(&mut gui);
+    gui.add_child(parent, c);
+    assert_eq!(children_of(&gui, parent), [c]);
+}
+
+#[test]
+fn clear_makes_every_id_stale() {
+    let mut gui = test_gui();
+    let label = Label::create(&mut gui, "Old");
+    let old_root = NodeBuilder::new().child(label).build(&mut gui);
+    gui.set_root(old_root);
+    gui.layout();
+
+    gui.clear();
+    assert!(gui.needs_layout());
+    assert_ne!(gui.root(), old_root);
+    assert!(gui.nodes.contains_key(gui.root()));
+    assert_eq!(gui.nodes.len(), 1);
+    assert!(gui.get_widget(label).is_none());
+    // The new tree works.
+    let new_label = Label::create(&mut gui, "New");
+    gui.add_child(gui.root(), new_label);
+    gui.layout();
+    assert!(!gui.get_area(new_label).hidden);
+}
+
+#[test]
+fn stale_widget_ids_do_nothing() {
+    let mut gui = test_gui();
+    let label = Label::create(&mut gui, "Label");
+    let button = ButtonBuilder::new().toggled(true).build_toggle(&mut gui, |_, _| {});
+    let slider = Slider::create(&mut gui, false, |_, _| {});
+    gui.delete(label);
+    gui.delete(button);
+    gui.delete(slider);
+
+    assert!(gui.get_widget(label).is_none());
+    assert!(gui.get_widget_mut(label).is_none());
+    // The convenience methods do nothing, and getters return a default.
+    label.set_text(&mut gui, "Ignored");
+    button.set_enabled(&mut gui, false);
+    button.set_toggled(&mut gui, true);
+    assert!(button.enabled(&gui));
+    assert!(!button.toggled(&gui));
+    slider.set_value(&mut gui, 0.5);
+    assert_eq!(slider.value(&gui), 0.0);
+}
+
+#[test]
+fn ids_are_not_reused() {
+    let mut gui = test_gui();
+    let old = Label::create(&mut gui, "Old");
+    gui.delete(old);
+    // The new node may take the same slot, but the old id stays stale.
+    let new = Label::create(&mut gui, "New");
+    assert_ne!(NodeId::from(old), NodeId::from(new));
+    assert!(gui.get_widget(old).is_none());
+    assert!(gui.get_widget(new).is_some());
+}
+
+#[test]
+fn style_changes_request_layout() {
+    let mut gui = test_gui();
+    let a = node(&mut gui);
+    gui.add_child(gui.root(), a);
+    gui.layout();
+    assert!(!gui.needs_layout());
+    gui.modify_style(a, |style| style.gap = 4);
+    assert!(gui.needs_layout());
+    gui.layout();
+    gui.set_style(a, Style::default());
+    assert!(gui.needs_layout());
+    gui.layout();
+    gui.set_area(Rect::new(Point::origin(), Size::new(800, 600)));
+    assert!(!gui.needs_layout(), "the same area doesn't need layout");
+    gui.set_area(Rect::new(Point::origin(), Size::new(640, 480)));
+    assert!(gui.needs_layout());
+}
+
+#[test]
+fn popups() {
+    let mut gui = test_gui();
+    let log = Log::default();
+    let popup = Probe::create(&mut gui, &log, "popup", Size::new(50, 20), Probe::pass);
+    gui.layout();
+    gui.add_popup(popup, Point::new(100, 200), false);
+    // A popup is laid out at its measured size, at the given point.
+    assert_eq!(
+        gui.get_area(popup).content_rect,
+        Rect::new(Point::new(100, 200), Size::new(50, 20))
+    );
+    gui.remove_popup(popup);
+    assert!(gui.get_widget(popup).is_some(), "removing a popup doesn't delete it");
+}
+
+#[test]
+fn grabbing_popup_gets_next_event() {
+    let mut gui = test_gui();
+    let log = Log::default();
+    let under = Probe::create(&mut gui, &log, "under", Size::new(10, 10), Probe::pass);
+    gui.add_child(gui.root(), under);
+    let popup = Probe::create(&mut gui, &log, "popup", Size::new(10, 10), Probe::pass);
+    gui.layout();
+    gui.add_popup(popup, Point::new(100, 100), true);
+    send(&mut gui, motion(1, 1));
+    assert_eq!(take_names(&log), ["popup"]);
+    // The popup didn't renew the grab.
+    send(&mut gui, motion(1, 1));
+    assert_eq!(take_names(&log), ["under"]);
+}
+
+#[test]
+#[ignore = "delete and clear leave dangling popup and grab ids (ROADMAP Phase 3)"]
+fn deleting_grabbing_popup_is_safe() {
+    let mut gui = test_gui();
+    let popup = gui.create_node(Style::default());
+    gui.layout();
+    gui.add_popup(popup, Point::new(100, 100), true);
+    gui.delete(popup);
+    // Neither input nor layout may touch the deleted node.
+    send(&mut gui, motion(1, 1));
+    gui.request_layout();
+    gui.layout();
+    assert!(gui.popups.is_empty());
+}

@@ -81,7 +81,9 @@ The phases are listed in the order they should be done. Within a phase, tasks ar
 - [x] Add event tests: callbacks are deferred, events queued by events run in the same `execute`, parameters are passed through correctly, and `request_redraw` / `request_layout` propagate.
 
   They are in `silica-gui/src/tests/events.rs`. A redraw requested from inside a handler can't be observed at all yet, because `execute` consumes the executor and its flag; add that test with the Phase 3 fix.
-- [ ] Add tree tests: `add_child` re-parenting, `delete` and `delete_children`, `clear`, stale `WidgetId`s.
+- [x] Add tree tests: `add_child` re-parenting, `delete` and `delete_children`, `clear`, stale `WidgetId`s.
+
+  They are in `silica-gui/src/tests/tree.rs`, along with popups and layout invalidation by style changes.
 - [ ] *(Later)* Rendering snapshot tests: render the gallery to an offscreen texture and compare it against a stored image, with a tolerance.
 
 **Done when:** `cargo test` covers layout, input and events, and every bug fixed in Phase 3 has a regression test.
@@ -98,7 +100,7 @@ The phases are listed in the order they should be done. Within a phase, tasks ar
 - [ ] **Input ignores scrolling and clipping.** Hit-testing should apply the accumulated scroll offset and reject points outside the clip region.
 - [ ] **Nested scroll areas.** Accumulate offsets, intersect each scissor with its parent's clip and with the surface, and avoid the `to_u32()` panic on negative coordinates.
 - [ ] **`ScrollAreaBuilder` with both scrollbars** silently drops the vertical one. Support both, and remove the `todo!()`.
-- [ ] **Dangling ids after `delete` and `clear`.** Clean up `grabbed_node` and `popups`, or make dispatch and render tolerate missing nodes.
+- [ ] **Dangling ids after `delete` and `clear`.** Clean up `grabbed_node` and `popups`, or make dispatch and render tolerate missing nodes. Un-ignore `deleting_grabbing_popup_is_safe`.
 - [ ] **Popups:** dispatch input to popups that don't grab, re-lay-out popups when the window resizes, and keep them inside the window bounds.
 - [ ] **Blank window if winit sends no initial `Resized`.** `GuiApp` only sets the layout area in `resize_window`, so if the platform doesn't report the initial size (as under Xvfb with no window manager), nothing but the background is drawn. Call `resize_window` with the initial size in `resumed`.
 - [ ] **`CursorLeft` isn't handled**, so hover gets stuck when the cursor leaves the window.
@@ -106,6 +108,7 @@ The phases are listed in the order they should be done. Within a phase, tasks ar
 - [ ] **The glyph atlas is never trimmed.** Call `atlas.trim()` once per frame.
 - [ ] **Slider can divide by zero** when the track length equals the handle size.
 - [ ] **Unsafe tree mutation:** `set_node_children` overwrites existing children silently, and `add_child` allows cycles. Both should panic with a clear message (see DESIGN.md, Nodes and the tree).
+- [ ] **`add_child` loses the parent link when re-parenting.** It records the new parent, then calls `remove_child` on the old parent, which removes the record again. The child is in the new parent's list, but `get_parent` returns `None`, and deleting the child later leaves its id in the new parent's list, so layout, input and rendering panic on it. Adding a child to the parent it already has does the same. Un-ignore `add_child_moves_parent_link`.
 - [ ] **Stale handles:** make every `Gui` accessor return `Option` (`get_style` and `get_area` currently `unwrap()`), and make the `WidgetId` convenience methods do nothing for deleted widgets.
 - [ ] **`grow` loses remainder pixels.** Free space is divided by the number of growing children, and the remainder is dropped, so the last child stops short of the end. Distribute the leftover pixels (DESIGN.md, Style and layout). Un-ignore `grow_distributes_remainder_pixels`.
 - [ ] **Grid rows take their height from the first child**, so a taller child in another column is squashed. Un-ignore `grid_row_fits_tallest_child`.
