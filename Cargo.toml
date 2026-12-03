@@ -19,6 +19,7 @@ silica-wgpu = { path = "silica-wgpu" }
 
 accesskit = "0.25"
 accesskit_winit = "0.34"
+arboard = { version = "3.7", default-features = false }
 bytemuck = "1.25"
 # Must stay the version glyphon uses, so that silica-theme's font system is the one glyphon draws with.
 cosmic-text = "0.19"
@@ -31,6 +32,7 @@ pollster = "1.0"
 serde = "1.0"
 serde-saphyr = "2.0"
 slotmap = "1.1"
+unicode-segmentation = "1.12"
 sys-locale = "0.3"
 web-time = "1.1"
 wgpu = "30.0"

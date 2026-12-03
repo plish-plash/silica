@@ -28,6 +28,12 @@ pub trait Theme {
     fn draw_gutter(&self, renderer: &mut GuiRenderer, rect: PhysicalRect);
     /// Draws the arrow of a dropdown button, centered in `rect`.
     fn draw_dropdown_arrow(&self, renderer: &mut GuiRenderer, rect: PhysicalRect);
+    /// Draws the frame and background of a text field, filling `rect`.
+    fn draw_text_field(&self, renderer: &mut GuiRenderer, rect: PhysicalRect);
+    /// Draws the highlight behind selected text, filling `rect`.
+    fn draw_text_selection(&self, renderer: &mut GuiRenderer, rect: PhysicalRect);
+    /// Draws a text field's caret, filling `rect`.
+    fn draw_caret(&self, renderer: &mut GuiRenderer, rect: PhysicalRect);
     /// Draws the indicator that the widget in `rect` has keyboard focus, after the widget and its children.
     fn draw_focus_indicator(&self, renderer: &mut GuiRenderer, rect: PhysicalRect);
     /// Draws a button-like widget filling `rect`, for its style, toggled state and interaction state.
@@ -125,6 +131,38 @@ impl Theme for StandardTheme {
     }
     fn button_foreground_color(&self, state: ButtonState) -> Rgba {
         state_color(self.palette(), self.palette().text_color, state)
+    }
+    fn draw_text_field(&self, renderer: &mut GuiRenderer, rect: PhysicalRect) {
+        // A flat fill in the gutter color inside a 1-pixel border, so that it doesn't look like a button. The theme
+        // format has no text field visual yet (ROADMAP Phase 5).
+        let palette = self.palette();
+        renderer.draw_theme_quad(Quad {
+            rect: rect.to_box2d(),
+            uv: GuiRenderer::UV_WHITE,
+            color: palette.gutter_color,
+        });
+        let width = 1.to_physical(renderer.scale());
+        draw_border(
+            renderer,
+            rect.to_box2d().inner_box(SideOffsets2D::new_all_same(width)),
+            SideOffsets2D::new_all_same(width),
+            GuiRenderer::UV_WHITE,
+            palette.border_color,
+        );
+    }
+    fn draw_text_selection(&self, renderer: &mut GuiRenderer, rect: PhysicalRect) {
+        renderer.draw_theme_quad(Quad {
+            rect: rect.to_box2d(),
+            uv: GuiRenderer::UV_WHITE,
+            color: self.palette().accent_background_color,
+        });
+    }
+    fn draw_caret(&self, renderer: &mut GuiRenderer, rect: PhysicalRect) {
+        renderer.draw_theme_quad(Quad {
+            rect: rect.to_box2d(),
+            uv: GuiRenderer::UV_WHITE,
+            color: self.palette().text_color,
+        });
     }
     fn draw_focus_indicator(&self, renderer: &mut GuiRenderer, rect: PhysicalRect) {
         // A ring in the accent color just outside the widget. The theme format has no focus visual yet (ROADMAP

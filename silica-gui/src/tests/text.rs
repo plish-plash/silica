@@ -1,0 +1,466 @@
+//! Text fields: typing, editing keys, selection, the clipboard, undo, IME preedits, and how they fit with focus,
+//! shortcuts and scrolling.
+
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
+
+use super::*;
+
+fn typed(text: &str) -> Event {
+    InputEvent::Text(text.to_string())
+}
+
+/// Types `text` one character at a time, as a keyboard does.
+fn type_chars(gui: &mut Gui, text: &str) {
+    for c in text.chars() {
+        send(gui, typed(&c.to_string()));
+    }
+}
+
+/// A focused single-line field in a laid-out GUI, and the texts it reported.
+fn field_gui(gui: &mut Gui, builder: TextFieldBuilder) -> (WidgetId<TextField>, Rc<RefCell<Vec<String>>>) {
+    let changes = Rc::new(RefCell::new(Vec::new()));
+    let field = {
+        let changes = changes.clone();
+        builder.build(gui, move |_, text| changes.borrow_mut().push(text))
+    };
+    let root = NodeBuilder::new()
+        .modify_style(|style| {
+            style.direction = Direction::Column;
+            style.cross_align = Align::Start;
+        })
+        .child(field)
+        .build(gui);
+    gui.set_root(root);
+    gui.layout();
+    gui.set_focus(field);
+    (field, changes)
+}
+
+#[test]
+fn typing_inserts_text_and_reports_it() {
+    let mut gui = test_gui();
+    let (field, changes) = field_gui(&mut gui, TextFieldBuilder::new("Name"));
+    type_chars(&mut gui, "hi");
+    assert_eq!(field.text(&gui), "hi");
+    assert_eq!(*changes.borrow(), ["h", "hi"]);
+    // Text goes only to the focused widget.
+    gui.clear_focus();
+    let (_, unhandled) = send(&mut gui, typed("x"));
+    assert!(unhandled.is_some());
+    assert_eq!(field.text(&gui), "hi");
+}
+
+#[test]
+fn editing_keys() {
+    let mut gui = test_gui();
+    let (field, _) = field_gui(&mut gui, TextFieldBuilder::new("Name").text("one two three"));
+    // Ctrl+Backspace deletes a word, Backspace a character.
+    send(&mut gui, key(Modifiers::WORD, Key::Backspace));
+    assert_eq!(field.text(&gui), "one two ");
+    send(&mut gui, tap(Key::Backspace));
+    assert_eq!(field.text(&gui), "one two");
+    // Home, then Delete.
+    send(&mut gui, tap(Key::Home));
+    send(&mut gui, tap(Key::Delete));
+    assert_eq!(field.text(&gui), "ne two");
+    // Shift+Right selects, and typing replaces the selection.
+    send(&mut gui, key(Modifiers::SHIFT, Key::ArrowRight));
+    send(&mut gui, key(Modifiers::SHIFT, Key::ArrowRight));
+    type_chars(&mut gui, "X");
+    assert_eq!(field.text(&gui), "X two");
+    // End, then Left: the caret is before the last character.
+    send(&mut gui, tap(Key::End));
+    send(&mut gui, tap(Key::ArrowLeft));
+    type_chars(&mut gui, "-");
+    assert_eq!(field.text(&gui), "X tw-o");
+}
+
+#[test]
+fn single_line_fields_have_no_line_breaks() {
+    let mut gui = test_gui();
+    let submitted = Rc::new(RefCell::new(None));
+    let builder = {
+        let submitted = submitted.clone();
+        TextFieldBuilder::new("Search")
+            .text("a\nb")
+            .on_submit(move |_, text| *submitted.borrow_mut() = Some(text))
+    };
+    let (field, _) = field_gui(&mut gui, builder);
+    assert_eq!(field.text(&gui), "a b");
+    let (_, unhandled) = send(&mut gui, tap(Key::Enter));
+    assert_eq!(unhandled, None);
+    assert_eq!(submitted.borrow().as_deref(), Some("a b"));
+    assert_eq!(field.text(&gui), "a b");
+}
+
+#[test]
+fn multi_line_fields_grow_with_their_text() {
+    let mut gui = test_gui();
+    let (field, _) = field_gui(&mut gui, TextFieldBuilder::new("Notes").multi_line(2));
+    let height = |gui: &Gui| gui.get_area(field).unwrap().content_rect.height();
+    let two_rows = height(&gui);
+    type_chars(&mut gui, "a");
+    for _ in 0..3 {
+        send(&mut gui, tap(Key::Enter));
+        type_chars(&mut gui, "b");
+    }
+    assert_eq!(field.text(&gui), "a\nb\nb\nb");
+    gui.layout();
+    assert!(height(&gui) > two_rows);
+    // Up moves to the line above.
+    send(&mut gui, tap(Key::ArrowUp));
+    type_chars(&mut gui, "c");
+    assert_eq!(field.text(&gui), "a\nb\nbc\nb");
+}
+
+#[test]
+fn clipboard() {
+    let mut gui = test_gui();
+    let (field, changes) = field_gui(&mut gui, TextFieldBuilder::new("Name").text("copy me"));
+    send(&mut gui, key(Modifiers::COMMAND, Key::A));
+    send(&mut gui, key(Modifiers::COMMAND, Key::C));
+    assert_eq!(gui.clipboard().text().as_deref(), Some("copy me"));
+    send(&mut gui, key(Modifiers::COMMAND, Key::X));
+    assert_eq!(field.text(&gui), "");
+    send(&mut gui, key(Modifiers::COMMAND, Key::V));
+    send(&mut gui, key(Modifiers::COMMAND, Key::V));
+    assert_eq!(field.text(&gui), "copy mecopy me");
+    assert_eq!(changes.borrow().last().map(String::as_str), Some("copy mecopy me"));
+}
+
+#[test]
+fn undo_and_redo_by_words() {
+    let mut gui = test_gui();
+    let (field, changes) = field_gui(&mut gui, TextFieldBuilder::new("Name"));
+    type_chars(&mut gui, "hello world");
+    send(&mut gui, key(Modifiers::COMMAND, Key::Z));
+    assert_eq!(field.text(&gui), "hello");
+    send(&mut gui, key(Modifiers::COMMAND, Key::Z));
+    assert_eq!(field.text(&gui), "");
+    send(&mut gui, key(Modifiers::COMMAND.with(Modifiers::SHIFT), Key::Z));
+    assert_eq!(field.text(&gui), "hello");
+    assert_eq!(changes.borrow().last().map(String::as_str), Some("hello"));
+    // A new edit drops what could be redone.
+    type_chars(&mut gui, "!");
+    send(&mut gui, key(Modifiers::COMMAND, Key::Y));
+    assert_eq!(field.text(&gui), "hello!");
+}
+
+#[test]
+fn preedit_is_shown_but_not_part_of_the_text() {
+    let mut gui = test_gui();
+    let (field, changes) = field_gui(&mut gui, TextFieldBuilder::new("Name").text("a"));
+    let preedit = |text: &str| InputEvent::Preedit {
+        text: text.to_string(),
+        cursor: Some((text.len(), text.len())),
+    };
+    send(&mut gui, preedit("ni"));
+    send(&mut gui, preedit("nih"));
+    assert_eq!(field.text(&gui), "a");
+    // While composing, keys belong to the input method.
+    send(&mut gui, tap(Key::Backspace));
+    assert_eq!(field.text(&gui), "a");
+    // The input method commits the composed text.
+    send(&mut gui, preedit(""));
+    send(&mut gui, typed("你"));
+    assert_eq!(field.text(&gui), "a你");
+    assert_eq!(*changes.borrow(), ["a你"]);
+}
+
+#[test]
+fn clicking_places_the_caret() {
+    let mut gui = test_gui();
+    let (field, _) = field_gui(&mut gui, TextFieldBuilder::new("Name").text("abc"));
+    let rect = gui.get_area(field).unwrap().content_rect;
+    // Click at the left edge, then type: the text goes first.
+    send(&mut gui, motion(rect.min_x(), rect.center().y));
+    send(&mut gui, press());
+    send(&mut gui, release());
+    type_chars(&mut gui, "X");
+    assert_eq!(field.text(&gui), "Xabc");
+    // A double click selects the word.
+    send(&mut gui, motion(rect.min_x() + 8, rect.center().y));
+    send(&mut gui, press());
+    send(&mut gui, release());
+    send(&mut gui, press());
+    send(&mut gui, release());
+    type_chars(&mut gui, "Y");
+    assert_eq!(field.text(&gui), "Y");
+    assert_eq!(gui.cursor(), CursorIcon::Text);
+}
+
+#[test]
+fn typing_doesnt_trigger_plain_shortcuts() {
+    let mut gui = test_gui();
+    let clicks = Rc::new(Cell::new(0));
+    let make = |gui: &mut Gui, shortcut: Shortcut| {
+        let clicks = clicks.clone();
+        ButtonBuilder::new()
+            .shortcut(shortcut)
+            .label(gui, "Button")
+            .build(gui, move |_| clicks.set(clicks.get() + 1))
+    };
+    let plain = make(&mut gui, Shortcut::key(Key::S));
+    let command = make(&mut gui, Shortcut::new(Modifiers::COMMAND, Key::D));
+    let (field, _) = field_gui(&mut gui, TextFieldBuilder::new("Name"));
+    let root = gui.root();
+    gui.add_child(root, plain);
+    gui.add_child(root, command);
+    gui.layout();
+    send(&mut gui, tap(Key::S));
+    assert_eq!(clicks.get(), 0, "typing S doesn't press the button");
+    send(&mut gui, key(Modifiers::COMMAND, Key::D));
+    assert_eq!(clicks.get(), 1, "shortcuts with Ctrl still work");
+    // Without the focus in a text field, the plain shortcut works.
+    gui.clear_focus();
+    send(&mut gui, tap(Key::S));
+    assert_eq!(clicks.get(), 2);
+    assert_eq!(field.text(&gui), "");
+}
+
+#[test]
+fn text_input_area_follows_the_focus() {
+    let mut gui = test_gui();
+    let (field, _) = field_gui(&mut gui, TextFieldBuilder::new("Name"));
+    let area = gui.text_input_area().unwrap();
+    assert!(gui.get_area(field).unwrap().background_rect.contains(area.origin));
+    gui.clear_focus();
+    assert_eq!(gui.text_input_area(), None);
+}
+
+#[test]
+fn scroll_areas_follow_the_caret_and_the_focus() {
+    let mut gui = test_gui();
+    let field = TextFieldBuilder::new("Notes").multi_line(1).build(&mut gui, |_, _| {});
+    let below = Button::create(&mut gui, "Below", |_| {});
+    let filler = gui.create_node(Style {
+        min_size: Size::new(10, 300),
+        ..Default::default()
+    });
+    let size = Size::new(300, 100);
+    let container = ScrollAreaBuilder::new(
+        &mut gui,
+        Style {
+            min_size: size,
+            max_size: size.into(),
+            direction: Direction::Column,
+            ..Default::default()
+        },
+    )
+    .child(field)
+    .child(filler)
+    .child(below)
+    .vertical_scroll(&mut gui)
+    .build(&mut gui);
+    gui.set_root(container);
+    gui.layout();
+    let area: WidgetId<ScrollArea> = WidgetId(gui.get_parent(field).unwrap(), std::marker::PhantomData);
+
+    // Tab to the button below the visible part (after the scroll area itself and the field): the scroll area follows
+    // the focus.
+    for _ in 0..3 {
+        send(&mut gui, tap(Key::Tab));
+    }
+    assert_eq!(gui.focused(), Some(below.into()));
+    gui.layout();
+    assert_eq!(area.scroll(&gui).y, 1.0);
+    // Back in the field at the top, the scroll area follows the focus back.
+    send(&mut gui, key(Modifiers::SHIFT, Key::Tab));
+    gui.layout();
+    assert_eq!(area.scroll(&gui).y, 0.0);
+    // Typing new lines moves the caret down past the visible part, and the scroll area follows it.
+    for _ in 0..6 {
+        send(&mut gui, tap(Key::Enter));
+    }
+    gui.layout();
+    let caret_followed = area.scroll(&gui).y;
+    assert!(caret_followed > 0.0);
+    send(&mut gui, key(Modifiers::COMMAND, Key::Home));
+    gui.layout();
+    assert!(area.scroll(&gui).y < caret_followed);
+}
+
+#[test]
+fn accessibility() {
+    use crate::accessibility::{
+        access_id,
+        accesskit::{Action, ActionData, ActionRequest, Role, TreeId},
+    };
+    let mut gui = test_gui();
+    let (field, changes) = field_gui(&mut gui, TextFieldBuilder::new("Name").text("abc"));
+    let update = gui.accessibility_tree();
+    let node = &update
+        .nodes
+        .iter()
+        .find(|(id, _)| *id == access_id(field.into()))
+        .unwrap()
+        .1;
+    assert_eq!(
+        (node.role(), node.label(), node.value()),
+        (Role::TextInput, Some("Name"), Some("abc"))
+    );
+    let request = ActionRequest {
+        action: Action::SetValue,
+        target_tree: TreeId::ROOT,
+        target_node: access_id(field.into()),
+        data: Some(ActionData::Value("xyz".into())),
+    };
+    let executor = gui.handle_accessibility_action(&request);
+    executor.execute(&mut gui, &mut ());
+    assert_eq!(field.text(&gui), "xyz");
+    assert_eq!(changes.borrow().last().map(String::as_str), Some("xyz"));
+}
+
+#[test]
+fn selection_highlights_only_selected_lines() {
+    let mut gui = test_gui();
+    let (field, _) = field_gui(
+        &mut gui,
+        TextFieldBuilder::new("Notes").multi_line(3).text("one\ntwo\nthree"),
+    );
+    // Select the middle line.
+    send(&mut gui, key(Modifiers::COMMAND, Key::Home));
+    send(&mut gui, tap(Key::ArrowDown));
+    send(&mut gui, key(Modifiers::SHIFT, Key::End));
+    let area = gui.get_area(field).unwrap().clone();
+    let widget = gui.get_widget(field).unwrap();
+    let highlights = widget.highlights(area.content_rect);
+    let line_height = widget.line_height();
+    assert_eq!(highlights.len(), 1, "{highlights:?}");
+    let (rect, underline) = highlights[0];
+    assert!(!underline);
+    // It is on the second line.
+    let line = ((rect.min_y() - area.content_rect.min_y()) as f32 / line_height).round();
+    assert_eq!(line, 1.0);
+}
+
+mod text_runs {
+    use super::*;
+    use crate::accessibility::{
+        AccessibilityContext, access_id,
+        accesskit::{
+            Action, ActionData, ActionRequest, Node, NodeId as AccessId, Role, TextPosition, TextSelection, TreeId,
+        },
+    };
+
+    /// The field's node and its text runs.
+    fn field_nodes(gui: &Gui, field: WidgetId<TextField>) -> (Node, Vec<(AccessId, Node)>) {
+        let update = gui.accessibility_tree();
+        let find = |id: AccessId| {
+            update
+                .nodes
+                .iter()
+                .find(|(node_id, _)| *node_id == id)
+                .unwrap()
+                .1
+                .clone()
+        };
+        let node = find(access_id(field.into()));
+        let runs = node.children().iter().map(|id| (*id, find(*id))).collect();
+        (node, runs)
+    }
+
+    fn values(runs: &[(AccessId, Node)]) -> Vec<String> {
+        runs.iter().map(|(_, run)| run.value().unwrap().to_string()).collect()
+    }
+
+    #[test]
+    fn single_line() {
+        let mut gui = test_gui();
+        let (field, _) = field_gui(&mut gui, TextFieldBuilder::new("Name").text("ab c"));
+        let (node, runs) = field_nodes(&gui, field);
+        assert_eq!(values(&runs), ["ab c"]);
+        let run = &runs[0].1;
+        assert_eq!(run.role(), Role::TextRun);
+        assert_eq!(run.character_lengths(), [1, 1, 1, 1]);
+        assert_eq!(run.word_starts(), [3]);
+        assert_eq!(run.character_positions().unwrap().len(), 4);
+        // The caret is at the end.
+        let selection = node.text_selection().unwrap();
+        assert_eq!(
+            selection.focus,
+            TextPosition {
+                node: runs[0].0,
+                character_index: 4
+            }
+        );
+        assert_eq!(selection.anchor, selection.focus);
+        // Run ids never collide with widget ids.
+        assert_eq!(AccessibilityContext::child_index(runs[0].0), Some(0));
+        assert_eq!(AccessibilityContext::child_index(access_id(field.into())), None);
+    }
+
+    #[test]
+    fn lines_and_selection() {
+        let mut gui = test_gui();
+        let (field, _) = field_gui(&mut gui, TextFieldBuilder::new("Notes").multi_line(2).text("one\ntwo"));
+        // Select from the end of the first line back to its second character.
+        send(&mut gui, key(Modifiers::COMMAND, Key::Home));
+        send(&mut gui, tap(Key::End));
+        send(&mut gui, key(Modifiers::SHIFT, Key::ArrowLeft));
+        send(&mut gui, key(Modifiers::SHIFT, Key::ArrowLeft));
+        let (node, runs) = field_nodes(&gui, field);
+        // The newline ends the first run, as one character.
+        assert_eq!(values(&runs), ["one\n", "two"]);
+        assert_eq!(runs[0].1.character_lengths(), [1, 1, 1, 1]);
+        let selection = node.text_selection().unwrap();
+        assert_eq!(
+            selection.anchor,
+            TextPosition {
+                node: runs[0].0,
+                character_index: 3
+            }
+        );
+        assert_eq!(
+            selection.focus,
+            TextPosition {
+                node: runs[0].0,
+                character_index: 1
+            }
+        );
+    }
+
+    #[test]
+    fn wrapped_lines_are_separate_runs() {
+        let mut gui = test_gui();
+        let text = "a fairly long line of text that wraps in a narrow field";
+        let (field, _) = field_gui(
+            &mut gui,
+            TextFieldBuilder::new("Notes")
+                .multi_line(1)
+                .modify_style(|style| style.max_size.width = Limit::Max(120))
+                .text(text),
+        );
+        gui.layout();
+        let (_, runs) = field_nodes(&gui, field);
+        assert!(runs.len() > 1);
+        assert_eq!(values(&runs).concat(), text);
+    }
+
+    #[test]
+    fn screen_readers_can_select() {
+        let mut gui = test_gui();
+        let (field, _) = field_gui(&mut gui, TextFieldBuilder::new("Name").text("hello"));
+        let (_, runs) = field_nodes(&gui, field);
+        let at = |character_index| TextPosition {
+            node: runs[0].0,
+            character_index,
+        };
+        let request = ActionRequest {
+            action: Action::SetTextSelection,
+            target_tree: TreeId::ROOT,
+            target_node: access_id(field.into()),
+            data: Some(ActionData::SetTextSelection(TextSelection {
+                anchor: at(1),
+                focus: at(4),
+            })),
+        };
+        let executor = gui.handle_accessibility_action(&request);
+        executor.execute(&mut gui, &mut ());
+        type_chars(&mut gui, "X");
+        assert_eq!(field.text(&gui), "hXo");
+    }
+}

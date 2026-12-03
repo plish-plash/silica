@@ -61,9 +61,18 @@ pub enum WheelDelta {
 pub enum InputEvent<Keyboard, MouseButton> {
     /// A key was pressed, repeated or released.
     Keyboard(Keyboard),
-    /// Text was typed. Hosts send it after the key event that typed it, without control characters, and not for keys
-    /// pressed with Ctrl, Alt or the logo key. It goes only to the focused widget.
+    /// Text was typed, or committed by an input method (IME). Hosts send it after the key event that typed it, without
+    /// control characters, and not for keys pressed with Ctrl, Alt or the logo key. It goes only to the focused widget.
     Text(String),
+    /// An input method (IME) is composing text that isn't committed yet. Text fields show it at the caret, replacing
+    /// the previous preedit; an empty `text` ends the composition. `cursor` is the byte range of the input method's
+    /// cursor within `text`, if it shows one. It goes only to the focused widget.
+    Preedit {
+        /// The text being composed.
+        text: String,
+        /// The input method's cursor, as a byte range in `text`.
+        cursor: Option<(usize, usize)>,
+    },
     /// The pointer moved to this position, in the same coordinates as [`Gui::set_area`].
     MouseMotion(PhysicalPoint),
     /// The pointer left the window. Until the next `MouseMotion`, it is over no widget.
@@ -106,6 +115,13 @@ pub enum InputKind {
     Key(KeyInput),
     /// Text was typed. Only the focused widget sees it.
     Text(Rc<str>),
+    /// An input method is composing text (see [`InputEvent::Preedit`]). Only the focused widget sees it.
+    Preedit {
+        /// The text being composed. Empty when the composition ends.
+        text: Rc<str>,
+        /// The input method's cursor, as a byte range in `text`.
+        cursor: Option<(usize, usize)>,
+    },
     /// The pointer moved.
     PointerMove,
     /// The pointer left the window. It is over no widget until it moves again.
@@ -130,7 +146,11 @@ pub enum InputKind {
 impl InputKind {
     /// Whether this is a pointer event (anything but a key or text event).
     pub fn is_pointer(&self) -> bool {
-        !matches!(self, InputKind::Key(_) | InputKind::Text(_))
+        !matches!(self, InputKind::Key(_) | InputKind::Text(_) | InputKind::Preedit { .. })
+    }
+    /// Whether this is text or a preedit, which only the focused widget sees.
+    pub fn is_text(&self) -> bool {
+        matches!(self, InputKind::Text(_) | InputKind::Preedit { .. })
     }
     /// The key event, if this is one.
     pub fn key(&self) -> Option<&KeyInput> {
@@ -186,6 +206,8 @@ pub struct GuiInput {
     /// the focused widget. Containers that handle keys for their content, such as a scroll area with arrow keys,
     /// check this.
     pub focus_within: bool,
+    /// The modifier keys held, as of the last key event. Pointer events carry them too, for Shift+click.
+    pub modifiers: Modifiers,
 }
 
 impl GuiInput {
@@ -338,12 +360,20 @@ impl Gui {
     fn input_kind<K: KeyboardEvent, M: MouseButtonEvent>(&mut self, event: &InputEvent<K, M>) -> Option<InputKind> {
         Some(match event {
             InputEvent::Keyboard(keyboard) => InputKind::Key(KeyInput {
-                key: keyboard.key()?,
+                key: {
+                    // Modifier keys themselves aren't keys silica routes, but they change the modifiers.
+                    self.modifiers = keyboard.modifiers();
+                    keyboard.key()?
+                },
                 modifiers: keyboard.modifiers(),
                 pressed: keyboard.is_pressed(),
                 repeat: keyboard.is_repeat(),
             }),
             InputEvent::Text(text) => InputKind::Text(text.as_str().into()),
+            InputEvent::Preedit { text, cursor } => InputKind::Preedit {
+                text: text.as_str().into(),
+                cursor: *cursor,
+            },
             InputEvent::MouseMotion(point) => {
                 self.pointer = *point;
                 self.pointer_inside = true;
@@ -406,7 +436,9 @@ impl Gui {
     ///   ancestors, so containers and popups can handle keys such as Escape. If none of them consumes it, Tab and
     ///   Shift+Tab move the focus. Then the event is routed through the tree as above (which is how buttons see their
     ///   shortcuts), blocked if it was already consumed.
-    /// - **Text** goes only to the focused widget.
+    /// - **Text** and IME preedits go only to the focused widget. While a widget that takes text (a text field) has the
+    ///   focus, key events without Ctrl, Alt or the logo key don't go through the tree, so typing never triggers a
+    ///   shortcut.
     /// - While a **modal** popup is open, it sees every event first, and everything below it sees the event blocked.
     ///   Focus stays inside it.
     /// - A **wheel** event is offered, through [`Widget::wheel`], to the topmost widget under the pointer and then to
@@ -442,6 +474,7 @@ impl Gui {
                 node = self.parents.get(id).copied();
             }
         }
+        let focus_takes_text = self.focused.is_some_and(|id| self.takes_text(id));
         let mut dispatch = Dispatch {
             nodes: &mut self.nodes,
             children: &self.children,
@@ -452,6 +485,7 @@ impl Gui {
                 captured: false,
                 focused: false,
                 focus_within: false,
+                modifiers: self.modifiers,
             },
             executor: EventExecutor::new(),
             skip: Vec::new(),
@@ -488,7 +522,11 @@ impl Gui {
             dispatch.input.blocked = true;
             handled = true;
         }
-        if !matches!(kind, InputKind::Text(_)) {
+        // While a widget that takes text has the focus, keys without Ctrl, Alt or the logo key are typing, so they
+        // don't reach shortcuts.
+        let typing = matches!(&kind, InputKind::Key(key) if !key.modifiers.ctrl && !key.modifiers.alt && !key.modifiers.logo)
+            && focus_takes_text;
+        if !kind.is_text() && !typing {
             for (index, popup) in self.popups.iter().enumerate().rev() {
                 dispatch.tree(popup.node, base_region);
                 if Some(index) == modal {
@@ -576,11 +614,43 @@ impl Gui {
         self.set_focus_state(Some(next), true);
     }
     pub(crate) fn set_focus_state(&mut self, focused: Option<NodeId>, visible: bool) {
+        if self.focused != focused {
+            for (id, has_focus) in [(self.focused, false), (focused, true)] {
+                if let Some(widget) = id
+                    .and_then(|id| self.nodes.get_mut(id))
+                    .and_then(|node| node.widget.as_mut())
+                {
+                    widget.focus_changed(has_focus);
+                }
+            }
+            if visible {
+                // Keyboard navigation scrolls the newly focused widget into view.
+                self.reveal = focused;
+            }
+        }
         if self.focused != focused || self.focus_visible != visible {
             self.focused = focused;
             self.focus_visible = visible;
             self.needs_redraw = true;
         }
+    }
+    /// Whether the widget of `id` takes text input (see [`Widget::text_input_area`]).
+    pub(crate) fn takes_text(&self, id: NodeId) -> bool {
+        self.nodes
+            .get(id)
+            .and_then(|node| Some(node.widget.as_ref()?.text_input_area(&node.area).is_some()))
+            .unwrap_or(false)
+    }
+    /// Where the focused widget takes text input: the caret, in the coordinates of [`set_area`](Self::set_area), with
+    /// scrolling applied. `None` if the focused widget doesn't take text, or nothing has the focus.
+    ///
+    /// Hosts enable the platform's input method (IME) while this is `Some`, and tell it this area, so that its
+    /// candidate window appears next to the caret.
+    pub fn text_input_area(&self) -> Option<PhysicalRect> {
+        let id = self.focused.filter(|id| self.is_shown(*id))?;
+        let node = self.nodes.get(id)?;
+        let rect = node.widget.as_ref()?.text_input_area(&node.area)?;
+        Some(rect.translate(self.region_of(id).offset))
     }
     pub(crate) fn is_focusable(&self, id: NodeId) -> bool {
         self.nodes

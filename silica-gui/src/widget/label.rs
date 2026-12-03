@@ -246,7 +246,11 @@ impl Widget for Label {
             .shape_until_scroll(&mut self.font_system.borrow_mut(), false);
         self.buffer.text_size()
     }
-    fn accessibility(&self, node: &mut accessibility::accesskit::Node) {
+    fn accessibility(
+        &self,
+        node: &mut accessibility::accesskit::Node,
+        _context: &mut accessibility::AccessibilityContext,
+    ) {
         node.set_role(accessibility::accesskit::Role::Label);
         node.set_value(self.text());
         if self.accessibility_hidden {

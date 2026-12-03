@@ -201,6 +201,7 @@ pub struct EventExecutor {
     events: Vec<QueuedEvent>,
     redraw: bool,
     layout: bool,
+    reveal: Option<NodeId>,
 }
 
 impl EventExecutor {
@@ -287,14 +288,47 @@ impl EventExecutor {
     pub fn request_layout(&mut self) {
         self.layout = true;
     }
+    /// Asks for the current widget's [`reveal_rect`](Widget::reveal_rect), such as a text field's caret, to be scrolled
+    /// into view in the scroll areas around it, after the next layout. Widgets call this from [`Widget::input`].
+    pub fn request_reveal(&mut self) {
+        if let Some(current) = self.current {
+            self.reveal = Some(current.node);
+        }
+    }
     /// Passes the requests made so far on to `gui`, which keeps them until it is laid out or rendered.
     fn apply_requests(&mut self, gui: &mut Gui) {
         if std::mem::take(&mut self.layout) {
             gui.needs_layout = true;
         }
+        if let Some(node) = self.reveal.take() {
+            gui.reveal = Some(node);
+            gui.needs_redraw = true;
+        }
         if std::mem::take(&mut self.redraw) {
             gui.needs_redraw = true;
         }
+    }
+}
+
+/// Where text fields copy text to and paste it from. Hosts provide the system clipboard; embedded apps can keep the
+/// default [`MemoryClipboard`]. See [`Gui::set_clipboard`].
+pub trait Clipboard {
+    /// The text on the clipboard, or `None` if it holds no text or can't be read.
+    fn text(&mut self) -> Option<String>;
+    /// Puts `text` on the clipboard. Failures are ignored.
+    fn set_text(&mut self, text: &str);
+}
+
+/// A clipboard that only the GUI itself can see, for tests and for hosts without a system clipboard.
+#[derive(Debug, Default)]
+pub struct MemoryClipboard(Option<String>);
+
+impl Clipboard for MemoryClipboard {
+    fn text(&mut self) -> Option<String> {
+        self.0.clone()
+    }
+    fn set_text(&mut self, text: &str) {
+        self.0 = Some(text.to_string());
     }
 }
 
@@ -373,8 +407,16 @@ pub trait Widget: Upcast + 'static {
     /// A widget without a name of its own, such as a button with a text label inside it, is named after the text of
     /// the labels inside it if its role is one that is named by its content (see [`accessibility`]).
     ///
+    /// `context` has the widget's area, converts rectangles to bounds, and adds nodes of the widget's own as children
+    /// of `node`, such as the text runs of a text field.
+    ///
     /// The default leaves `node` as it is.
-    fn accessibility(&self, node: &mut accessibility::accesskit::Node) {}
+    fn accessibility(
+        &self,
+        node: &mut accessibility::accesskit::Node,
+        context: &mut accessibility::AccessibilityContext,
+    ) {
+    }
     /// Performs an action that assistive technology requested, such as
     /// [`Click`](accessibility::accesskit::Action::Click) for a button. Queue events and request redraws on `executor`,
     /// as in [`input`](Self::input). Returns whether the widget handled it.
@@ -387,6 +429,28 @@ pub trait Widget: Upcast + 'static {
         executor: &mut EventExecutor,
         area: &Area,
     ) -> bool {
+        false
+    }
+    /// For a widget that takes text input (a text field), where the caret is, in the same coordinates as `area`;
+    /// `None` for every other widget. While a widget that takes text has the focus, keys without Ctrl, Alt or the logo
+    /// key don't trigger shortcuts, and the host enables the input method (see [`Gui::text_input_area`]).
+    ///
+    /// The default is `None`.
+    fn text_input_area(&self, area: &Area) -> Option<PhysicalRect> {
+        None
+    }
+    /// Called when the widget gains (`true`) or loses (`false`) keyboard focus. A redraw follows. The default does
+    /// nothing.
+    fn focus_changed(&mut self, focused: bool) {}
+    /// The part of the widget to scroll into view when it is focused from the keyboard or asks for it with
+    /// [`EventExecutor::request_reveal`], in the same coordinates as `area`. The default is the content box.
+    fn reveal_rect(&self, area: &Area) -> PhysicalRect {
+        area.content_rect
+    }
+    /// For a widget that scrolls its children (see [`scroll_offset`](Self::scroll_offset)), scrolls so that `rect`,
+    /// in the children's unscrolled layout coordinates, is visible, moving as little as possible. Returns whether it
+    /// scrolled. The default does nothing and returns `false`.
+    fn scroll_to_reveal(&mut self, rect: PhysicalRect, area: &Area) -> bool {
         false
     }
     /// Whether the widget can take keyboard focus, through Tab or a click. A focusable widget must be operable from the
@@ -523,6 +587,11 @@ pub struct Gui {
     captured: Option<NodeId>,
     focused: Option<NodeId>,
     focus_visible: bool,
+    /// The modifier keys held, as of the last key event.
+    modifiers: Modifiers,
+    /// A node to scroll into view after the next layout.
+    reveal: Option<NodeId>,
+    clipboard: Box<dyn Clipboard>,
     last_press: Option<input::Press>,
     double_click_time: std::time::Duration,
     cursor: CursorIcon,
@@ -555,6 +624,9 @@ impl Gui {
             captured: None,
             focused: None,
             focus_visible: false,
+            modifiers: Modifiers::NONE,
+            reveal: None,
+            clipboard: Box::new(MemoryClipboard::default()),
             last_press: None,
             double_click_time: std::time::Duration::from_millis(500),
             cursor: CursorIcon::Default,
@@ -568,6 +640,15 @@ impl Gui {
         }
     }
 
+    /// The clipboard that text fields copy to and paste from.
+    pub fn clipboard(&mut self) -> &mut dyn Clipboard {
+        self.clipboard.as_mut()
+    }
+    /// Replaces the clipboard. The default is a [`MemoryClipboard`], which is private to the GUI; `silica-window`
+    /// installs the system clipboard.
+    pub fn set_clipboard(&mut self, clipboard: Box<dyn Clipboard>) {
+        self.clipboard = clipboard;
+    }
     /// The theme's font system, for creating labels.
     pub fn font_system(&self) -> &FontSystem {
         self.theme.font_system()
@@ -921,6 +1002,38 @@ impl Gui {
             }
             self.needs_layout = false;
             self.needs_redraw = true;
+        }
+        if let Some(node) = self.reveal.take() {
+            self.scroll_into_view(node);
+        }
+    }
+    /// Scrolls the scroll areas around `node`, innermost first, so that its [`reveal_rect`](Widget::reveal_rect) is
+    /// visible, or as much of it as fits.
+    fn scroll_into_view(&mut self, node: NodeId) {
+        let Some(mut rect) = self.nodes.get(node).map(|n| {
+            n.widget
+                .as_ref()
+                .map_or(n.area.content_rect, |w| w.reveal_rect(&n.area))
+        }) else {
+            return;
+        };
+        let mut id = node;
+        while let Some(parent) = self.parents.get(id).copied() {
+            let parent_node = &mut self.nodes[parent];
+            if let Some(widget) = parent_node.widget.as_mut()
+                && widget.scroll_to_reveal(rect, &parent_node.area)
+            {
+                self.needs_redraw = true;
+            }
+            // Further out, what matters is where the rectangle is shown in this node, and only the part that is.
+            if let Some(offset) = Self::children_offset(&self.nodes[parent]) {
+                let clip = self.nodes[parent].area.content_rect;
+                rect = rect
+                    .translate(offset)
+                    .intersection(&clip)
+                    .unwrap_or(rect.translate(offset));
+            }
+            id = parent;
         }
     }
 

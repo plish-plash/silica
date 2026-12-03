@@ -5,9 +5,12 @@ use silica_gui::{
     CursorIcon, EventExecutor, Gui, NodeId, PhysicalPoint, PhysicalRect, render::GuiResources, theme::StandardTheme,
 };
 use silica_wgpu::{Context, SurfaceSize, wgpu};
-use winit::window::{Window, WindowAttributes};
+use winit::{
+    dpi::{PhysicalPosition, PhysicalSize},
+    window::{Window, WindowAttributes},
+};
 
-use crate::{App, AppRequest, InputEvent, winit_cursor};
+use crate::{App, AppRequest, InputEvent, SystemClipboard, winit_cursor};
 
 /// An [`App`] whose window shows only a GUI, with app state of type `A` that event handlers reach with
 /// [`EventContext::app`](silica_gui::EventContext::app). Run it with [`run_gui_app`].
@@ -20,9 +23,31 @@ pub struct GuiApp<A> {
     resources: GuiResources,
     state: A,
     cursor: CursorIcon,
+    /// The text input area last given to the platform's input method, while it is enabled.
+    ime_area: Option<PhysicalRect>,
 }
 
 impl<A: 'static> GuiApp<A> {
+    /// Enables the platform's input method while a text field has the focus, and tells it where the caret is.
+    fn update_ime(&mut self) {
+        let area = self.gui.text_input_area();
+        if area == self.ime_area {
+            return;
+        }
+        match area {
+            Some(area) => {
+                if self.ime_area.is_none() {
+                    self.window.set_ime_allowed(true);
+                }
+                self.window.set_ime_cursor_area(
+                    PhysicalPosition::new(area.min_x(), area.min_y()),
+                    PhysicalSize::new(area.width().max(1) as u32, area.height().max(1) as u32),
+                );
+            }
+            None => self.window.set_ime_allowed(false),
+        }
+        self.ime_area = area;
+    }
     /// Runs the events raised by input or an accessibility action, applies the cursor, and says what the host should
     /// do.
     fn after_events(&mut self, executor: EventExecutor) -> AppRequest {
@@ -31,6 +56,7 @@ impl<A: 'static> GuiApp<A> {
             self.cursor = self.gui.cursor();
             self.window.set_cursor(winit_cursor(self.cursor));
         }
+        self.update_ime();
         if self.gui.exit_requested() {
             AppRequest::Exit
         } else if self.gui.needs_redraw() {
@@ -47,6 +73,7 @@ impl<A: 'static> App for GuiApp<A> {
         let theme = StandardTheme::load(&mut DirectorySource::new(theme)).unwrap_or_else(|e| panic!("{e}"));
         let mut gui = Gui::new(Rc::new(theme));
         gui.set_scale_factor(window.scale_factor() as f32);
+        gui.set_clipboard(Box::new(SystemClipboard::new()));
         let root = build_gui(&mut gui);
         gui.set_root(root);
         GuiApp {
@@ -55,6 +82,7 @@ impl<A: 'static> App for GuiApp<A> {
             resources,
             state,
             cursor: CursorIcon::Default,
+            ime_area: None,
         }
     }
     fn resize_window(&mut self, context: &Context, size: SurfaceSize) {
@@ -105,6 +133,9 @@ impl<A: 'static> App for GuiApp<A> {
             multiview_mask: None,
         });
         self.gui.render(context, &mut pass, &mut self.resources);
+        drop(pass);
+        // Layout may have moved the caret.
+        self.update_ime();
         AppRequest::None
     }
 }

@@ -1,8 +1,9 @@
 mod button;
 mod label;
 mod slider;
+mod text;
 
-pub use self::{button::*, label::*, slider::*};
+pub use self::{button::*, label::*, slider::*, text::*};
 use crate::*;
 
 /// Builds a container node, or a node holding a custom widget.

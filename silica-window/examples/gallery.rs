@@ -1,5 +1,5 @@
-//! A showcase of every built-in widget: push, toggle, confirm and delete buttons, a dropdown, tabs, a check box and
-//! a slider. Each one reports what happened in the label at the top.
+//! A showcase of every built-in widget: push, toggle, confirm and delete buttons, text fields, a dropdown, tabs, a
+//! check box and a slider. Each one reports what happened in the label at the top.
 //!
 //! Run it from the workspace root, because it loads the theme by a relative path:
 //!
@@ -72,6 +72,32 @@ fn build_gui(gui: &mut Gui) -> NodeId {
                         .build(gui, move |mut context| {
                             label.set_text(context.gui(), "Pressed Delete Button");
                         }),
+                )
+                .build(gui),
+        )
+        // A single-line and a multi-line text field. The handler gets the new text on every change.
+        .child(
+            NodeBuilder::new()
+                .modify_style(|style| {
+                    style.gap = 16;
+                    style.cross_align = Align::Start;
+                })
+                .child(
+                    TextFieldBuilder::new("Text field")
+                        .text("Edit me")
+                        .on_submit(move |mut context, text| {
+                            label.set_text(context.gui(), &format!("Submitted {text:?}"));
+                        })
+                        .build(gui, move |mut context, text| {
+                            label.set_text(context.gui(), &format!("Text field: {text}"));
+                        }),
+                )
+                .child(
+                    TextFieldBuilder::new("Multi-line text field")
+                        .multi_line(3)
+                        .modify_style(|style| style.grow = true)
+                        .text("Several lines\nof text")
+                        .build(gui, |_, _| {}),
                 )
                 .build(gui),
         )

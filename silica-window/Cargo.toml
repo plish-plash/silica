@@ -11,4 +11,6 @@ silica-gui.workspace = true
 silica-wgpu.workspace = true
 euclid.workspace = true
 accesskit_winit.workspace = true
+log.workspace = true
+arboard = { workspace = true, features = ["wayland-data-control"] }
 winit.workspace = true

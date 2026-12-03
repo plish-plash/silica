@@ -566,7 +566,11 @@ impl Widget for Button {
             .theme()
             .draw_button(renderer, area.content_rect, self.button_style, self.toggled, self.state);
     }
-    fn accessibility(&self, node: &mut accessibility::accesskit::Node) {
+    fn accessibility(
+        &self,
+        node: &mut accessibility::accesskit::Node,
+        _context: &mut accessibility::AccessibilityContext,
+    ) {
         use accessibility::accesskit::{Action, Role, Toggled};
         let role = match (&self.on_clicked, self.button_style) {
             (_, ButtonStyle::Checkbox) => Role::CheckBox,
@@ -795,7 +799,11 @@ impl Widget for DropdownArrow {
     fn draw(&mut self, renderer: &mut GuiRenderer, area: &Area) {
         renderer.theme().draw_dropdown_arrow(renderer, area.content_rect);
     }
-    fn accessibility(&self, node: &mut accessibility::accesskit::Node) {
+    fn accessibility(
+        &self,
+        node: &mut accessibility::accesskit::Node,
+        _context: &mut accessibility::AccessibilityContext,
+    ) {
         // Decoration: the dropdown says that it has a popup.
         node.set_hidden();
     }
@@ -806,7 +814,11 @@ struct TabBar;
 
 impl Widget for TabBar {
     fn draw(&mut self, _renderer: &mut GuiRenderer, _area: &Area) {}
-    fn accessibility(&self, node: &mut accessibility::accesskit::Node) {
+    fn accessibility(
+        &self,
+        node: &mut accessibility::accesskit::Node,
+        _context: &mut accessibility::AccessibilityContext,
+    ) {
         node.set_role(accessibility::accesskit::Role::TabList);
     }
 }
@@ -843,7 +855,11 @@ impl Widget for PopupMenu {
         }
     }
     fn draw(&mut self, _renderer: &mut GuiRenderer, _area: &Area) {}
-    fn accessibility(&self, node: &mut accessibility::accesskit::Node) {
+    fn accessibility(
+        &self,
+        node: &mut accessibility::accesskit::Node,
+        _context: &mut accessibility::AccessibilityContext,
+    ) {
         node.set_role(accessibility::accesskit::Role::Menu);
     }
 }
@@ -1004,7 +1020,11 @@ impl<T: 'static> Widget for DropdownButton<T> {
     fn focusable(&self) -> bool {
         self.button.focusable()
     }
-    fn accessibility(&self, node: &mut accessibility::accesskit::Node) {
+    fn accessibility(
+        &self,
+        node: &mut accessibility::accesskit::Node,
+        _context: &mut accessibility::AccessibilityContext,
+    ) {
         use accessibility::accesskit::{Action, HasPopup, Role};
         node.set_role(Role::ComboBox);
         node.set_label(self.name.as_str());

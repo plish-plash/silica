@@ -39,7 +39,7 @@ use silica_gui::{
 use silica_wgpu::{Context, SurfaceSize, wgpu};
 use winit::{
     application::ApplicationHandler,
-    event::{ElementState, MouseScrollDelta, WindowEvent},
+    event::{ElementState, Ime, MouseScrollDelta, WindowEvent},
     event_loop::{EventLoop, EventLoopProxy},
     keyboard::{Key, KeyCode, ModifiersState, NamedKey, PhysicalKey},
     window::WindowId,
@@ -435,6 +435,21 @@ impl<T: App> ApplicationHandler<accesskit_winit::Event> for AppContainer<T> {
                     position.y as i32,
                 )));
             }
+            WindowEvent::Ime(ime) => {
+                let event = match ime {
+                    Ime::Preedit(text, cursor) => Some(InputEvent::Preedit { text, cursor }),
+                    Ime::Commit(text) => Some(InputEvent::Text(text)),
+                    // A composition still showing when the input method goes away is dropped.
+                    Ime::Disabled => Some(InputEvent::Preedit {
+                        text: String::new(),
+                        cursor: None,
+                    }),
+                    Ime::Enabled => None,
+                };
+                if let Some(event) = event {
+                    request = window.app.input(event);
+                }
+            }
             WindowEvent::CursorLeft { .. } => {
                 request = window.app.input(InputEvent::MouseOut);
             }
@@ -481,6 +496,41 @@ impl<T: App> ApplicationHandler<accesskit_winit::Event> for AppContainer<T> {
             _ => {}
         }
         window.apply(event_loop, request);
+    }
+}
+
+/// The system clipboard, for [`Gui::set_clipboard`](silica_gui::Gui::set_clipboard). [`GuiApp`] installs it.
+///
+/// It holds text only. On Linux under Wayland, it needs a compositor with the data control protocol (most have it);
+/// elsewhere it uses the platform's clipboard. If the clipboard can't be opened, reading it gives nothing and writing
+/// to it does nothing.
+pub struct SystemClipboard(Option<arboard::Clipboard>);
+
+impl SystemClipboard {
+    /// Opens the system clipboard.
+    pub fn new() -> Self {
+        SystemClipboard(
+            arboard::Clipboard::new()
+                .inspect_err(|error| log::warn!("can't open the system clipboard: {error}"))
+                .ok(),
+        )
+    }
+}
+impl Default for SystemClipboard {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+impl silica_gui::Clipboard for SystemClipboard {
+    fn text(&mut self) -> Option<String> {
+        self.0.as_mut()?.get_text().ok()
+    }
+    fn set_text(&mut self, text: &str) {
+        if let Some(clipboard) = self.0.as_mut()
+            && let Err(error) = clipboard.set_text(text)
+        {
+            log::warn!("can't write to the system clipboard: {error}");
+        }
     }
 }
 

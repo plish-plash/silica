@@ -36,6 +36,48 @@ fn node_id(id: AccessId) -> NodeId {
     KeyData::from_ffi(id.0).into()
 }
 
+/// What [`Widget::accessibility`] gets besides its node: the widget's area, a way to convert its rectangles to the
+/// bounds AccessKit expects, and a way to add nodes of its own as children, such as a text field's text runs.
+pub struct AccessibilityContext<'a> {
+    node: NodeId,
+    area: &'a Area,
+    offset: PhysicalVector,
+    children: Vec<(AccessId, AccessNode)>,
+}
+
+impl AccessibilityContext<'_> {
+    /// The widget's area.
+    pub fn area(&self) -> &Area {
+        self.area
+    }
+    /// `rect`, in the same coordinates as [`area`](Self::area), as bounds for an AccessKit node: where it is shown,
+    /// with scrolling applied.
+    pub fn bounds(&self, rect: PhysicalRect) -> AccessRect {
+        access_rect(rect.translate(self.offset))
+    }
+    /// The id that the child added as the `index`th by [`add_child`](Self::add_child) has, or will have. Widgets need
+    /// it to refer to their children before adding them, as a text field's selection refers to its text runs.
+    pub fn child_id(&self, index: usize) -> AccessId {
+        // Widget nodes have the slotmap key as their id, whose version (the high half) is always odd. Children keep
+        // the widget's slot index in the low half and an even number in the high half, so the two never collide.
+        let slot = self.node.data().as_ffi() & 0xffff_ffff;
+        AccessId(slot | (((index as u64 + 1) * 2) << 32))
+    }
+    /// The index of a child added with [`add_child`](Self::add_child), from its id, or `None` if the id isn't one of a
+    /// child added this way. Widgets use it to find which of their children an action is for.
+    pub fn child_index(id: AccessId) -> Option<usize> {
+        let high = id.0 >> 32;
+        (high >= 2 && high.is_multiple_of(2)).then(|| (high / 2 - 1) as usize)
+    }
+    /// Adds `node` as the next child of the widget's node, after the nodes of its children in the tree, and returns
+    /// its id.
+    pub fn add_child(&mut self, node: AccessNode) -> AccessId {
+        let id = self.child_id(self.children.len());
+        self.children.push((id, node));
+        id
+    }
+}
+
 /// Roles whose name, when they have none of their own, is the text inside them.
 fn named_by_content(role: Role) -> bool {
     matches!(
@@ -111,7 +153,17 @@ impl Gui {
             if widget.focusable() {
                 access.add_action(Action::Focus);
             }
-            widget.accessibility(&mut access);
+            let mut context = AccessibilityContext {
+                node: id,
+                area: &node.area,
+                offset: region.offset,
+                children: Vec::new(),
+            };
+            widget.accessibility(&mut access, &mut context);
+            for (child_id, child) in context.children {
+                access.push_child(child_id);
+                nodes.push((child_id, child));
+            }
         }
         if access.is_hidden() {
             text.clear();

@@ -204,7 +204,11 @@ impl Widget for Slider {
     fn focusable(&self) -> bool {
         self.scroll.is_none() && self.state != ButtonState::Disable
     }
-    fn accessibility(&self, node: &mut accessibility::accesskit::Node) {
+    fn accessibility(
+        &self,
+        node: &mut accessibility::accesskit::Node,
+        _context: &mut accessibility::AccessibilityContext,
+    ) {
         use accessibility::accesskit::{Action, Orientation, Role};
         node.set_role(if self.scroll.is_some() {
             Role::ScrollBar
@@ -338,7 +342,11 @@ impl Widget for ScrollArea {
         let (view, content) = (self.scroll.view.get(), self.scroll.content.get());
         content.width > view.width || content.height > view.height
     }
-    fn accessibility(&self, node: &mut accessibility::accesskit::Node) {
+    fn accessibility(
+        &self,
+        node: &mut accessibility::accesskit::Node,
+        _context: &mut accessibility::AccessibilityContext,
+    ) {
         use accessibility::accesskit::{Action, Role};
         node.set_role(Role::ScrollView);
         let range = (self.scroll.content.get() - self.scroll.view.get()).max(PhysicalSize::zero());
@@ -392,6 +400,44 @@ impl Widget for ScrollArea {
         // How far the content can move: zero on an axis where it fits.
         let range = (area.content_rect.size.to_vector() - area.children_size.to_vector()).min(PhysicalVector::zero());
         Some(self.scroll.position().component_mul(range.to_f32()).to_i32())
+    }
+    fn scroll_to_reveal(&mut self, rect: PhysicalRect, area: &Area) -> bool {
+        let view = area.content_rect;
+        let range = (area.children_size - view.size).max(PhysicalSize::zero());
+        let offset = self.scroll_offset(area).unwrap_or_default();
+        let mut scrolled = false;
+        // On each axis: the new offset that shows `start..end` in `view_start..view_end`, moving as little as possible
+        // and preferring the start when it doesn't fit.
+        let axis = |start: i32, end: i32, view_start: i32, view_end: i32, offset: i32| {
+            if start + offset < view_start || end - start > view_end - view_start {
+                view_start - start
+            } else if end + offset > view_end {
+                view_end - end
+            } else {
+                offset
+            }
+        };
+        let targets = [
+            (
+                axis(rect.min_x(), rect.max_x(), view.min_x(), view.max_x(), offset.x),
+                offset.x,
+                range.width,
+                false,
+            ),
+            (
+                axis(rect.min_y(), rect.max_y(), view.min_y(), view.max_y(), offset.y),
+                offset.y,
+                range.height,
+                true,
+            ),
+        ];
+        for (target, current, range, vertical) in targets {
+            if target != current && range > 0 {
+                self.scroll.set_position(-target as f32 / range as f32, vertical);
+                scrolled = true;
+            }
+        }
+        scrolled
     }
     fn wheel(&mut self, delta: WheelDelta, executor: &mut EventExecutor, area: &Area) -> bool {
         let pixels = match delta {

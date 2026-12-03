@@ -5,6 +5,7 @@ mod events;
 mod focus;
 mod input;
 mod scroll;
+mod text;
 mod tree;
 
 use std::{cell::RefCell, path::Path, rc::Rc};
@@ -78,6 +79,7 @@ impl std::fmt::Debug for Event {
         match self {
             InputEvent::Keyboard(key) => write!(f, "Keyboard({key:?})"),
             InputEvent::Text(text) => write!(f, "Text({text:?})"),
+            InputEvent::Preedit { text, cursor } => write!(f, "Preedit({text:?}, {cursor:?})"),
             InputEvent::MouseMotion(point) => write!(f, "MouseMotion({point:?})"),
             InputEvent::MouseButton(mouse) => write!(f, "MouseButton({mouse:?})"),
             InputEvent::MouseOut => write!(f, "MouseOut"),
@@ -91,6 +93,9 @@ impl PartialEq for Event {
         match (self, other) {
             (InputEvent::Keyboard(a), InputEvent::Keyboard(b)) => a == b,
             (InputEvent::Text(a), InputEvent::Text(b)) => a == b,
+            (InputEvent::Preedit { text: a, cursor: c }, InputEvent::Preedit { text: b, cursor: d }) => {
+                a == b && c == d
+            }
             (InputEvent::MouseMotion(a), InputEvent::MouseMotion(b)) => a == b,
             (InputEvent::MouseButton(a), InputEvent::MouseButton(b)) => a == b,
             (InputEvent::MouseOut, InputEvent::MouseOut) => true,

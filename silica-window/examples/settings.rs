@@ -14,7 +14,8 @@
 //! - change a label from a handler, and request layout when its size may change;
 //! - use the `Confirm` style for the main action and the `Delete` style for a destructive one;
 //! - give the main action a keyboard shortcut (Ctrl+S, or Command+S on macOS);
-//! - name the controls that have no text of their own, for assistive technology.
+//! - name the controls that have no text of their own, for assistive technology;
+//! - edit text with a text field, which takes typing (and IME input) instead of shortcuts while it has the focus.
 //!
 //! Everything works from the keyboard too: Tab moves between the controls, the arrow keys switch tabs and move the
 //! slider, and Space or Enter opens the dropdown and presses buttons.
@@ -32,6 +33,7 @@ enum Language {
 /// The application's state, passed to `run_gui_app`. The GUI only displays it; handlers keep it up to date.
 #[derive(Debug)]
 struct Settings {
+    display_name: String,
     language: Language,
     check_for_updates: bool,
     autosave_minutes: u32,
@@ -42,6 +44,7 @@ struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Settings {
+            display_name: "Ada".to_string(),
             language: Language::English,
             check_for_updates: true,
             autosave_minutes: 10,
@@ -155,7 +158,15 @@ fn build_gui(gui: &mut Gui) -> NodeId {
         .build(gui, move |mut context| {
             status.set_text(context.gui(), "History cleared.");
         });
+    let display_name =
+        TextFieldBuilder::new("Display name")
+            .text(&initial.display_name)
+            .build(gui, move |mut context, name| {
+                context.app::<Settings>().display_name = name;
+                status.set_text(context.gui(), "You have unsaved changes.");
+            });
     let general_rows = [
+        row(gui, "Display name", display_name),
         row(gui, "Language", language),
         row(gui, "Check for updates", check_for_updates),
         row(gui, "Autosave every", autosave),

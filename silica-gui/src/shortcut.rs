@@ -196,6 +196,13 @@ impl Modifiers {
         Self::CTRL
     };
 
+    /// The platform's modifier for moving and deleting by word in text: Option (Alt) on macOS, Control elsewhere.
+    pub const WORD: Modifiers = if cfg!(target_os = "macos") {
+        Self::ALT
+    } else {
+        Self::CTRL
+    };
+
     /// The modifiers in either `self` or `other`: `Modifiers::COMMAND.with(Modifiers::SHIFT)`.
     pub const fn with(self, other: Modifiers) -> Modifiers {
         Modifiers {

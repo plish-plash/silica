@@ -13,7 +13,7 @@ import time
 
 ROLES = {7: "check box", 11: "combo box", 23: "frame", 29: "label", 33: "menu", 35: "menu item", 37: "page tab",
          38: "page tab list", 39: "panel", 41: "popup menu", 43: "button", 44: "radio button", 48: "scroll bar",
-         49: "scroll pane", 51: "slider", 62: "toggle button", 69: "window", 75: "application"}
+         49: "scroll pane", 51: "slider", 62: "toggle button", 69: "window", 75: "application", 79: "entry"}
 STATES = {4: "checked", 10: "expanded", 12: "focused", 20: "pressed", 23: "selected"}
 CHILD = r"\('([^']*)', (?:objectpath )?'([^']*)'\)"
 
@@ -48,6 +48,12 @@ def dump(dest, path, depth, action):
         line += f" = {value.group(1)}"
     if states:
         line += f" [{', '.join(states)}]"
+    if role == "entry":
+        # What screen readers read through the Text interface, with the caret.
+        # gdbus would read a bare -1 as an option.
+        text = re.search(r"\('(.*)',\)", method(dest, path, "org.a11y.atspi.Text.GetText", "int32 0", "int32 -1"))
+        caret = re.search(r"<(-?\d+)>", prop(dest, path, "org.a11y.atspi.Text", "CaretOffset"))
+        line += f" text={text.group(1) if text else '?'!r} caret={caret.group(1) if caret else '?'}"
     print("  " * depth + line)
     if action.get("name") == name and role != "label":
         print("  " * depth + "-> DoAction(0): " + method(dest, path, "org.a11y.atspi.Action.DoAction", "0"))
