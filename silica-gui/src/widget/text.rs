@@ -202,7 +202,7 @@ impl TextField {
             let new_text = field.text();
             if outcome.changed {
                 gui.request_layout(id);
-                gui.reveal = Some(id.into());
+                gui.reveal(id);
                 context.executor().queue(&on_changed, new_text);
             }
         });

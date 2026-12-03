@@ -1,8 +1,4 @@
-use std::{
-    cell::{Cell, RefCell},
-    marker::PhantomData,
-    rc::Rc,
-};
+use std::{marker::PhantomData, rc::Rc};
 
 use crate::{render::GuiRenderer, *};
 
@@ -151,14 +147,11 @@ impl ButtonState {
     }
 }
 
-type CustomButtonEventFn = Rc<dyn Fn(&mut EventExecutor, &Area, &mut bool)>;
-
 #[derive(Clone)]
 enum ButtonEvent {
     Normal(EventFn<(), Button>),
     Toggle(EventFn<bool, Button>),
     Exclusive(Rc<ExclusiveGroup>, usize),
-    Custom(CustomButtonEventFn),
 }
 
 /// Builds a [`Button`].
@@ -356,9 +349,9 @@ pub struct Button {
 }
 
 impl Button {
-    const LABEL_FONT_SIZE: f32 = 20.0;
+    pub(super) const LABEL_FONT_SIZE: f32 = 20.0;
     const MIN_SIZE: Size = Size::new(128, 32);
-    fn style() -> Style {
+    pub(super) fn style() -> Style {
         Style {
             min_size: Self::MIN_SIZE,
             cross_align: Align::Center,
@@ -419,23 +412,6 @@ impl Button {
             accessible_label: None,
         }
     }
-    /// A button widget whose activation is handled by `on_clicked`, for building other widgets out of a button.
-    ///
-    /// Unlike other handlers, `on_clicked` runs **during** input routing, with the event queue, the button's area and
-    /// its toggled state. It must not do any work itself, only queue events.
-    pub fn new_custom<F>(button_style: ButtonStyle, on_clicked: F) -> Self
-    where
-        F: Fn(&mut EventExecutor, &Area, &mut bool) + 'static,
-    {
-        Button {
-            button_style,
-            state: ButtonState::Normal,
-            shortcut: None,
-            toggled: false,
-            on_clicked: ButtonEvent::Custom(Rc::new(on_clicked)),
-            accessible_label: None,
-        }
-    }
     /// Creates a detached push button with a text label.
     pub fn create<F>(gui: &mut Gui, label: &str, on_clicked: F) -> WidgetId<Self>
     where
@@ -473,7 +449,7 @@ impl Button {
     }
     /// Does what activating the button does: calls its handler, after switching a toggle button, or selects it in its
     /// group.
-    fn activate(&mut self, executor: &mut EventExecutor, area: &Area) {
+    fn activate(&mut self, executor: &mut EventExecutor) {
         match &self.on_clicked {
             ButtonEvent::Normal(event) => executor.queue(event, ()),
             ButtonEvent::Toggle(event) => {
@@ -494,7 +470,6 @@ impl Button {
                     executor.queue(&group.on_selected, param);
                 }
             }
-            ButtonEvent::Custom(func) => func(executor, area, &mut self.toggled),
         }
     }
     /// Sets the name assistive technology reads for the button, instead of the text of its labels.
@@ -539,7 +514,7 @@ impl Widget for Button {
             executor.request_redraw();
         }
         if state_input.clicked {
-            self.activate(executor, area);
+            self.activate(executor);
         }
         // In an exclusive group, such as tabs, the arrow keys select the previous or next button.
         if let ButtonEvent::Exclusive(group, index) = &self.on_clicked
@@ -598,10 +573,10 @@ impl Widget for Button {
         &mut self,
         request: &accessibility::accesskit::ActionRequest,
         executor: &mut EventExecutor,
-        area: &Area,
+        _area: &Area,
     ) -> bool {
         if request.action == accessibility::accesskit::Action::Click && self.enabled() {
-            self.activate(executor, area);
+            self.activate(executor);
             executor.request_redraw();
             true
         } else {
@@ -638,446 +613,5 @@ impl WidgetId<Button> {
         if let Some(button) = gui.get_widget_mut(*self) {
             button.set_toggled(toggled);
         }
-    }
-}
-
-/// A group of buttons where at most one is on at a time, like radio buttons or tabs.
-///
-/// Add buttons with [`ButtonBuilder::build_exclusive`] or [`TabsBuilder`]. Activating a button turns it on and the
-/// others off, then calls the group's handler with the button's index. The handler's
-/// [`widget`](EventContext::widget) is the button that was activated.
-///
-/// From the keyboard, the group is a single stop for Tab, and the arrow keys select the previous or next button, which
-/// calls the handler too.
-pub struct ExclusiveGroup {
-    allow_deselect: bool,
-    deselect_others: EventFn<(Rc<ExclusiveGroup>, usize), Button>,
-    select_neighbor: EventFn<(Rc<ExclusiveGroup>, usize, isize), Button>,
-    on_selected: EventFn<Option<usize>, Button>,
-    buttons: RefCell<Vec<WidgetId<Button>>>,
-    /// How many buttons are on, so that buttons know whether they are focusable. A button deleted while on isn't
-    /// counted off.
-    on_count: Cell<usize>,
-}
-
-impl ExclusiveGroup {
-    /// Creates an empty group.
-    ///
-    /// If `allow_deselect` is true, activating the button that is on turns it off, and the handler receives `None`.
-    /// Otherwise activating it does nothing.
-    pub fn new<F>(allow_deselect: bool, on_selected: F) -> Rc<Self>
-    where
-        F: Fn(EventContext<Button>, Option<usize>) + 'static,
-    {
-        let deselect_others = EventFn::new(|mut context: EventContext<Button>, (group, index): (Rc<Self>, usize)| {
-            for (other_index, other_button) in group.buttons.borrow().iter().enumerate() {
-                if other_index != index {
-                    other_button.set_toggled(context.gui(), false);
-                }
-            }
-        });
-        // Selects the nearest enabled button `step` away from the one at `index`, wrapping around, and focuses it.
-        let select_neighbor = EventFn::new(
-            |mut context: EventContext<Button>, (group, index, step): (Rc<Self>, usize, isize)| {
-                let buttons = group.buttons.borrow().clone();
-                let count = buttons.len() as isize;
-                let gui = context.gui();
-                let target = (1..count)
-                    .map(|offset| (index as isize + step * offset).rem_euclid(count) as usize)
-                    .find(|other| buttons[*other].enabled(gui) && gui.get_widget(buttons[*other]).is_some());
-                let Some(target) = target else {
-                    return;
-                };
-                for (other_index, button) in buttons.iter().enumerate() {
-                    button.set_toggled(gui, other_index == target);
-                }
-                gui.set_focus_state(Some(buttons[target].into()), true);
-                context
-                    .executor()
-                    .queue_from(buttons[target], &group.on_selected, Some(target));
-            },
-        );
-        Rc::new(ExclusiveGroup {
-            allow_deselect,
-            deselect_others,
-            select_neighbor,
-            on_selected: EventFn::new(on_selected),
-            buttons: RefCell::new(Vec::new()),
-            on_count: Cell::new(0),
-        })
-    }
-}
-
-/// Builds a tab bar above a content area.
-///
-/// The tabs are exclusive buttons in the given group. The tab bar doesn't switch content itself yet (ROADMAP Phase 6),
-/// so change the content in the group's handler.
-#[must_use]
-pub struct TabsBuilder {
-    parent: Option<NodeId>,
-    group: Rc<ExclusiveGroup>,
-    tabs: NodeId,
-    content: Option<NodeId>,
-}
-
-impl TabsBuilder {
-    /// A builder with no tabs, whose tabs will join `group`.
-    pub fn new(gui: &mut Gui, group: Rc<ExclusiveGroup>) -> Self {
-        let tabs = gui
-            .create_widget(
-                Style {
-                    main_align: Align::Start,
-                    gap: 4,
-                    ..Default::default()
-                },
-                TabBar,
-            )
-            .into();
-        TabsBuilder {
-            parent: None,
-            group,
-            tabs,
-            content: None,
-        }
-    }
-    /// Appends the tab view to `parent` when it is built.
-    pub fn parent(mut self, parent: impl Into<NodeId>) -> Self {
-        self.parent = Some(parent.into());
-        self
-    }
-    /// Adds a tab with a text label. At most one tab should be active.
-    pub fn tab(self, gui: &mut Gui, label: &str, active: bool) -> Self {
-        ButtonBuilder::new()
-            .parent(self.tabs)
-            .button_style(ButtonStyle::Tab)
-            .label(gui, label)
-            .toggled(active)
-            .build_exclusive(gui, &self.group);
-        self
-    }
-    /// Adds a tab for each label, with the one at `active_index` active.
-    pub fn tabs<'a, I>(mut self, gui: &mut Gui, labels: I, active_index: usize) -> Self
-    where
-        I: IntoIterator<Item = &'a str>,
-    {
-        for (index, label) in labels.into_iter().enumerate() {
-            self = self.tab(gui, label, index == active_index);
-        }
-        self
-    }
-    /// Sets the node shown below the tabs. It is given a 1-pixel border.
-    pub fn content(mut self, content: impl Into<NodeId>) -> Self {
-        self.content = Some(content.into());
-        self
-    }
-    /// Creates the tab view: the tab bar with the content below it.
-    pub fn build(self, gui: &mut Gui) -> NodeId {
-        let container = gui.create_node(Style {
-            direction: Direction::ColumnReverse,
-            gap: -1,
-            ..Default::default()
-        });
-        if let Some(content) = self.content {
-            gui.modify_style(content, |style| {
-                style.border = SideOffsets::new_all_same(1);
-                style.border_color = Some(Color::Border);
-            });
-            gui.add_child(container, content);
-        }
-        gui.add_child(container, self.tabs);
-        if let Some(parent) = self.parent {
-            gui.add_child(parent, container);
-        }
-        container
-    }
-}
-
-/// The arrow at the right of a dropdown button, drawn by the theme.
-struct DropdownArrow;
-
-impl Widget for DropdownArrow {
-    fn draw(&mut self, renderer: &mut GuiRenderer, area: &Area) {
-        renderer.theme().draw_dropdown_arrow(renderer, area.content_rect);
-    }
-    fn accessibility(
-        &self,
-        node: &mut accessibility::accesskit::Node,
-        _context: &mut accessibility::AccessibilityContext,
-    ) {
-        // Decoration: the dropdown says that it has a popup.
-        node.set_hidden();
-    }
-}
-
-/// The row of tabs in a [`TabsBuilder`] tab view, which tells assistive technology that the buttons in it are tabs.
-struct TabBar;
-
-impl Widget for TabBar {
-    fn draw(&mut self, _renderer: &mut GuiRenderer, _area: &Area) {}
-    fn accessibility(
-        &self,
-        node: &mut accessibility::accesskit::Node,
-        _context: &mut accessibility::AccessibilityContext,
-    ) {
-        node.set_role(accessibility::accesskit::Role::TabList);
-    }
-}
-
-/// The container of a dropdown's menu, shown as a modal popup. It closes the menu on a click outside it or Escape, and
-/// moves the focus between the items with the arrow keys.
-struct PopupMenu {
-    close: EventFn<(), PopupMenu>,
-    move_focus: EventFn<bool, PopupMenu>,
-}
-
-impl Widget for PopupMenu {
-    fn input(&mut self, input: &GuiInput, executor: &mut EventExecutor, area: &Area) -> InputAction {
-        if input.blocked {
-            return InputAction::Pass;
-        }
-        match &input.event {
-            // A press outside the menu closes it, and is consumed: the widgets below are blocked while it is open.
-            InputKind::PointerDown { .. } => {
-                if !area.background_rect.contains(input.pointer) {
-                    executor.queue(&self.close, ());
-                }
-                InputAction::Block
-            }
-            InputKind::Key(key) if key.is_first_press(Key::Escape) => {
-                executor.queue(&self.close, ());
-                InputAction::Block
-            }
-            InputKind::Key(key) if key.is_press(Key::ArrowDown) || key.is_press(Key::ArrowUp) => {
-                executor.queue(&self.move_focus, key.key == Key::ArrowDown);
-                InputAction::Block
-            }
-            _ => InputAction::Pass,
-        }
-    }
-    fn draw(&mut self, _renderer: &mut GuiRenderer, _area: &Area) {}
-    fn accessibility(
-        &self,
-        node: &mut accessibility::accesskit::Node,
-        _context: &mut accessibility::AccessibilityContext,
-    ) {
-        node.set_role(accessibility::accesskit::Role::Menu);
-    }
-}
-
-/// A button that shows the selected option and opens a menu of all the options when clicked.
-///
-/// `T` is the app's own option type. The handler receives the option the user picked.
-pub struct DropdownButton<T> {
-    button: Button,
-    value: T,
-    on_selected: EventFn<T, Self>,
-    options: Vec<T>,
-    option_labels: Rc<Vec<String>>,
-    label: WidgetId<Label>,
-    menu: Option<NodeId>,
-    selected_index: usize,
-    name: String,
-}
-
-impl<T: Clone + 'static> DropdownButton<T> {
-    fn create_label(gui: &mut Gui, text: &str) -> WidgetId<Label> {
-        let label = LabelBuilder::new(text)
-            .style(Style {
-                grow: true,
-                margin: SideOffsets::new(0, 6, 0, 6),
-                ..Default::default()
-            })
-            .font_size(Button::LABEL_FONT_SIZE)
-            .build(gui);
-        // The dropdown reports the selected option as its value, so the label would only repeat it.
-        if let Some(label) = gui.get_widget_mut(label) {
-            label.accessibility_hidden = true;
-        }
-        label
-    }
-    fn create_menu(gui: &mut Gui, dropdown: WidgetId<Self>) -> Option<WidgetId<PopupMenu>> {
-        let mut builder = NodeBuilder::new().modify_style(|style| {
-            style.direction = Direction::Column;
-            style.border = SideOffsets::new_all_same(1);
-        });
-        let labels = gui.get_widget(dropdown)?.option_labels.clone();
-        for (index, label) in labels.iter().enumerate() {
-            builder = builder.child(
-                ButtonBuilder::new()
-                    .button_style(ButtonStyle::Flat)
-                    .label(gui, label)
-                    .build(gui, move |mut context| {
-                        let gui = context.gui();
-                        dropdown.hide_menu(gui);
-                        if let Some((event, param)) = dropdown.set_value_event(gui, index) {
-                            context.executor().queue_from(dropdown, &event, param);
-                        }
-                    }),
-            );
-        }
-        Some(builder.build_widget(
-            gui,
-            PopupMenu {
-                close: EventFn::new(move |mut context, ()| dropdown.hide_menu(context.gui())),
-                move_focus: EventFn::new(|mut context, forward| context.gui().move_focus(forward)),
-            },
-        ))
-    }
-
-    /// Creates a detached dropdown named `name` with `options`, each an option and the label it is shown with, and the
-    /// option at `selected_index` selected.
-    ///
-    /// The name is what assistive technology reads for the dropdown, usually the same as the text next to it; the
-    /// selected option's label is its value.
-    ///
-    /// Options and their labels are given together, so each option always has a label, and the app's own option type
-    /// doesn't need to be displayable.
-    ///
-    /// # Panics
-    ///
-    /// Panics if `selected_index` is out of range, which includes `options` being empty.
-    pub fn create<F, S>(
-        gui: &mut Gui,
-        name: &str,
-        options: impl IntoIterator<Item = (T, S)>,
-        selected_index: usize,
-        on_selected: F,
-    ) -> WidgetId<Self>
-    where
-        F: Fn(EventContext<Self>, T) + 'static,
-        S: Into<String>,
-    {
-        let (options, labels): (Vec<T>, Vec<String>) = options
-            .into_iter()
-            .map(|(option, label)| (option, label.into()))
-            .unzip();
-        assert!(
-            selected_index < options.len(),
-            "dropdown selected index {selected_index} is out of range for {} options",
-            options.len()
-        );
-        let show_fn = EventFn::new(move |mut context: EventContext<Self>, rect: PhysicalRect| {
-            let dropdown = context.widget();
-            let gui = context.gui();
-            // An earlier handler may have deleted the dropdown.
-            let Some(menu) = Self::create_menu(gui, dropdown) else {
-                return;
-            };
-            gui.add_popup(menu, PhysicalPoint::new(rect.min_x(), rect.max_y()), true);
-            if let Some(dropdown) = gui.get_widget_mut(dropdown) {
-                dropdown.menu = Some(menu.into());
-                // The menu has the focus; start at the selected option.
-                let selected = dropdown.selected_index;
-                if let Some(item) = gui
-                    .children
-                    .get(menu.into())
-                    .and_then(|items| items.get(selected))
-                    .copied()
-                {
-                    gui.set_focus(item);
-                }
-            }
-        });
-
-        let label = Self::create_label(gui, &labels[selected_index]);
-        let arrow = gui.create_widget(
-            Style {
-                min_size: Size::splat(32),
-                ..Default::default()
-            },
-            DropdownArrow,
-        );
-        let button = Button::new_custom(ButtonStyle::Normal, move |executor, area, toggled| {
-            *toggled = true;
-            executor.queue(&show_fn, area.content_rect);
-        });
-        let value = options[selected_index].clone();
-        let dropdown = DropdownButton {
-            button,
-            value,
-            on_selected: EventFn::new(on_selected),
-            options,
-            option_labels: Rc::new(labels),
-            label,
-            menu: None,
-            selected_index,
-            name: name.to_string(),
-        };
-        NodeBuilder::new()
-            .style(Button::style())
-            .child(label)
-            .child(arrow)
-            .build_widget(gui, dropdown)
-    }
-}
-impl<T: 'static> Widget for DropdownButton<T> {
-    fn input(&mut self, input: &GuiInput, executor: &mut EventExecutor, area: &Area) -> InputAction {
-        self.button.input(input, executor, area)
-    }
-    fn draw(&mut self, renderer: &mut GuiRenderer, area: &Area) {
-        self.button.draw(renderer, area);
-    }
-    fn focusable(&self) -> bool {
-        self.button.focusable()
-    }
-    fn accessibility(
-        &self,
-        node: &mut accessibility::accesskit::Node,
-        _context: &mut accessibility::AccessibilityContext,
-    ) {
-        use accessibility::accesskit::{Action, HasPopup, Role};
-        node.set_role(Role::ComboBox);
-        node.set_label(self.name.as_str());
-        node.set_value(self.option_labels[self.selected_index].as_str());
-        node.set_has_popup(HasPopup::Menu);
-        node.set_expanded(self.menu.is_some());
-        if self.button.enabled() {
-            node.add_action(Action::Click);
-            node.add_action(Action::Expand);
-        } else {
-            node.set_disabled();
-        }
-    }
-    fn accessibility_action(
-        &mut self,
-        request: &accessibility::accesskit::ActionRequest,
-        executor: &mut EventExecutor,
-        area: &Area,
-    ) -> bool {
-        use accessibility::accesskit::Action;
-        let opens = matches!(request.action, Action::Click | Action::Expand);
-        if opens && self.menu.is_none() && self.button.enabled() {
-            self.button.activate(executor, area);
-            true
-        } else {
-            false
-        }
-    }
-}
-impl<T: Clone + 'static> WidgetId<DropdownButton<T>> {
-    fn hide_menu(&self, gui: &mut Gui) {
-        let Some(dropdown) = gui.get_widget_mut(*self) else {
-            return;
-        };
-        dropdown.button.set_toggled(false);
-        if let Some(menu) = dropdown.menu.take() {
-            gui.remove_popup(menu);
-            gui.delete(menu);
-        }
-    }
-    fn set_value_event(&self, gui: &mut Gui, index: usize) -> Option<(EventFn<T, DropdownButton<T>>, T)> {
-        let dropdown = gui.get_widget_mut(*self)?;
-        let value = dropdown.options[index].clone();
-        dropdown.value = value.clone();
-        dropdown.selected_index = index;
-        let label = dropdown.label;
-        let option_labels = dropdown.option_labels.clone();
-        let event = dropdown.on_selected.clone();
-        label.set_text(gui, &option_labels[index]);
-        Some((event, value))
-    }
-    /// The selected option, or `None` if the dropdown has been deleted.
-    pub fn value(&self, gui: &Gui) -> Option<T> {
-        gui.get_widget(*self).map(|dropdown| dropdown.value.clone())
     }
 }

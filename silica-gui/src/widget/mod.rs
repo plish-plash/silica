@@ -1,10 +1,170 @@
 mod button;
+mod dropdown;
 mod label;
+mod scroll;
 mod slider;
+mod tabs;
 mod text;
 
-pub use self::{button::*, label::*, slider::*, text::*};
+pub use self::{button::*, dropdown::*, label::*, scroll::*, slider::*, tabs::*, text::*};
 use crate::*;
+
+/// Conversion to [`Any`], so that [`Gui`] can downcast widgets to their concrete type.
+///
+/// Implemented automatically for every [`Widget`]; you never need to implement it.
+pub trait Upcast {
+    /// `self` as `&dyn Any`.
+    fn as_any(&self) -> &dyn Any;
+    /// `self` as `&mut dyn Any`.
+    fn as_any_mut(&mut self) -> &mut dyn Any;
+    /// The name of the concrete type, for error messages.
+    fn type_name(&self) -> &'static str;
+}
+
+/// The behavior of a node: its intrinsic size, its response to input and how it draws.
+///
+/// Only [`draw`](Self::draw) is required. A widget is usually created by a builder or a `create` function that returns
+/// a [`WidgetId`], and changed through methods on that `WidgetId` that take `&mut Gui`. Widgets should draw through the
+/// theme rather than with literal colors (see DESIGN.md, Custom widgets).
+#[allow(unused)]
+pub trait Widget: Upcast + 'static {
+    /// Returns the size of the widget's content in physical pixels, given the space available for the node's content
+    /// box. The node is at least this size, and at least as large as its children.
+    ///
+    /// Convert the widget's own logical sizes, such as a font size, with [`ToPhysical`] at `scale`. Text is shaped
+    /// at its physical size, so the text that is measured is the text that is drawn.
+    ///
+    /// - It is called once per layout pass, and must return the same result for the same input.
+    /// - An axis may be [`Limit::Unbounded`], and the widget must still return a finite size for it.
+    /// - The final area may be larger or smaller than the size returned here.
+    ///
+    /// The default returns zero, so the node's size comes from its style and children.
+    fn measure(&mut self, available_space: PhysicalSizeLimit, scale: ScaleFactor) -> PhysicalSize {
+        PhysicalSize::zero()
+    }
+    /// Called once per layout pass with the node's final area, unless the node is hidden. Cache anything that depends
+    /// on the final size here.
+    fn layout(&mut self, area: &Area) {}
+    /// Handles an input event.
+    ///
+    /// Called for every event routed through the tree, on every visible node, including events another widget has
+    /// already consumed ([`GuiInput::blocked`]), so the widget can clear its hover state. Hit-test with
+    /// [`GuiInput::pointer_over`], against `area` (usually `area.content_rect`). Consuming a press of the primary
+    /// button captures the pointer until it is released (see [`Gui::handle_input`]). To run app code, queue an event on
+    /// `executor`. When the widget's appearance changes, call [`EventExecutor::request_redraw`], and when its measured
+    /// size may change, [`EventExecutor::request_layout`].
+    ///
+    /// The default passes every event.
+    fn input(&mut self, input: &GuiInput, executor: &mut EventExecutor, area: &Area) -> InputAction {
+        InputAction::Pass
+    }
+    /// Draws the widget within `area`. Called every frame for visible nodes, after the node's background and border and
+    /// before its children.
+    fn draw(&mut self, renderer: &mut GuiRenderer, area: &Area);
+    /// For a widget that scrolls its children, the offset to move them by. The children are then clipped to
+    /// `area.content_rect`, both when drawing and for pointer input. Offsets and clips of nested scroll areas combine.
+    ///
+    /// The default returns `None`: the children are neither moved nor clipped.
+    fn scroll_offset(&self, area: &Area) -> Option<PhysicalVector> {
+        None
+    }
+    /// Handles the mouse wheel, for a widget that scrolls. Returns whether it scrolled (or would have, but is already
+    /// at the end); if not, the event is offered to the node's parent.
+    ///
+    /// Called after [`input`](Self::input), on the topmost widget that consumed the wheel event, then on its ancestors.
+    /// The default returns `false`.
+    fn wheel(&mut self, delta: WheelDelta, executor: &mut EventExecutor, area: &Area) -> bool {
+        false
+    }
+    /// Describes the widget to assistive technology, by filling in `node`: its role, its name if it has one that
+    /// can't be inferred, its state and the actions it supports. `Gui` has already set the bounds, the children, the
+    /// [`Focus`](accessibility::accesskit::Action::Focus) action for focusable widgets, and the role
+    /// [`GenericContainer`](accessibility::accesskit::Role::GenericContainer).
+    ///
+    /// A widget without a name of its own, such as a button with a text label inside it, is named after the text of
+    /// the labels inside it if its role is one that is named by its content (see [`accessibility`]).
+    ///
+    /// `context` has the widget's area, converts rectangles to bounds, and adds nodes of the widget's own as children
+    /// of `node`, such as the text runs of a text field.
+    ///
+    /// The default leaves `node` as it is.
+    fn accessibility(
+        &self,
+        node: &mut accessibility::accesskit::Node,
+        context: &mut accessibility::AccessibilityContext,
+    ) {
+    }
+    /// Performs an action that assistive technology requested, such as
+    /// [`Click`](accessibility::accesskit::Action::Click) for a button. Queue events and request redraws on `executor`,
+    /// as in [`input`](Self::input). Returns whether the widget handled it.
+    ///
+    /// Only actions the widget declared in [`accessibility`](Self::accessibility) are requested.
+    /// [`Focus`](accessibility::accesskit::Action::Focus) is handled by `Gui`. The default handles nothing.
+    fn accessibility_action(
+        &mut self,
+        request: &accessibility::accesskit::ActionRequest,
+        executor: &mut EventExecutor,
+        area: &Area,
+    ) -> bool {
+        false
+    }
+    /// For a widget that takes text input (a text field), where the caret is, in the same coordinates as `area`;
+    /// `None` for every other widget. While a widget that takes text has the focus, keys without Ctrl, Alt or the logo
+    /// key don't trigger shortcuts, and the host enables the input method (see [`Gui::text_input_area`]).
+    ///
+    /// The default is `None`.
+    fn text_input_area(&self, area: &Area) -> Option<PhysicalRect> {
+        None
+    }
+    /// Called when the widget gains (`true`) or loses (`false`) keyboard focus. A redraw follows. The default does
+    /// nothing.
+    fn focus_changed(&mut self, focused: bool) {}
+    /// The part of the widget to scroll into view when it is focused from the keyboard or asks for it with
+    /// [`EventExecutor::request_reveal`], in the same coordinates as `area`. The default is the content box.
+    fn reveal_rect(&self, area: &Area) -> PhysicalRect {
+        area.content_rect
+    }
+    /// For a widget that scrolls its children (see [`scroll_offset`](Self::scroll_offset)), scrolls so that `rect`,
+    /// in the children's unscrolled layout coordinates, is visible, moving as little as possible. Returns whether it
+    /// scrolled. The default does nothing and returns `false`.
+    fn scroll_to_reveal(&mut self, rect: PhysicalRect, area: &Area) -> bool {
+        false
+    }
+    /// Whether the widget can take keyboard focus, through Tab or a click. A focusable widget must be operable from the
+    /// keyboard: it handles keys while [`GuiInput::focused`] is set.
+    ///
+    /// The default is `false`. Disabled widgets should return `false`.
+    fn focusable(&self) -> bool {
+        false
+    }
+    /// The cursor to show while the pointer is over the widget at `pointer` (in the same coordinates as `area`), or
+    /// while the widget has captured the pointer. Asked after each pointer event the widget consumes.
+    ///
+    /// The default is [`CursorIcon::Default`].
+    fn cursor(&self, pointer: PhysicalPoint, area: &Area) -> CursorIcon {
+        CursorIcon::Default
+    }
+}
+
+impl<T: Widget> Upcast for T {
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+    fn as_any_mut(&mut self) -> &mut dyn Any {
+        self
+    }
+    fn type_name(&self) -> &'static str {
+        std::any::type_name::<T>()
+    }
+}
+impl LayoutWidget for Box<dyn Widget> {
+    fn measure(&mut self, available_space: PhysicalSizeLimit, scale: ScaleFactor) -> PhysicalSize {
+        Widget::measure(self.as_mut(), available_space, scale)
+    }
+    fn layout(&mut self, area: &Area) {
+        Widget::layout(self.as_mut(), area)
+    }
+}
 
 /// Builds a container node, or a node holding a custom widget.
 ///

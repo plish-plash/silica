@@ -244,6 +244,7 @@ These change callback signatures everywhere, so they come first.
 
 See DESIGN.md, Theming, for the target design.
 
+- [ ] Pass `Widget` methods a context argument, as `Widget::accessibility` already gets `AccessibilityContext`. Most methods take the same few arguments (`input`, `executor` and `area`, or `renderer` and `area`), so bundling them lets later additions (the theme's roles, the focus state) reach widgets without changing every widget's signature. Do it together with the role-based drawing below, which changes `draw` anyway, and before Phase 6 adds widgets.
 - [ ] Replace the `Theme` trait methods for specific widgets (`draw_button(style, state)`) with typed roles of four kinds: color, surface, visual and metric. Visual roles have states (normal, hover, press, disabled, focused, toggled), and missing states are derived.
 - [ ] Fall back along the role name (`button.publish` → `button`).
 - [ ] Give each theme a variant (`light` or `dark`), and let a theme come as a light and dark pair.
@@ -270,6 +271,7 @@ See DESIGN.md, Theming, for the target design.
 
 **Goal:** enough widgets for typical small desktop tools. Each widget ships with docs, tests, keyboard support and accessibility.
 
+- [ ] Reduce builder boilerplate: share `style`, `modify_style`, `parent` and `child` through a trait or macro instead of copying them into every builder. Do this first: `TextFieldBuilder` added another copy, and every widget below would add one more.
 - [ ] Radio buttons (built on `ExclusiveGroup`) and a proper tab view that switches content itself.
 - [ ] Spin box / number field.
 - [ ] Progress bar.
@@ -281,7 +283,6 @@ See DESIGN.md, Theming, for the target design.
 - [ ] Table.
 - [ ] Splitter.
 - [ ] Image / icon widget.
-- [ ] Reduce builder boilerplate: share `style`, `modify_style`, `parent` and `child` through a trait or macro instead of copying them into every builder.
 
 ---
 

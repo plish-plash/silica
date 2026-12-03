@@ -1,0 +1,232 @@
+//! Deferred events: handlers, the queue that runs them, and what they receive.
+
+use std::{
+    any::{Any, TypeId},
+    marker::PhantomData,
+    rc::Rc,
+};
+
+use crate::*;
+
+/// What an event handler receives: access to the GUI, to the app state, to the widget that raised the event, and to
+/// the queue for raising more events.
+///
+/// `W` is the type of the widget that raised the event, such as [`Button`] or [`Slider`], and [`widget`](Self::widget)
+/// returns a handle to it. Events that no widget raised have `W = ()`, and no `widget` method.
+pub struct EventContext<'a, W = ()> {
+    gui: &'a mut Gui,
+    app: &'a mut dyn Any,
+    app_type: &'static str,
+    executor: &'a mut EventExecutor,
+    source: NodeId,
+    widget: PhantomData<W>,
+}
+
+impl<W> EventContext<'_, W> {
+    /// The GUI.
+    pub fn gui(&mut self) -> &mut Gui {
+        self.gui
+    }
+    /// The application state passed to [`EventExecutor::execute`].
+    ///
+    /// # Panics
+    ///
+    /// Panics if the host passed app state of another type, with a message naming both types.
+    pub fn app<A: 'static>(&mut self) -> &mut A {
+        let type_name = self.app_type;
+        self.app.downcast_mut().unwrap_or_else(|| {
+            panic!(
+                "an event handler asked for app state of type `{}`, but the host passed `{type_name}`",
+                std::any::type_name::<A>()
+            )
+        })
+    }
+    /// The event queue, for raising further events. They run before [`EventExecutor::execute`] returns.
+    pub fn executor(&mut self) -> &mut EventExecutor {
+        self.executor
+    }
+}
+impl<W: Widget> EventContext<'_, W> {
+    /// The widget that raised this event. It may have been deleted by an earlier handler, in which case its
+    /// `WidgetId` methods do nothing.
+    pub fn widget(&self) -> WidgetId<W> {
+        WidgetId(self.source, PhantomData)
+    }
+}
+
+/// The app state passed to [`EventExecutor::execute`], with its type's name for error messages.
+struct AppState<'a> {
+    value: &'a mut dyn Any,
+    type_name: &'static str,
+}
+
+/// An event handler that takes a parameter of type `P`, raised by a widget of type `W`.
+///
+/// Widgets take handlers as closures and wrap them in an `EventFn`; apps rarely build one directly. A widget that
+/// raises an event binds the handler to its parameter when it queues it with [`EventExecutor::queue`], so the handler
+/// always gets a `P`. Use `P = ()` for an event without a parameter, and `W = ()` for one that no widget raises.
+///
+/// Cloning is cheap: the handler is shared between the widget and the queue.
+///
+/// When the closure doesn't say what raised it, name the types: `EventFn::<()>::new(|context, ()| ...)` for an event
+/// that no widget raises.
+pub struct EventFn<P, W = ()>(Rc<Handler<P, W>>);
+
+type Handler<P, W> = dyn Fn(EventContext<W>, P);
+
+impl<P, W> EventFn<P, W> {
+    /// A handler that runs `f`.
+    pub fn new<F>(f: F) -> Self
+    where
+        F: Fn(EventContext<W>, P) + 'static,
+    {
+        EventFn(Rc::new(f))
+    }
+}
+impl<P, W> Clone for EventFn<P, W> {
+    fn clone(&self) -> Self {
+        EventFn(self.0.clone())
+    }
+}
+
+/// A queued event: a handler bound to its parameter and source.
+type QueuedEvent = Box<dyn FnOnce(&mut Gui, &mut AppState, &mut EventExecutor)>;
+
+/// The widget currently handling input or raising events, which events queued with [`EventExecutor::queue`] come
+/// from.
+#[derive(Clone, Copy)]
+pub(crate) struct CurrentWidget {
+    pub(crate) node: NodeId,
+    type_id: TypeId,
+    type_name: &'static str,
+}
+
+impl CurrentWidget {
+    pub(crate) fn of(node: NodeId, widget: &dyn Widget) -> Self {
+        CurrentWidget {
+            node,
+            type_id: widget.as_any().type_id(),
+            type_name: widget.type_name(),
+        }
+    }
+}
+
+/// The queue of events raised while routing one input event.
+///
+/// [`Gui::handle_input`] returns one. The host runs it with [`execute`](Self::execute) once dispatch is finished, so
+/// handlers never run while the tree is being traversed.
+#[must_use]
+#[derive(Default)]
+pub struct EventExecutor {
+    pub(crate) current: Option<CurrentWidget>,
+    events: Vec<QueuedEvent>,
+    redraw: bool,
+    layout: bool,
+    reveal: Option<NodeId>,
+}
+
+impl EventExecutor {
+    /// Creates an empty queue.
+    pub fn new() -> Self {
+        EventExecutor::default()
+    }
+    /// Queues `event` with `param`.
+    ///
+    /// For an event raised by a widget (`W` is a widget type), the source is the widget currently handling input, or
+    /// the widget that raised the event whose handler is running.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `W` is a widget type that isn't the type of the current widget, or if there is no current widget: a
+    /// widget may only raise its own events. Use [`queue_from`](Self::queue_from) to raise an event for another widget.
+    pub fn queue<P: 'static, W: 'static>(&mut self, event: &EventFn<P, W>, param: P) {
+        let source = if TypeId::of::<W>() == TypeId::of::<()>() {
+            NodeId::default()
+        } else {
+            match self.current {
+                Some(current) if current.type_id == TypeId::of::<W>() => current.node,
+                Some(current) => panic!(
+                    "a `{}` queued an event raised by a `{}`; use `queue_from` to raise another widget's events",
+                    current.type_name,
+                    std::any::type_name::<W>()
+                ),
+                None => panic!(
+                    "an event raised by a `{}` was queued outside its input handling; use `queue_from`",
+                    std::any::type_name::<W>()
+                ),
+            }
+        };
+        self.push(source, event, param);
+    }
+    /// Queues `event` with `param`, raised by `widget`.
+    pub fn queue_from<P: 'static, W: Widget>(&mut self, widget: WidgetId<W>, event: &EventFn<P, W>, param: P) {
+        self.push(widget.into(), event, param);
+    }
+    fn push<P: 'static, W: 'static>(&mut self, source: NodeId, event: &EventFn<P, W>, param: P) {
+        let handler = event.0.clone();
+        let current = (source != NodeId::default()).then(|| CurrentWidget {
+            node: source,
+            type_id: TypeId::of::<W>(),
+            type_name: std::any::type_name::<W>(),
+        });
+        self.events.push(Box::new(move |gui, app, executor| {
+            executor.current = current;
+            let context = EventContext {
+                gui,
+                app: &mut *app.value,
+                app_type: app.type_name,
+                executor,
+                source,
+                widget: PhantomData,
+            };
+            handler(context, param);
+        }));
+    }
+    /// Runs every queued handler in order, passing each the `gui` and the app state `app`, which handlers reach with
+    /// [`EventContext::app`]. Pass `&mut ()` if the app keeps no state there. Handlers may queue more events, which
+    /// also run before this returns.
+    ///
+    /// Afterwards, ask [`Gui::needs_redraw`] whether a frame is needed.
+    pub fn execute<A: 'static>(mut self, gui: &mut Gui, app: &mut A) {
+        let mut app = AppState {
+            value: app,
+            type_name: std::any::type_name::<A>(),
+        };
+        while !self.events.is_empty() {
+            for event in std::mem::take(&mut self.events) {
+                event(gui, &mut app, &mut self);
+                self.apply_requests(gui);
+            }
+        }
+    }
+    /// Asks for a new frame, because the current widget's appearance changed. Widgets call this from
+    /// [`Widget::input`]. (Handlers can call [`Gui::request_redraw`] instead.)
+    pub fn request_redraw(&mut self) {
+        self.redraw = true;
+    }
+    /// Asks for layout, because the current widget's measured size may have changed. Widgets call this from
+    /// [`Widget::input`]. Layout implies a redraw. (Handlers can call [`Gui::request_layout`] instead.)
+    pub fn request_layout(&mut self) {
+        self.layout = true;
+    }
+    /// Asks for the current widget's [`reveal_rect`](Widget::reveal_rect), such as a text field's caret, to be scrolled
+    /// into view in the scroll areas around it, after the next layout. Widgets call this from [`Widget::input`].
+    pub fn request_reveal(&mut self) {
+        if let Some(current) = self.current {
+            self.reveal = Some(current.node);
+        }
+    }
+    /// Passes the requests made so far on to `gui`, which keeps them until it is laid out or rendered.
+    pub(crate) fn apply_requests(&mut self, gui: &mut Gui) {
+        if std::mem::take(&mut self.layout) {
+            gui.needs_layout = true;
+        }
+        if let Some(node) = self.reveal.take() {
+            gui.reveal = Some(node);
+            gui.needs_redraw = true;
+        }
+        if std::mem::take(&mut self.redraw) {
+            gui.needs_redraw = true;
+        }
+    }
+}

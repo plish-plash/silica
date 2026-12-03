@@ -590,6 +590,15 @@ impl Gui {
             self.set_focus_state(Some(node), self.focus_visible);
         }
     }
+    /// Gives `node` keyboard focus as keyboard navigation does: the focus indicator shows, and the node is scrolled
+    /// into view. For widgets that move the focus with keys of their own, such as the arrow keys in a group of tabs.
+    /// Does nothing if the node isn't focusable or isn't shown.
+    pub fn set_focus_from_keyboard(&mut self, node: impl Into<NodeId>) {
+        let node = node.into();
+        if self.is_focusable(node) && self.is_shown(node) {
+            self.set_focus_state(Some(node), true);
+        }
+    }
     /// Takes keyboard focus away from whichever widget has it.
     pub fn clear_focus(&mut self) {
         self.set_focus_state(None, self.focus_visible);
