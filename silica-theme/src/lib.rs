@@ -6,7 +6,7 @@
 //! on `silica-asset` (for loading) and `silica-color`.
 //!
 //! The theme format is described in the docs of [`StandardTheme`]. It will be replaced when themes move to typed roles
-//! (DESIGN.md, Theming, and ROADMAP Phase 5).
+//! (ARCHITECTURE.md, Theming, and ROADMAP Phase 5).
 //!
 //! The light and dark themes are built in ([`StandardTheme::light`], [`StandardTheme::dark`]): they are embedded in the
 //! program, so apps need no theme files and nothing is read from the system. Their files are in this crate's `themes`

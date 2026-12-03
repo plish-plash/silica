@@ -4,7 +4,7 @@ use crate::{render::GuiRenderer, *};
 
 /// What a button is for, which decides how the theme draws it.
 ///
-/// DESIGN.md plans to replace this closed set with visual roles, so apps can add their own (ROADMAP Phase 5).
+/// ARCHITECTURE.md plans to replace this closed set with visual roles, so apps can add their own (ROADMAP Phase 5).
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
 pub enum ButtonStyle {
     /// An ordinary button.

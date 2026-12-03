@@ -25,7 +25,7 @@ pub trait Upcast {
 ///
 /// Only [`draw`](Self::draw) is required. A widget is usually created by a builder or a `create` function that returns
 /// a [`WidgetId`], and changed through methods on that `WidgetId` that take `&mut Gui`. Widgets should draw through the
-/// theme rather than with literal colors (see DESIGN.md, Custom widgets).
+/// theme rather than with literal colors (see ARCHITECTURE.md, Custom widgets).
 #[allow(unused)]
 pub trait Widget: Upcast + 'static {
     /// Returns the size of the widget's content in physical pixels, given the space available for the node's content

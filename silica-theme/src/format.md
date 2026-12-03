@@ -10,7 +10,7 @@ A theme is a directory (or a zip archive, or a subdirectory of either) holding:
 
 Loading fails if a file is missing, a key is missing or has the wrong type, or an image or nine-slice rectangle is empty or not inside the atlas, or a nine-slice's insets are larger than its rectangle.
 
-This format will be replaced when themes move to typed roles (DESIGN.md, Theming, and ROADMAP Phase 5). Until then, this file is the reference. Keep it in sync with the config structs in `silica-theme/src/lib.rs`.
+This format will be replaced when themes move to typed roles (ARCHITECTURE.md, Theming, and ROADMAP Phase 5). Until then, this file is the reference. Keep it in sync with the config structs in `silica-theme/src/lib.rs`.
 
 ## Top-level keys
 

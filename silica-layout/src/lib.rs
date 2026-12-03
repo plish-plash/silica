@@ -133,7 +133,7 @@ pub type ScaleFactor = euclid::Scale<f32, Logical, Physical>;
 ///
 /// Each whole-pixel value is converted on its own to `round(value × scale)`, and a non-zero value is at least 1 pixel
 /// (or -1 for a negative one), so a 1-pixel border never disappears. Sizes don't scale exactly proportionally: at
-/// 150%, a 1-pixel gap becomes 2 pixels. Font sizes are `f32`, and are scaled without rounding. See DESIGN.md, Units
+/// 150%, a 1-pixel gap becomes 2 pixels. Font sizes are `f32`, and are scaled without rounding. See ARCHITECTURE.md, Units
 /// and scaling.
 pub trait ToPhysical {
     /// The value in physical pixels.
@@ -325,7 +325,7 @@ impl<U> From<euclid::Size2D<i32, U>> for SizeLimit<U> {
 ///
 /// UI code should name what a color is for, not what it looks like, so that every theme works everywhere.
 ///
-/// This type lives here only because [`Style`] has color fields. DESIGN.md plans to move it to `silica-gui` and
+/// This type lives here only because [`Style`] has color fields. ARCHITECTURE.md plans to move it to `silica-gui` and
 /// replace it with typed color and surface roles (ROADMAP Phase 5).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Color {

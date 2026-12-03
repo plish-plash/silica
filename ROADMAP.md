@@ -1,6 +1,6 @@
 # Silica Roadmap
 
-Silica is a small, retained-mode GUI library for native desktop apps that can also be embedded in a game engine. It deliberately covers less than Qt or GTK, and in exchange it enforces good UI practice. See [DESIGN.md](DESIGN.md) for the principles and core concepts.
+Silica is a small, retained-mode GUI library for native desktop apps that can also be embedded in a game engine. It deliberately covers less than Qt or GTK, and in exchange it enforces good UI practice. See [DESIGN.md](DESIGN.md) for the principles and the visual design language, and [ARCHITECTURE.md](ARCHITECTURE.md) for the core concepts.
 
 The phases are listed in the order they should be done. Within a phase, tasks are roughly in priority order. Phases 3 and 4 can overlap, but anything that changes the `Widget` trait (Phase 4) should land before the widget set grows (Phase 6). That way each change touches only a handful of widgets.
 
@@ -52,7 +52,7 @@ The phases are listed in the order they should be done. Within a phase, tasks ar
 
 **Goal:** layout, input and events can be tested without a GPU or a window.
 
-- [x] **Slim down `silica-asset`** into a general loader for apps that bundle assets (see DESIGN.md, Architecture).
+- [x] **Slim down `silica-asset`** into a general loader for apps that bundle assets (see ARCHITECTURE.md, Crates).
   - Remove the `silica-wgpu` dependency: `silica-asset` decodes PNGs into `Image`s, and the crates that need textures upload them.
   - Put zip archives (`ArchiveSource`) behind a cargo feature.
 
@@ -74,7 +74,7 @@ The phases are listed in the order they should be done. Within a phase, tasks ar
   - `Stack` and `Grid` (uneven column widths, partial last row);
   - negative gaps, while they still exist.
 
-  They are in `silica-layout/src/tests.rs`. Tests of behavior that DESIGN.md specifies but the code doesn't implement yet (remainder pixels from `grow`, grid row heights) are `#[ignore]`d with the Phase 3 item that fixes them; run them with `cargo test -p silica-layout -- --ignored`.
+  They are in `silica-layout/src/tests.rs`. Tests of behavior that ARCHITECTURE.md specifies but the code doesn't implement yet (remainder pixels from `grow`, grid row heights) are `#[ignore]`d with the Phase 3 item that fixes them; run them with `cargo test -p silica-layout -- --ignored`.
 - [x] Add input tests in `silica-gui`: build a tree, feed synthetic `InputEvent`s, and assert on hover, press and click state, `Block`/`Grab` behavior, the unhandled event that is returned, and dispatch order between overlapping widgets.
 
   They are in `silica-gui/src/tests/input.rs`, with shared helpers (a test `Gui`, synthetic events, and a `Probe` widget that records what it sees) in `silica-gui/src/tests/mod.rs`.
@@ -112,12 +112,12 @@ Tests are concise and each checks one piece of functionality or one regression. 
 - [x] **Ctrl hotkeys:** build `Hotkey` from the logical key, not from `event.text`.
 - [x] **The glyph atlas is never trimmed.** Call `atlas.trim()` once per frame.
 - [x] **Slider can divide by zero** when the track length equals the handle size.
-- [x] **Unsafe tree mutation:** `set_node_children` overwrites existing children silently, and `add_child` allows cycles. Both should panic with a clear message (see DESIGN.md, Nodes and the tree).
+- [x] **Unsafe tree mutation:** `set_node_children` overwrites existing children silently, and `add_child` allows cycles. Both should panic with a clear message (see ARCHITECTURE.md, Nodes and the tree).
   `set_node_children` is only reachable through builders, on new nodes; the case apps can hit is a builder child that already has a parent, which now panics too.
 - [x] **`add_child` loses the parent link when re-parenting.** It records the new parent, then calls `remove_child` on the old parent, which removes the record again. The child is in the new parent's list, but `get_parent` returns `None`, and deleting the child later leaves its id in the new parent's list, so layout, input and rendering panic on it. Adding a child to the parent it already has does the same. Un-ignore `add_child_moves_parent_link`.
 - [x] **Stale handles:** make every `Gui` accessor return `Option` (`get_style` and `get_area` currently `unwrap()`), and make the `WidgetId` convenience methods do nothing for deleted widgets.
   `set_style`, `modify_style`, `add_child` and `add_popup` also do nothing for deleted nodes, and `DropdownButton`'s `value` returns `Option`. `EventContext::widget` still panics; Phase 4.0 replaces it with a typed handle.
-- [x] **`grow` loses remainder pixels.** Free space is divided by the number of growing children, and the remainder is dropped, so the last child stops short of the end. Distribute the leftover pixels (DESIGN.md, Style and layout). Un-ignore `grow_distributes_remainder_pixels`.
+- [x] **`grow` loses remainder pixels.** Free space is divided by the number of growing children, and the remainder is dropped, so the last child stops short of the end. Distribute the leftover pixels (ARCHITECTURE.md, Style and layout). Un-ignore `grow_distributes_remainder_pixels`.
 - [x] **Grid rows take their height from the first child**, so a taller child in another column is squashed. Un-ignore `grid_row_fits_tallest_child`.
 - [x] **Hotkey presses are returned to the host as unhandled.** A button activated by its hotkey returns `Pass` unless the pointer is over it, so the key event is also given back to the host. Un-ignore `hotkey_is_handled`.
 - [x] **Dropdown:** validate that `labels.len() == options.len()` and that the index is in range, and replace the placeholder arrow.
@@ -155,9 +155,9 @@ These change `Style`, so they come before Phase 6 adds widgets that depend on it
 
 ## Phase 4: Foundations (changes to the `Widget` trait)
 
-**Goal:** settle the core models now, while there are only six widgets to update. These are listed in dependency order. DESIGN.md describes the target for each.
+**Goal:** settle the core models now, while there are only six widgets to update. These are listed in dependency order. ARCHITECTURE.md describes the target for each.
 
-Before 4.7, `silica-window` became `silica-app`, the desktop app layer: its generic `App` trait, meant for the game, was dropped, since the game will have its own windowing and embed `silica-gui` directly (DESIGN.md, Decision log). `silica_app::run` replaces `run_gui_app`.
+Before 4.7, `silica-window` became `silica-app`, the desktop app layer: its generic `App` trait, meant for the game, was dropped, since the game will have its own windowing and embed `silica-gui` directly (ARCHITECTURE.md, Decision log). `silica_app::run` replaces `run_gui_app`.
 
 ### 4.0 Compile-time checking
 These change callback signatures everywhere, so they come first.
@@ -191,7 +191,7 @@ These change callback signatures everywhere, so they come first.
   `GuiInput` now has the event (`InputKind`: key, pointer move, leave, down, up or wheel), the pointer position in the widget's coordinates, `blocked` and `captured`. `Gui` keeps the persistent state (pointer position, capture, previous press). `MouseButtonEvent::button` returns a `PointerButton` instead of `is_primary_button`.
 
 ### 4.3 HiDPI
-- [x] Handle the scale factor by laying out in integer physical pixels (see DESIGN.md, Units and scaling). Convert each logical style value to `round(value × scale)` physical pixels (at least 1 for a non-zero value) before measuring, and convert again, then lay out, on `ScaleFactorChanged`.
+- [x] Handle the scale factor by laying out in integer physical pixels (see ARCHITECTURE.md, Units and scaling). Convert each logical style value to `round(value × scale)` physical pixels (at least 1 for a non-zero value) before measuring, and convert again, then lay out, on `ScaleFactorChanged`.
   `measure` converts each node's style with `ToPhysical` when it measures the node, and caches the result for `layout`. `Gui::set_scale_factor` requests layout when the scale changes; `silica-app` passes the window's scale at start and on `ScaleFactorChanged` (the new `App::scale_factor_changed`). `Area::scale` and `GuiRenderer::scale` give widgets and themes the scale for their own sizes, and `Area::border` is the physical border.
 - [x] Give logical and physical sizes separate euclid unit types: logical in `Style` and theme metrics, physical in `Area`, hit-testing and drawing.
   The units are `Logical` and `Physical`. The aliases without a prefix (`Size`, `SideOffsets`, `Rect`, ...) are logical, since apps write styles, and the physical ones have a prefix (`PhysicalSize`, `PhysicalRect`, ...). `SizeLimit` is generic over its unit and logical by default, and `PhysicalSizeLimit` is the space offered while measuring. `Style::gap` is a plain `i32` in logical pixels. The split caught one real mix-up while it was being made: borders were drawn with the style's widths.
@@ -230,7 +230,7 @@ These change callback signatures everywhere, so they come first.
 - [x] Built-in themes: embed the light and dark themes in `silica-theme` with `include_bytes!`, so apps (and the examples) need no theme files. The examples then no longer have to run from the workspace root.
   `StandardTheme::light()` and `dark()`. The theme files moved to `silica-theme/themes`, with the font, which both used, embedded once. `silica_app::run` takes a theme instead of a directory.
 - [x] Document the embedding contract: who owns the render pass, how unhandled input is returned, how the game asks for redraws, and how to stay self-contained (a built-in or embedded theme, bundled fonts, and `silica-theme` without the `system` feature).
-  In the `silica_gui` crate docs (Embedding), and DESIGN.md, Embedding.
+  In the `silica_gui` crate docs (Embedding), and ARCHITECTURE.md, Embedding.
 - [x] Keep at least one embedding example in silica (a colored wgpu scene with a GUI overlay), so embedding is tested without the game.
   `silica-app`'s `embed` example: its own winit loop, device and surface (preferring a format that isn't sRGB), a triangle scene, and a GUI panel whose events change the host's state; clicks the GUI returns unhandled change the scene.
 
@@ -242,7 +242,7 @@ These change callback signatures everywhere, so they come first.
 
 **Goal:** themes are data-driven, new widgets don't require changing the `Theme` trait, and the theme (not the widgets) owns appearance.
 
-See DESIGN.md, Theming, for the target design.
+See ARCHITECTURE.md, Theming, for the target design, and DESIGN.md, Visual design language, for how themes should look.
 
 - [ ] Pass `Widget` methods a context argument, as `Widget::accessibility` already gets `AccessibilityContext`. Most methods take the same few arguments (`input`, `executor` and `area`, or `renderer` and `area`), so bundling them lets later additions (the theme's roles, the focus state) reach widgets without changing every widget's signature. Do it together with the role-based drawing below, which changes `draw` anyway, and before Phase 6 adds widgets.
 - [ ] Replace the `Theme` trait methods for specific widgets (`draw_button(style, state)`) with typed roles of four kinds: color, surface, visual and metric. Visual roles have states (normal, hover, press, disabled, focused, toggled), and missing states are derived.
@@ -254,14 +254,19 @@ See DESIGN.md, Theming, for the target design.
 - [ ] Theme extensions: apps load extension files on top of the base theme. A value can be a literal, a reference to another role, or a map of values for each variant.
 - [ ] Role sets: apps declare the roles they use, and theme loading fails with an error naming each missing role.
 - [ ] Define a new theme file format for the above, document it, and convert the light and dark themes.
-- [ ] Let themes provide images for several scales (or vector sources rasterized at the scale in use), and draw with the closest one, so nine-slices are sharp on HiDPI screens (moved from Phase 4.3). The light theme's button art already has an SVG source.
-- [ ] Move hard-coded metrics into the theme: button minimum size, label font sizes, slider handle size, padding, gaps.
-- [ ] Move the semantic color type out of `silica-layout` and into `silica-theme`. Replace `Style::background_color`, `border_color` and `border` with surface roles (`panel`, `group`, `popup`, `field`). `silica-layout` then no longer depends on `silica-color`.
+- [ ] Draw theme images as templates, coloring each part (highlight, fill, border, shadow) from color roles (DESIGN.md, Theme images).
+- [ ] Write the atlas tool: it rasterizes a few SVG sources into a template atlas and its part of the theme file. Document it as optional. The light theme's button art already has an SVG source.
+- [ ] Make nine-slices sharp on HiDPI screens (moved from Phase 4.3). First check whether one atlas for high scales, scaled down when drawing, looks good enough at 100%; if not, let themes ship an atlas for each scale and draw with the closest one.
+- [ ] Move hard-coded metrics into the theme: button minimum size, label font sizes, slider handle size, padding, gaps. Express them in a base grid unit, with one standard control height (DESIGN.md, Metrics).
+- [ ] Move the semantic color type out of `silica-layout` and into `silica-theme`. Replace `Style::background_color`, `border_color` and `border` with surface roles (`panel`, `popup`, `field`), drawn as nine-slices whose border is the node's border in layout. Make separators the only other source of borders. `silica-layout` then no longer depends on `silica-color`.
 - [ ] Remove the ways around the theme from UI-building APIs (`Color::Custom`, `LabelBuilder::color`). Keep literal colors only in APIs where the color is content (an image or swatch, for example).
 - [ ] Make buttons role-based (`button.confirm`, `button.delete`, or an app's own role) instead of using the closed `ButtonStyle` enum.
 - [ ] Use the theme's foreground state colors so disabled buttons dim their labels. Remove `draw_gutter` or use it.
-- [ ] Write the custom widget guide (see DESIGN.md, Custom widgets), now that the `Widget` trait and theme API are stable.
-- [ ] Ship a light and a dark theme that are both complete, and check that they meet WCAG contrast ratios.
+- [ ] Write the custom widget guide (see ARCHITECTURE.md, Custom widgets), now that the `Widget` trait and theme API are stable.
+- [ ] Redraw the light and dark themes in the visual design language (DESIGN.md): raised controls, panels and popups, inset fields and tracks, rounded corners only on button-like widgets, no drop shadows. Draw the states it describes: hover lightens the fill, pressed is inset, disabled is flat, toggled on shows a pip in the text color, focus is an inner border in the accent color, and selection is an accent fill. Then try the focus border, the 28-pixel control height and the type scale, and settle them.
+- [ ] Add a default button role in the accent color, for the button Enter triggers.
+- [ ] Replace Rubik with Inter (static Regular and Semibold), and define the type scale (`font.small`, `font.body`, `font.heading`, `font.title`).
+- [ ] Ship a light and a dark theme that are both complete, and check that they meet WCAG contrast ratios: 4.5:1 for text, and 3:1 for each control's border or background.
 
 **Done when:** a new widget can be added and themed without touching the `Theme` trait, and no widget contains appearance constants.
 
@@ -275,7 +280,7 @@ See DESIGN.md, Theming, for the target design.
 - [ ] Radio buttons (built on `ExclusiveGroup`) and a proper tab view that switches content itself.
 - [ ] Spin box / number field.
 - [ ] Progress bar.
-- [ ] Group box / labeled section.
+- [ ] Group box: like a tab view with one tab, whose title is a tab styled like a panel (DESIGN.md, Surfaces and borders).
 - [ ] Tooltip.
 - [ ] List view (virtualized for long lists).
 - [ ] Re-lay-out only dirty subtrees instead of the whole tree (moved from Phase 4.1), measured against a benchmark of a long list or a large table. A node's measured size can be reused while it and its descendants are unchanged and it is offered the same `SizeLimit`.
@@ -303,7 +308,7 @@ See DESIGN.md, Theming, for the target design.
 
 **Goal:** silica works as a toolkit for Linux desktop applications. Apps follow the user's theme and desktop preferences without bundling a theme, and users can install their own themes.
 
-Everything here is behind the `system` feature of `silica-theme` (see DESIGN.md, Theming), so embedded apps never touch the system.
+Everything here is behind the `system` feature of `silica-theme` (see ARCHITECTURE.md, Theming), so embedded apps never touch the system.
 
 - [ ] System themes: find installed themes in the standard data directories (system-wide and per-user), so users can install custom themes. Decide the directory layout and how themes are named.
 - [ ] A per-user setting, shared by all silica apps, for the chosen theme, and a way to change it (a small settings app or a command-line tool). Apps switch at runtime when it changes.

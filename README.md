@@ -2,7 +2,8 @@
 
 Silica is a small retained-mode GUI library in Rust for native desktop apps, built on wgpu, winit and glyphon. It can also be embedded in a game engine. It deliberately covers less than toolkits like Qt or GTK: its goal is to **enforce good UI practice at the cost of generality**. Layout is box-based with no absolute positioning, appearance comes from the theme rather than from individual widgets, and widgets follow desktop conventions so applications built with it behave consistently.
 
-- [DESIGN.md](DESIGN.md): the principles, the target design and the decision log.
+- [DESIGN.md](DESIGN.md): the principles and the visual design language.
+- [ARCHITECTURE.md](ARCHITECTURE.md): how the parts work, and the decision log.
 - [ROADMAP.md](ROADMAP.md): the phased plan.
 
 ## Running the examples

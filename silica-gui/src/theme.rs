@@ -12,7 +12,7 @@ use crate::{
 
 /// Draws widgets and resolves semantic colors. A [`Gui`](crate::Gui) has one theme, shared by every widget.
 ///
-/// Silica provides [`StandardTheme`] (from `silica-theme`), which is loaded from files. DESIGN.md plans to replace the
+/// Silica provides [`StandardTheme`] (from `silica-theme`), which is loaded from files. ARCHITECTURE.md plans to replace the
 /// widget-specific methods here with typed roles, so that new widgets don't need new methods (ROADMAP Phase 5).
 pub trait Theme {
     /// The fonts that labels are measured and drawn with.
