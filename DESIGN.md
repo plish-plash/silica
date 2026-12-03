@@ -97,7 +97,7 @@ It's better to have fewer widgets that are complete (keyboard, accessibility, di
 
 | Crate | Responsibility | Depends on | Builds for wasm |
 |---|---|---|---|
-| `silica-color` | Linear `Rgba` and gamma-encoded `Rgba32Gamma` colors. | – | yes |
+| `silica-color` | Linear `Rgba` and gamma-encoded `Rgba8Gamma` colors. | – | yes |
 | `silica-layout` | Generic layout engine: layout `Style`, `Area`, box/stack/grid layouts. Knows nothing about colors or drawing. | – | yes |
 | `silica-wgpu` | Typed buffers, quad batchers, nine-slice drawing, textures. | color | yes |
 | `silica-asset` | Loading assets that apps bundle: sources (directory, memory, subdirectory, and zip archives behind a cargo feature) and decoding (YAML, and PNG into CPU images). No GPU types. | color | yes |

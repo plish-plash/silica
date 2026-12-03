@@ -1,7 +1,7 @@
 use std::io::{BufRead, Error as IoError, ErrorKind, Seek};
 
 use png::*;
-use silica_color::Rgba32Gamma;
+use silica_color::Rgba8Gamma;
 
 /// A position in an image, in pixels.
 pub type ImagePoint = euclid::Point2D<u32, Image>;
@@ -85,11 +85,11 @@ impl Image {
         &mut self.data
     }
     /// The pixels as colors, row by row.
-    pub fn color_data(&self) -> &[Rgba32Gamma] {
+    pub fn color_data(&self) -> &[Rgba8Gamma] {
         bytemuck::cast_slice(&self.data)
     }
     /// The pixels as colors, mutably.
-    pub fn color_data_mut(&mut self) -> &mut [Rgba32Gamma] {
+    pub fn color_data_mut(&mut self) -> &mut [Rgba8Gamma] {
         bytemuck::cast_slice_mut(&mut self.data)
     }
 }

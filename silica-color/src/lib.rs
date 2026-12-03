@@ -1,4 +1,4 @@
-//! Color types for silica, with explicit gamma correction.
+//! Color types for silica, with explicit gamma encoding.
 //!
 //! This is the lowest-level silica crate and has no silica dependencies. `silica-wgpu`, `silica-layout` and
 //! `silica-gui` all use its types, and `silica-gui` re-exports it, so applications normally reach it through
@@ -7,30 +7,40 @@
 //! See the wgpu wiki on sRGB: <https://github.com/gfx-rs/wgpu/wiki/Texture-Color-Formats-and-Srgb-conversions>
 //!
 //! In short:
-//! - sRGB is a color space. In the sRGB color space, colors can be either linear or gamma-corrected.
-//! - User-supplied colors, such as images and hex codes, are almost always gamma-corrected.
-//! - Colors must be linear in order to be blended or shaded correctly.
-//! - Colors displayed on a screen must be gamma-corrected.
+//! - sRGB is a color space: a set of primaries and a transfer function, the gamma curve. Colors in it can be stored
+//!   linear or gamma-encoded. In practice, "sRGB" on its own (in image formats, CSS, or the names of texture formats
+//!   such as `Rgba8UnormSrgb`) means gamma-encoded, and the linear form is called "linear sRGB".
+//! - Colors that people supply, such as images and hex codes, are almost always gamma-encoded.
+//! - Colors must be linear to be blended or shaded correctly.
+//! - An ordinary (8-bit) screen expects gamma-encoded values.
 //!
-//! You should use linear colors everywhere that you can, including in shaders. The graphics driver can
-//! do the linear-to-gamma-corrected conversion for you, so shaders should always work with linear
-//! colors. The only time gamma-corrected colors should be used is when reading or writing image data.
+//! What a shader should output depends on the format of its render target:
+//! - On an sRGB format (`Rgba8UnormSrgb`, `Bgra8UnormSrgb`), the GPU gamma-encodes on write, and decodes to blend and
+//!   to sample, so the shader outputs linear colors and blending is linear.
+//! - On other integer formats (`Rgba8Unorm`), the GPU stores what the shader outputs. To display correctly, the shader
+//!   must output gamma-encoded colors itself, and blending happens on the encoded values.
+//! - Float formats (`Rgba16Float`, used for HDR) are linear.
 //!
-//! This crate provides [`Rgba`], which stores linear colors as four f32s, and [`Rgba32Gamma`], which
-//! stores gamma-corrected colors as four u8s.
+//! So use linear colors everywhere you can, including in shaders, and gamma-encode only where colors leave for
+//! something that expects encoded values: image data, or a render target of the second kind. Silica's renderer
+//! handles render targets: desktop apps get an sRGB surface, and on a host's target that isn't sRGB, silica encodes in
+//! its shader.
+//!
+//! This crate provides [`Rgba`], which stores linear colors as four f32s, and [`Rgba8Gamma`], which stores
+//! gamma-encoded colors as four u8s.
 //!
 //! # Example
 //!
 //! ```
-//! use silica_color::{Rgba, Rgba32Gamma};
+//! use silica_color::{Rgba, Rgba8Gamma};
 //!
-//! // Hex codes are gamma-encoded, so parse them as `Rgba32Gamma`, then convert to linear for drawing.
-//! let accent: Rgba32Gamma = "#426074".parse().unwrap();
+//! // Hex codes are gamma-encoded, so parse them as `Rgba8Gamma`, then convert to linear for drawing.
+//! let accent: Rgba8Gamma = "#426074".parse().unwrap();
 //! let linear = Rgba::from(accent);
 //! assert!(linear.r < 0.26); // 0x42 is about 0.26 gamma-encoded, and darker once linear
 //!
 //! // Converting back gives the original bytes.
-//! assert_eq!(Rgba32Gamma::from(linear), accent);
+//! assert_eq!(Rgba8Gamma::from(linear), accent);
 //! ```
 //!
 //! Both types deserialize (with serde) from a hex string (`"#rrggbb"` or `"#aarrggbb"`), from an integer
@@ -51,12 +61,12 @@ use serde::{Deserialize, Deserializer, Serialize, de};
 
 /// A linear RGBA color, with each channel stored as an `f32`, normally between 0 and 1.
 ///
-/// Use this for everything except reading and writing image data: blending, shading, theme colors and vertex
-/// colors. Alpha is straight (not premultiplied).
+/// Use this for everything except where colors enter or leave as gamma-encoded bytes (image data and hex codes):
+/// blending, shading, theme colors and vertex colors. Alpha is straight (not premultiplied).
 ///
-/// It serializes and deserializes through [`Rgba32Gamma`], so in files it is written gamma-encoded.
+/// It serializes and deserializes through [`Rgba8Gamma`], so in files it is written gamma-encoded.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
-#[serde(from = "Rgba32Gamma", into = "Rgba32Gamma")]
+#[serde(from = "Rgba8Gamma", into = "Rgba8Gamma")]
 #[repr(C)]
 pub struct Rgba {
     /// Red, linear.
@@ -145,7 +155,7 @@ impl Default for Rgba {
 
 impl From<Rgba> for u32 {
     fn from(value: Rgba) -> Self {
-        Rgba32Gamma::from(value).into()
+        Rgba8Gamma::from(value).into()
     }
 }
 
@@ -219,7 +229,7 @@ fn default_alpha() -> u8 {
 #[derive(Serialize, Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
 #[serde(into = "u32")]
 #[repr(C)]
-pub struct Rgba32Gamma {
+pub struct Rgba8Gamma {
     /// Red, gamma-encoded.
     pub r: u8,
     /// Green, gamma-encoded.
@@ -231,40 +241,40 @@ pub struct Rgba32Gamma {
     pub a: u8,
 }
 
-impl Rgba32Gamma {
+impl Rgba8Gamma {
     /// Opaque black.
-    pub const BLACK: Rgba32Gamma = Rgba32Gamma::new_opaque(0, 0, 0);
+    pub const BLACK: Rgba8Gamma = Rgba8Gamma::new_opaque(0, 0, 0);
     /// Opaque white.
-    pub const WHITE: Rgba32Gamma = Rgba32Gamma::new_opaque(255, 255, 255);
+    pub const WHITE: Rgba8Gamma = Rgba8Gamma::new_opaque(255, 255, 255);
     /// Creates a color from gamma-encoded channels.
     pub const fn new(r: u8, g: u8, b: u8, a: u8) -> Self {
-        Rgba32Gamma { r, g, b, a }
+        Rgba8Gamma { r, g, b, a }
     }
     /// Creates an opaque color from gamma-encoded channels.
     pub const fn new_opaque(r: u8, g: u8, b: u8) -> Self {
-        Rgba32Gamma { r, g, b, a: u8::MAX }
+        Rgba8Gamma { r, g, b, a: u8::MAX }
     }
 }
-impl Default for Rgba32Gamma {
+impl Default for Rgba8Gamma {
     fn default() -> Self {
-        Rgba32Gamma::WHITE
+        Rgba8Gamma::WHITE
     }
 }
 
-impl From<u32> for Rgba32Gamma {
+impl From<u32> for Rgba8Gamma {
     fn from(value: u32) -> Self {
         let bytes = value.to_be_bytes();
-        Rgba32Gamma::new(bytes[1], bytes[2], bytes[3], bytes[0])
+        Rgba8Gamma::new(bytes[1], bytes[2], bytes[3], bytes[0])
     }
 }
-impl From<Rgba32Gamma> for u32 {
-    fn from(value: Rgba32Gamma) -> Self {
+impl From<Rgba8Gamma> for u32 {
+    fn from(value: Rgba8Gamma) -> Self {
         u32::from_be_bytes([value.a, value.r, value.g, value.b])
     }
 }
-impl From<Rgba> for Rgba32Gamma {
+impl From<Rgba> for Rgba8Gamma {
     fn from(value: Rgba) -> Self {
-        Rgba32Gamma {
+        Rgba8Gamma {
             r: f32_to_srgb8(value.r),
             g: f32_to_srgb8(value.g),
             b: f32_to_srgb8(value.b),
@@ -272,8 +282,8 @@ impl From<Rgba> for Rgba32Gamma {
         }
     }
 }
-impl From<Rgba32Gamma> for Rgba {
-    fn from(value: Rgba32Gamma) -> Self {
+impl From<Rgba8Gamma> for Rgba {
+    fn from(value: Rgba8Gamma) -> Self {
         Rgba {
             r: srgb8_to_f32(value.r),
             g: srgb8_to_f32(value.g),
@@ -283,7 +293,7 @@ impl From<Rgba32Gamma> for Rgba {
     }
 }
 
-impl FromStr for Rgba32Gamma {
+impl FromStr for Rgba8Gamma {
     type Err = String;
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         let s = s.strip_prefix('#').unwrap_or(s);
@@ -301,16 +311,16 @@ impl FromStr for Rgba32Gamma {
         Ok(value.into())
     }
 }
-impl fmt::Display for Rgba32Gamma {
+impl fmt::Display for Rgba8Gamma {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "#{:08X}", u32::from(*self))
     }
 }
 
-struct Rgba32GammaVisitor;
+struct Rgba8GammaVisitor;
 
-impl<'de> de::Visitor<'de> for Rgba32GammaVisitor {
-    type Value = Rgba32Gamma;
+impl<'de> de::Visitor<'de> for Rgba8GammaVisitor {
+    type Value = Rgba8Gamma;
 
     fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
         formatter.write_str("an integer, string, or sequence")
@@ -349,14 +359,14 @@ impl<'de> de::Visitor<'de> for Rgba32GammaVisitor {
         let g = seq.next_element()?.ok_or(A::Error::invalid_length(1, &"3 or 4"))?;
         let b = seq.next_element()?.ok_or(A::Error::invalid_length(2, &"3 or 4"))?;
         let a = seq.next_element()?.unwrap_or(default_alpha());
-        Ok(Rgba32Gamma { r, g, b, a })
+        Ok(Rgba8Gamma { r, g, b, a })
     }
 }
-impl<'de> Deserialize<'de> for Rgba32Gamma {
+impl<'de> Deserialize<'de> for Rgba8Gamma {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: Deserializer<'de>,
     {
-        deserializer.deserialize_any(Rgba32GammaVisitor)
+        deserializer.deserialize_any(Rgba8GammaVisitor)
     }
 }
