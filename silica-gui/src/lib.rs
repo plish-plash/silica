@@ -353,6 +353,13 @@ pub trait Widget: Upcast + 'static {
     fn wheel(&mut self, delta: WheelDelta, executor: &mut EventExecutor, area: &Area) -> bool {
         false
     }
+    /// Whether the widget can take keyboard focus, through Tab or a click. A focusable widget must be operable from the
+    /// keyboard: it handles keys while [`GuiInput::focused`] is set.
+    ///
+    /// The default is `false`. Disabled widgets should return `false`.
+    fn focusable(&self) -> bool {
+        false
+    }
     /// The cursor to show while the pointer is over the widget at `pointer` (in the same coordinates as `area`), or
     /// while the widget has captured the pointer. Asked after each pointer event the widget consumes.
     ///
@@ -432,6 +439,8 @@ struct Popup {
     node: NodeId,
     point: PhysicalPoint,
     modal: bool,
+    /// The focus before the popup was shown, given back when it is removed.
+    prev_focus: Option<NodeId>,
 }
 
 /// The widget tree, plus the state needed to lay it out, route input to it and draw it.
@@ -476,6 +485,8 @@ pub struct Gui {
     pointer_inside: bool,
     /// The node that captured the pointer, until the primary button is released.
     captured: Option<NodeId>,
+    focused: Option<NodeId>,
+    focus_visible: bool,
     last_press: Option<input::Press>,
     double_click_time: std::time::Duration,
     cursor: CursorIcon,
@@ -506,6 +517,8 @@ impl Gui {
             pointer: PhysicalPoint::origin(),
             pointer_inside: false,
             captured: None,
+            focused: None,
+            focus_visible: false,
             last_press: None,
             double_click_time: std::time::Duration::from_millis(500),
             cursor: CursorIcon::Default,
@@ -544,6 +557,7 @@ impl Gui {
         self.children.clear();
         self.popups.clear();
         self.captured = None;
+        self.focused = None;
         self.root = self.nodes.insert(Node::default());
         self.needs_layout = true;
     }
@@ -564,12 +578,34 @@ impl Gui {
             }
         }
     }
-    /// Drops the references `Gui` keeps to nodes that were deleted or are no longer shown: popups and the pointer
-    /// capture.
+    /// Drops the references `Gui` keeps to nodes that were deleted or are no longer shown: popups, the pointer
+    /// capture and the focus.
     fn forget_hidden_nodes(&mut self) {
-        self.popups.retain(|popup| self.nodes.contains_key(popup.node));
+        let (kept, deleted) = std::mem::take(&mut self.popups)
+            .into_iter()
+            .partition(|popup| self.nodes.contains_key(popup.node));
+        self.popups = kept;
+        for popup in deleted {
+            self.give_back_focus(&popup);
+        }
         if self.captured.is_some_and(|node| !self.is_shown(node)) {
             self.captured = None;
+        }
+        if self.focused.is_some_and(|node| !self.is_shown(node)) {
+            self.set_focus_state(None, self.focus_visible);
+        }
+    }
+    /// After `popup` stops being shown, gives the focus back to the widget that had it before, if the focus was in the
+    /// popup (or nowhere).
+    fn give_back_focus(&mut self, popup: &Popup) {
+        let focus_in_popup = self
+            .focused
+            .is_none_or(|id| !self.nodes.contains_key(id) || self.is_inside(id, popup.node));
+        if focus_in_popup {
+            let prev = popup
+                .prev_focus
+                .filter(|id| self.is_shown(*id) && self.is_focusable(*id));
+            self.set_focus_state(prev, self.focus_visible);
         }
     }
 
@@ -708,7 +744,8 @@ impl Gui {
     ///
     /// A `modal` popup, such as a menu, receives every event first while it is shown, and everything below it sees the
     /// events blocked, so nothing below reacts. The popup decides when to close, for example when the user clicks
-    /// outside it.
+    /// outside it or presses Escape. The focus moves to the first focusable widget in it, and stays inside it, and when
+    /// the popup is removed, the widget that had the focus before gets it back.
     ///
     /// Does nothing if the node has been deleted.
     pub fn add_popup(&mut self, popup: impl Into<NodeId>, point: PhysicalPoint, modal: bool) {
@@ -716,8 +753,16 @@ impl Gui {
         if !self.nodes.contains_key(node) {
             return;
         }
-        self.popups.push(Popup { node, point, modal });
+        self.popups.push(Popup {
+            node,
+            point,
+            modal,
+            prev_focus: self.focused,
+        });
         self.layout_popup(self.popups.len() - 1);
+        if modal && let Some(first) = self.focus_order().first() {
+            self.set_focus_state(Some(*first), self.focus_visible);
+        }
         self.needs_redraw = true;
     }
     fn layout_popup(&mut self, index: usize) {
@@ -733,9 +778,9 @@ impl Gui {
     /// Stops showing `popup`. The node is not deleted.
     pub fn remove_popup(&mut self, popup: impl Into<NodeId>) {
         let popup = popup.into();
-        let count = self.popups.len();
-        self.popups.retain(|p| p.node != popup);
-        if self.popups.len() != count {
+        if let Some(index) = self.popups.iter().position(|p| p.node == popup) {
+            let removed = self.popups.remove(index);
+            self.give_back_focus(&removed);
             self.needs_redraw = true;
             self.forget_hidden_nodes();
         }
@@ -843,11 +888,13 @@ impl Gui {
         }
     }
 
+    /// Draws `id` and its subtree. `focus` is the node to draw the focus indicator around, if any.
     fn render_node(
         id: NodeId,
         nodes: &mut SlotMap<NodeId, Node>,
         children: &SecondaryMap<NodeId, Vec<NodeId>>,
         renderer: &mut GuiRenderer,
+        focus: Option<NodeId>,
     ) {
         let node = nodes.get_mut(id).unwrap();
         if node.area.hidden {
@@ -880,11 +927,15 @@ impl Gui {
         }
         if let Some(node_children) = children.get(id) {
             for child in node_children.iter() {
-                Self::render_node(*child, nodes, children, renderer);
+                Self::render_node(*child, nodes, children, renderer, focus);
             }
         }
         while renderer.scroll.len() > scroll_count {
             renderer.pop_scroll_area();
+        }
+        if focus == Some(id) {
+            let rect = nodes[id].area.content_rect;
+            renderer.theme().draw_focus_indicator(renderer, rect);
         }
     }
     /// Lays out the tree if needed, then draws the root and the popups into `pass`.
@@ -909,9 +960,12 @@ impl Gui {
             scroll: Vec::new(),
             scale: self.scale,
         };
-        Self::render_node(self.root, &mut self.nodes, &self.children, &mut renderer);
+        let focus = self
+            .focused
+            .filter(|id| self.focus_visible && self.is_focusable(*id) && self.is_shown(*id));
+        Self::render_node(self.root, &mut self.nodes, &self.children, &mut renderer, focus);
         for popup in self.popups.iter() {
-            Self::render_node(popup.node, &mut self.nodes, &self.children, &mut renderer);
+            Self::render_node(popup.node, &mut self.nodes, &self.children, &mut renderer, focus);
         }
         renderer.finish();
         self.batcher = Some(renderer.batcher);

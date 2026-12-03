@@ -1,6 +1,7 @@
 //! Tests that run without a GPU device or a window.
 
 mod events;
+mod focus;
 mod input;
 mod scroll;
 mod tree;
@@ -29,13 +30,27 @@ pub(crate) fn test_gui() -> Gui {
     gui
 }
 
-/// A synthetic keyboard event: a key press producing `Some(shortcut)`, or a release.
+/// A synthetic keyboard event.
 #[derive(Debug, PartialEq)]
-pub(crate) struct Keyboard(Option<Shortcut>);
+pub(crate) struct Keyboard {
+    pub key: Option<Key>,
+    pub modifiers: Modifiers,
+    pub pressed: bool,
+    pub repeat: bool,
+}
 
 impl KeyboardEvent for Keyboard {
-    fn shortcut(&self) -> Option<Shortcut> {
-        self.0
+    fn key(&self) -> Option<Key> {
+        self.key
+    }
+    fn modifiers(&self) -> Modifiers {
+        self.modifiers
+    }
+    fn is_pressed(&self) -> bool {
+        self.pressed
+    }
+    fn is_repeat(&self) -> bool {
+        self.repeat
     }
 }
 
@@ -61,6 +76,7 @@ impl std::fmt::Debug for Event {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             InputEvent::Keyboard(key) => write!(f, "Keyboard({key:?})"),
+            InputEvent::Text(text) => write!(f, "Text({text:?})"),
             InputEvent::MouseMotion(point) => write!(f, "MouseMotion({point:?})"),
             InputEvent::MouseButton(mouse) => write!(f, "MouseButton({mouse:?})"),
             InputEvent::MouseOut => write!(f, "MouseOut"),
@@ -73,6 +89,7 @@ impl PartialEq for Event {
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
             (InputEvent::Keyboard(a), InputEvent::Keyboard(b)) => a == b,
+            (InputEvent::Text(a), InputEvent::Text(b)) => a == b,
             (InputEvent::MouseMotion(a), InputEvent::MouseMotion(b)) => a == b,
             (InputEvent::MouseButton(a), InputEvent::MouseButton(b)) => a == b,
             (InputEvent::MouseOut, InputEvent::MouseOut) => true,
@@ -110,11 +127,34 @@ pub(crate) fn click(gui: &mut Gui, node: impl Into<NodeId>) {
 }
 /// A press of `key` with `modifiers`.
 pub(crate) fn key(modifiers: Modifiers, key: Key) -> Event {
-    InputEvent::Keyboard(Keyboard(Some(Shortcut::new(modifiers, key))))
+    InputEvent::Keyboard(Keyboard {
+        key: Some(key),
+        modifiers,
+        pressed: true,
+        repeat: false,
+    })
 }
-/// A key release.
-pub(crate) fn key_release() -> Event {
-    InputEvent::Keyboard(Keyboard(None))
+/// A repeat of `key`, held with no modifiers.
+pub(crate) fn key_repeat(key: Key) -> Event {
+    InputEvent::Keyboard(Keyboard {
+        key: Some(key),
+        modifiers: Modifiers::NONE,
+        pressed: true,
+        repeat: true,
+    })
+}
+/// A release of `key`, with no modifiers.
+pub(crate) fn key_up(key: Key) -> Event {
+    InputEvent::Keyboard(Keyboard {
+        key: Some(key),
+        modifiers: Modifiers::NONE,
+        pressed: false,
+        repeat: false,
+    })
+}
+/// A press of `key` with no modifiers.
+pub(crate) fn tap(key: Key) -> Event {
+    self::key(Modifiers::NONE, key)
 }
 
 /// Does what [`Gui::render`] does to the invalidation flags, without a GPU: lays out if needed, and clears the redraw
@@ -139,6 +179,7 @@ pub(crate) struct Seen {
     pub name: &'static str,
     pub blocked: bool,
     pub captured: bool,
+    pub focused: bool,
 }
 
 pub(crate) type Log = Rc<RefCell<Vec<Seen>>>;
@@ -149,6 +190,7 @@ pub(crate) struct Probe {
     size: PhysicalSize,
     log: Log,
     respond: fn(&GuiInput, &Area) -> InputAction,
+    pub focusable: bool,
 }
 
 impl Probe {
@@ -179,6 +221,7 @@ impl Probe {
                 size,
                 log: log.clone(),
                 respond,
+                focusable: false,
             },
         )
     }
@@ -192,10 +235,14 @@ impl Widget for Probe {
             name: self.name,
             blocked: input.blocked,
             captured: input.captured,
+            focused: input.focused,
         });
         (self.respond)(input, area)
     }
     fn draw(&mut self, _renderer: &mut render::GuiRenderer, _area: &Area) {}
+    fn focusable(&self) -> bool {
+        self.focusable
+    }
 }
 
 /// The names of the probes that saw events, in order, and clears the log.

@@ -32,7 +32,7 @@ mod gui;
 
 use std::sync::Arc;
 
-use silica_gui::{CursorIcon, Key as ShortcutKey, Modifiers, PhysicalPoint, PointerButton, Shortcut, WheelDelta};
+use silica_gui::{CursorIcon, Key as ShortcutKey, Modifiers, PhysicalPoint, PointerButton, WheelDelta};
 use silica_wgpu::{Context, SurfaceSize, wgpu};
 use winit::{
     application::ApplicationHandler,
@@ -50,19 +50,16 @@ pub use winit::{
 
 pub use crate::gui::*;
 
-/// A winit key event, as passed to [`App::input`]. Key repeats and synthetic events are not passed on.
+/// A winit key event, as passed to [`App::input`]. Synthetic events are not passed on.
 pub struct KeyboardEvent {
     state: ElementState,
+    repeat: bool,
     physical_key: KeyCode,
     logical_key: Key,
     modifiers: ModifiersState,
 }
 
 impl KeyboardEvent {
-    /// Whether the key went down (`true`) or up (`false`).
-    pub fn is_pressed(&self) -> bool {
-        self.state == ElementState::Pressed
-    }
     /// The physical key, independent of the keyboard layout.
     pub fn physical_key(&self) -> KeyCode {
         self.physical_key
@@ -73,22 +70,36 @@ impl KeyboardEvent {
     }
 }
 impl silica_gui::KeyboardEvent for KeyboardEvent {
-    fn shortcut(&self) -> Option<Shortcut> {
-        if !self.is_pressed() {
-            return None;
-        }
-        let key = shortcut_key(&self.logical_key, self.physical_key)?;
-        let modifiers = Modifiers {
+    fn key(&self) -> Option<ShortcutKey> {
+        shortcut_key(&self.logical_key, self.physical_key)
+    }
+    fn modifiers(&self) -> Modifiers {
+        Modifiers {
             shift: self.modifiers.shift_key(),
             ctrl: self.modifiers.control_key(),
             alt: self.modifiers.alt_key(),
             logo: self.modifiers.super_key(),
-        };
-        Some(Shortcut::new(modifiers, key))
+        }
+    }
+    fn is_pressed(&self) -> bool {
+        self.state == ElementState::Pressed
+    }
+    fn is_repeat(&self) -> bool {
+        self.repeat
     }
 }
 
-/// The shortcut key for a key press.
+/// The text a key press types, if any: not for keys pressed with Ctrl, Alt or the logo key (those are shortcuts), and
+/// without control characters.
+fn typed_text(text: Option<&str>, modifiers: ModifiersState) -> Option<String> {
+    if modifiers.control_key() || modifiers.alt_key() || modifiers.super_key() {
+        return None;
+    }
+    let text: String = text?.chars().filter(|c| !c.is_control()).collect();
+    (!text.is_empty()).then_some(text)
+}
+
+/// The silica key for a key event.
 ///
 /// Letters and digits follow the keyboard layout, so Ctrl+Z is the key labeled Z on any Latin layout. The logical key
 /// is used for them, since unlike the text it produces, it is still the character when Ctrl is held. Keys whose
@@ -224,8 +235,9 @@ impl silica_gui::MouseButtonEvent for MouseButtonEvent {
 /// The input events `silica-window` passes to [`App::input`].
 pub type InputEvent = silica_gui::InputEvent<KeyboardEvent, MouseButtonEvent>;
 
-/// What an [`App`] asks the host to do after handling an event.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+/// What an [`App`] asks the host to do after handling an event. Later variants take precedence when combining
+/// requests.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum AppRequest {
     /// Nothing.
     #[default]
@@ -379,15 +391,22 @@ impl<T: App> ApplicationHandler for AppContainer<T> {
                 is_synthetic: false,
                 ..
             } => {
-                if let PhysicalKey::Code(key_code) = event.physical_key
-                    && !event.repeat
-                {
+                if let PhysicalKey::Code(key_code) = event.physical_key {
+                    let text = event
+                        .state
+                        .is_pressed()
+                        .then(|| typed_text(event.text.as_deref(), self.modifiers))
+                        .flatten();
                     request = window.app.input(InputEvent::Keyboard(KeyboardEvent {
                         state: event.state,
+                        repeat: event.repeat,
                         physical_key: key_code,
                         logical_key: event.logical_key,
                         modifiers: self.modifiers,
                     }));
+                    if let Some(text) = text {
+                        request = request.max(window.app.input(InputEvent::Text(text)));
+                    }
                 }
             }
             WindowEvent::ModifiersChanged(modifiers) => {
@@ -434,41 +453,46 @@ pub fn run_app<T: App>(window_attributes: WindowAttributes, param: T::Param) {
 
 #[cfg(test)]
 mod tests {
-    use silica_gui::KeyboardEvent as _;
+    use silica_gui::{KeyboardEvent as _, Shortcut};
 
     use super::*;
 
     fn press(logical_key: Key, physical_key: KeyCode, modifiers: ModifiersState) -> KeyboardEvent {
         KeyboardEvent {
             state: ElementState::Pressed,
+            repeat: false,
             physical_key,
             logical_key,
             modifiers,
         }
     }
+    /// The shortcut an event would trigger.
+    fn shortcut(event: &KeyboardEvent) -> Option<Shortcut> {
+        Some(Shortcut::new(event.modifiers(), event.key()?))
+    }
 
     #[test]
     fn ctrl_shortcut() {
         let event = press(Key::Character("s".into()), KeyCode::KeyS, ModifiersState::CONTROL);
-        assert_eq!(event.shortcut(), Some(Shortcut::new(Modifiers::CTRL, ShortcutKey::S)));
+        assert_eq!(shortcut(&event), Some(Shortcut::new(Modifiers::CTRL, ShortcutKey::S)));
         let event = press(Key::Character("S".into()), KeyCode::KeyS, ModifiersState::SHIFT);
-        assert_eq!(event.shortcut(), Some(Shortcut::new(Modifiers::SHIFT, ShortcutKey::S)));
+        assert_eq!(shortcut(&event), Some(Shortcut::new(Modifiers::SHIFT, ShortcutKey::S)));
     }
 
     #[test]
     fn letters_follow_the_layout() {
         // Z is where Y is on a German keyboard.
         let event = press(Key::Character("z".into()), KeyCode::KeyY, ModifiersState::CONTROL);
-        assert_eq!(event.shortcut(), Some(Shortcut::new(Modifiers::CTRL, ShortcutKey::Z)));
+        assert_eq!(shortcut(&event), Some(Shortcut::new(Modifiers::CTRL, ShortcutKey::Z)));
     }
 
     #[test]
     fn non_latin_keys_use_the_physical_key() {
         let event = press(Key::Character("я".into()), KeyCode::KeyZ, ModifiersState::CONTROL);
-        assert_eq!(event.shortcut(), Some(Shortcut::new(Modifiers::CTRL, ShortcutKey::Z)));
+        assert_eq!(shortcut(&event), Some(Shortcut::new(Modifiers::CTRL, ShortcutKey::Z)));
         let event = press(Key::Character("!".into()), KeyCode::Digit1, ModifiersState::SHIFT);
         assert_eq!(
-            event.shortcut(),
+            shortcut(&event),
             Some(Shortcut::new(Modifiers::SHIFT, ShortcutKey::Digit1))
         );
     }
@@ -476,6 +500,16 @@ mod tests {
     #[test]
     fn named_keys() {
         let event = press(Key::Named(NamedKey::Escape), KeyCode::Escape, ModifiersState::empty());
-        assert_eq!(event.shortcut(), Some(Shortcut::key(ShortcutKey::Escape)));
+        assert_eq!(shortcut(&event), Some(Shortcut::key(ShortcutKey::Escape)));
+    }
+
+    #[test]
+    fn typed_text_skips_shortcuts_and_control_characters() {
+        assert_eq!(typed_text(Some("a"), ModifiersState::empty()), Some("a".to_string()));
+        assert_eq!(typed_text(Some("A"), ModifiersState::SHIFT), Some("A".to_string()));
+        assert_eq!(typed_text(Some("s"), ModifiersState::CONTROL), None);
+        assert_eq!(typed_text(Some("\r"), ModifiersState::empty()), None);
+        assert_eq!(typed_text(Some("\u{1b}"), ModifiersState::empty()), None);
+        assert_eq!(typed_text(None, ModifiersState::empty()), None);
     }
 }

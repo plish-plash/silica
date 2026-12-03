@@ -32,8 +32,9 @@ impl ScrollState {
 /// A handle that slides along a track, selecting a value from 0 to 1.
 ///
 /// Pressing anywhere on the track moves the handle to the pointer, and the handle follows the pointer until the
-/// button is released, even outside the track. The handler is called with the new value whenever it changes. Scroll
-/// areas use sliders as scrollbars.
+/// button is released, even outside the track. When focused, the arrow keys move it by small steps, Page Up and Page
+/// Down by large ones, and Home and End to either end. The handler is called with the new value whenever it changes.
+/// Scroll areas use sliders as scrollbars, which aren't focusable: the scroll area handles the keys.
 pub struct Slider {
     vertical: bool,
     value: f32,
@@ -44,6 +45,10 @@ pub struct Slider {
 
 impl Slider {
     const MIN_SIZE: Size = Size::new(32, 32);
+    /// How far the arrow keys move the value.
+    const KEY_STEP: f32 = 0.05;
+    /// How far Page Up and Page Down move the value.
+    const PAGE_STEP: f32 = 0.2;
     fn style() -> Style {
         Style {
             background_color: Some(Color::Gutter),
@@ -125,6 +130,37 @@ impl Widget for Slider {
         if state_input.changed {
             executor.request_redraw();
         }
+        if input.focused
+            && self.scroll.is_none()
+            && self.state != ButtonState::Disable
+            && let Some(key) = input.event.key()
+        {
+            let value = self.value();
+            let new_value = if key.is_press(Key::ArrowLeft) || key.is_press(Key::ArrowDown) {
+                value - Self::KEY_STEP
+            } else if key.is_press(Key::ArrowRight) || key.is_press(Key::ArrowUp) {
+                value + Self::KEY_STEP
+            } else if key.is_press(Key::PageDown) {
+                value - Self::PAGE_STEP
+            } else if key.is_press(Key::PageUp) {
+                value + Self::PAGE_STEP
+            } else if key.is_press(Key::Home) {
+                0.0
+            } else if key.is_press(Key::End) {
+                1.0
+            } else {
+                return state_input.action;
+            };
+            let new_value = new_value.clamp(0.0, 1.0);
+            if new_value != value {
+                self.set_value(new_value);
+                if let Some(on_changed) = &self.on_changed {
+                    executor.queue(on_changed, new_value);
+                }
+                executor.request_redraw();
+            }
+            return InputAction::Block;
+        }
         let dragging = (input.captured && !input.event.is_primary_up())
             || (state_input.action == InputAction::Block && input.event.is_primary_down());
         if dragging && self.state != ButtonState::Disable {
@@ -173,6 +209,9 @@ impl Widget for Slider {
             .theme()
             .draw_button(renderer, handle_rect, ButtonStyle::Normal, false, self.state);
     }
+    fn focusable(&self) -> bool {
+        self.scroll.is_none() && self.state != ButtonState::Disable
+    }
 }
 impl WidgetId<Slider> {
     /// The value, from 0 to 1. `0` if the slider has been deleted.
@@ -190,8 +229,10 @@ impl WidgetId<Slider> {
 /// A viewport onto content larger than itself, which it offsets and clips.
 ///
 /// The scroll position is a fraction from 0 to 1 on each axis, kept in a [`ScrollState`] shared with the scrollbars.
-/// The mouse wheel scrolls it when the pointer is over it. Build one with [`ScrollAreaBuilder`], which also adds the
-/// scrollbars. The area's style must set [`Style::overflow`] on the scrolled axes; the builder does this.
+/// The mouse wheel scrolls it when the pointer is over it. It is focusable when its content doesn't fit, and while it
+/// or a widget inside it has the focus, the arrow keys scroll it by lines, Page Up and Page Down by pages, and Home and
+/// End to either end. Build one with [`ScrollAreaBuilder`], which also adds the scrollbars. The area's style must set
+/// [`Style::overflow`] on the scrolled axes; the builder does this.
 pub struct ScrollArea {
     scroll: Rc<ScrollState>,
 }
@@ -224,7 +265,17 @@ impl Widget for ScrollArea {
         self.scroll.view.set(area.content_rect.size);
         self.scroll.content.set(area.children_size);
     }
-    fn input(&mut self, input: &GuiInput, _executor: &mut EventExecutor, area: &Area) -> InputAction {
+    fn input(&mut self, input: &GuiInput, executor: &mut EventExecutor, area: &Area) -> InputAction {
+        if input.focus_within
+            && let Some(key) = input.event.key()
+        {
+            return if self.scroll_by_key(key, area) {
+                executor.request_redraw();
+                InputAction::Block
+            } else {
+                InputAction::Pass
+            };
+        }
         // The viewport is the topmost widget under the pointer where no content covers it, so the wheel reaches it.
         if input.event.is_pointer() && input.pointer_over(area.content_rect) {
             InputAction::Block
@@ -233,6 +284,10 @@ impl Widget for ScrollArea {
         }
     }
     fn draw(&mut self, _renderer: &mut GuiRenderer, _area: &Area) {}
+    fn focusable(&self) -> bool {
+        let (view, content) = (self.scroll.view.get(), self.scroll.content.get());
+        content.width > view.width || content.height > view.height
+    }
     fn scroll_offset(&self, area: &Area) -> Option<PhysicalVector> {
         // How far the content can move: zero on an axis where it fits.
         let range = (area.content_rect.size.to_vector() - area.children_size.to_vector()).min(PhysicalVector::zero());
@@ -258,6 +313,50 @@ impl Widget for ScrollArea {
             executor.request_redraw();
         }
         scrolled
+    }
+}
+impl ScrollArea {
+    /// Scrolls for a key press, if it is one of the scrolling keys and the content can scroll that way. Returns
+    /// whether it was.
+    fn scroll_by_key(&mut self, key: &KeyInput, area: &Area) -> bool {
+        let line = Self::LINE_HEIGHT.to_physical(area.scale);
+        let page = (area.content_rect.height() as f32 - line).max(line);
+        let range = (area.children_size - area.content_rect.size).max(PhysicalSize::zero());
+        let position = self.scroll.position();
+        // A change in pixels on one axis, or a position to jump to.
+        let (vertical, change) = if key.is_press(Key::ArrowUp) {
+            (true, Some(-line))
+        } else if key.is_press(Key::ArrowDown) {
+            (true, Some(line))
+        } else if key.is_press(Key::ArrowLeft) {
+            (false, Some(-line))
+        } else if key.is_press(Key::ArrowRight) {
+            (false, Some(line))
+        } else if key.is_press(Key::PageUp) {
+            (true, Some(-page))
+        } else if key.is_press(Key::PageDown) {
+            (true, Some(page))
+        } else if key.is_press(Key::Home) {
+            (true, None)
+        } else if key.is_press(Key::End) {
+            (true, Some(f32::INFINITY))
+        } else {
+            return false;
+        };
+        let (range, current) = if vertical {
+            (range.height, position.y)
+        } else {
+            (range.width, position.x)
+        };
+        if range <= 0 {
+            return false;
+        }
+        let target = match change {
+            Some(pixels) => current + pixels / range as f32,
+            None => 0.0,
+        };
+        self.scroll.set_position(target, vertical);
+        true
     }
 }
 impl WidgetId<ScrollArea> {

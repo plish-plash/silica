@@ -1,6 +1,6 @@
 //! Input: the events hosts pass in, what widgets see, and routing.
 
-use std::time::Duration;
+use std::{rc::Rc, time::Duration};
 
 use euclid::Vector2D;
 use slotmap::{SecondaryMap, SlotMap};
@@ -8,12 +8,20 @@ use web_time::Instant;
 
 use crate::{render::ScrollRegion, *};
 
-/// A host keyboard event, as seen by silica.
+/// A host keyboard event, as seen by silica: a key going down, repeating while held, or going up. The text a key
+/// types is a separate event, [`InputEvent::Text`].
 ///
 /// Hosts implement this for their own event type (`silica-window` implements it for winit's).
 pub trait KeyboardEvent {
-    /// The shortcut this event triggers, if it is a key press of a key silica knows. Key releases return `None`.
-    fn shortcut(&self) -> Option<Shortcut>;
+    /// The key, or `None` for a key silica doesn't know. Events for unknown keys aren't routed to widgets, and are
+    /// returned to the host.
+    fn key(&self) -> Option<Key>;
+    /// The modifiers held.
+    fn modifiers(&self) -> Modifiers;
+    /// Whether the key went down or is repeating (`true`), or went up (`false`).
+    fn is_pressed(&self) -> bool;
+    /// Whether this is a repeat of a key being held down.
+    fn is_repeat(&self) -> bool;
 }
 
 /// A host mouse button event, as seen by silica.
@@ -51,8 +59,11 @@ pub enum WheelDelta {
 
 /// An input event passed to [`Gui::handle_input`], generic over the host's keyboard and mouse button events.
 pub enum InputEvent<Keyboard, MouseButton> {
-    /// A key was pressed or released.
+    /// A key was pressed, repeated or released.
     Keyboard(Keyboard),
+    /// Text was typed. Hosts send it after the key event that typed it, without control characters, and not for keys
+    /// pressed with Ctrl, Alt or the logo key. It goes only to the focused widget.
+    Text(String),
     /// The pointer moved to this position, in the same coordinates as [`Gui::set_area`].
     MouseMotion(PhysicalPoint),
     /// The pointer left the window. Until the next `MouseMotion`, it is over no widget.
@@ -63,12 +74,38 @@ pub enum InputEvent<Keyboard, MouseButton> {
     MouseWheel(WheelDelta),
 }
 
+/// A key event, as widgets see it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KeyInput {
+    /// The key.
+    pub key: Key,
+    /// The modifiers held.
+    pub modifiers: Modifiers,
+    /// Whether the key went down or is repeating (`true`), or went up (`false`).
+    pub pressed: bool,
+    /// Whether this is a repeat of a key being held down.
+    pub repeat: bool,
+}
+
+impl KeyInput {
+    /// Whether this is `key` going down or repeating, with no modifiers. For keys that step through something, such
+    /// as the arrow keys of a slider.
+    pub fn is_press(&self, key: Key) -> bool {
+        self.pressed && self.key == key && self.modifiers == Modifiers::NONE
+    }
+    /// Whether this is `key` going down, not repeating, with no modifiers. For keys that activate something once.
+    pub fn is_first_press(&self, key: Key) -> bool {
+        self.is_press(key) && !self.repeat
+    }
+}
+
 /// The event a widget is seeing, as part of [`GuiInput`].
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum InputKind {
-    /// A key event. `Some` for the press of a key that silica knows; key releases and other keys are `None` (ROADMAP
-    /// Phase 4.4 separates key presses, releases and text).
-    Key(Option<Shortcut>),
+    /// A key went down, repeated or went up.
+    Key(KeyInput),
+    /// Text was typed. Only the focused widget sees it.
+    Text(Rc<str>),
     /// The pointer moved.
     PointerMove,
     /// The pointer left the window. It is over no widget until it moves again.
@@ -91,9 +128,16 @@ pub enum InputKind {
 }
 
 impl InputKind {
-    /// Whether this is a pointer event (anything but a key event).
+    /// Whether this is a pointer event (anything but a key or text event).
     pub fn is_pointer(&self) -> bool {
-        !matches!(self, InputKind::Key(_))
+        !matches!(self, InputKind::Key(_) | InputKind::Text(_))
+    }
+    /// The key event, if this is one.
+    pub fn key(&self) -> Option<&KeyInput> {
+        match self {
+            InputKind::Key(key) => Some(key),
+            _ => None,
+        }
     }
     /// Whether this is the primary button going down.
     pub fn is_primary_down(&self) -> bool {
@@ -118,9 +162,9 @@ impl InputKind {
 
 /// What [`Widget::input`] sees: the event, and where the pointer is relative to the widget.
 ///
-/// Persistent input state (the pointer capture, the previous press for counting clicks) is kept by [`Gui`]; this only
-/// describes the current event as it reaches one widget.
-#[derive(Debug, Clone, Copy)]
+/// Persistent input state (the focus, the pointer capture, the previous press for counting clicks) is kept by [`Gui`];
+/// this only describes the current event as it reaches one widget.
+#[derive(Debug, Clone)]
 pub struct GuiInput {
     /// The event.
     pub event: InputKind,
@@ -135,6 +179,13 @@ pub struct GuiInput {
     /// This widget has captured the pointer: it consumed a press of the primary button, and the button hasn't been
     /// released yet. It sees every pointer event first, wherever the pointer is, including the release.
     pub captured: bool,
+    /// This widget has keyboard focus, and is seeing a key or text event as the focused widget, before anyone else.
+    /// Widgets handle the keys that operate them (Space for a button, arrow keys for a slider) only when this is set.
+    pub focused: bool,
+    /// This widget is the focused widget or one of its ancestors, and is seeing a key or text event on its way up from
+    /// the focused widget. Containers that handle keys for their content, such as a scroll area with arrow keys,
+    /// check this.
+    pub focus_within: bool,
 }
 
 impl GuiInput {
@@ -200,8 +251,8 @@ struct Dispatch<'a> {
     children: &'a SecondaryMap<NodeId, Vec<NodeId>>,
     input: GuiInput,
     executor: EventExecutor,
-    /// The captured node, which has already seen the event.
-    skip: Option<NodeId>,
+    /// The nodes that have already seen the event: the captured node, or the focused node and its ancestors.
+    skip: Vec<NodeId>,
     /// The topmost node that consumed the event: the first to return `Block` while the event wasn't blocked.
     hit: Option<NodeId>,
     /// The cursor chosen by the hit node.
@@ -223,7 +274,7 @@ impl Dispatch<'_> {
                 self.tree(*child, child_region);
             }
         }
-        if self.skip != Some(id) {
+        if !self.skip.contains(&id) {
             self.node(id, region);
         }
     }
@@ -237,7 +288,9 @@ impl Dispatch<'_> {
         let pointer = self.input.pointer;
         let blocked = self.input.blocked;
         self.input.pointer = pointer - region.offset;
-        self.input.blocked |= !region.contains(pointer);
+        if self.input.event.is_pointer() {
+            self.input.blocked |= !region.contains(pointer);
+        }
         let action = if let Some(widget) = node.widget.as_mut() {
             self.executor.current = Some(CurrentWidget {
                 node: id,
@@ -288,10 +341,17 @@ impl Dispatch<'_> {
 }
 
 impl Gui {
-    /// Turns a host event into what widgets see, and updates the persistent input state it changes.
-    fn input_kind<K: KeyboardEvent, M: MouseButtonEvent>(&mut self, event: &InputEvent<K, M>) -> InputKind {
-        match event {
-            InputEvent::Keyboard(keyboard) => InputKind::Key(keyboard.shortcut()),
+    /// Turns a host event into what widgets see, and updates the persistent input state it changes. `None` for an
+    /// event widgets don't see: a key silica doesn't know.
+    fn input_kind<K: KeyboardEvent, M: MouseButtonEvent>(&mut self, event: &InputEvent<K, M>) -> Option<InputKind> {
+        Some(match event {
+            InputEvent::Keyboard(keyboard) => InputKind::Key(KeyInput {
+                key: keyboard.key()?,
+                modifiers: keyboard.modifiers(),
+                pressed: keyboard.is_pressed(),
+                repeat: keyboard.is_repeat(),
+            }),
+            InputEvent::Text(text) => InputKind::Text(text.as_str().into()),
             InputEvent::MouseMotion(point) => {
                 self.pointer = *point;
                 self.pointer_inside = true;
@@ -325,7 +385,7 @@ impl Gui {
             }
             InputEvent::MouseButton(mouse) => InputKind::PointerUp { button: mouse.button() },
             InputEvent::MouseWheel(delta) => InputKind::Wheel(*delta),
-        }
+        })
     }
 
     /// The longest time between the presses of a double click. The default is 500 milliseconds.
@@ -344,13 +404,19 @@ impl Gui {
     ///
     /// Routing is depth-first, children before their parent and later children before earlier ones, so the topmost
     /// widget sees the event first. Popups are routed to first, the most recent first, then the root. Every visible
-    /// widget sees every event (see [`Widget::input`]), so widgets can clear their hover state, but only the widgets
-    /// before the first one that consumes it see it unblocked:
+    /// widget sees every pointer and key event (see [`Widget::input`]), so widgets can clear their hover state, but
+    /// only the widgets before the first one that consumes it see it unblocked:
     ///
     /// - A widget that consumes a press of the primary button **captures** the pointer until the button is released. It
-    ///   sees each pointer event first, with [`GuiInput::captured`] set, and everyone else sees it blocked. Key events
-    ///   are routed normally.
+    ///   sees each pointer event first, with [`GuiInput::captured`] set, and everyone else sees it blocked. Pressing
+    ///   the primary button on a [focusable](Widget::focusable) widget also focuses it.
+    /// - **Key events** go first to the [focused](Self::focused) widget, with [`GuiInput::focused`] set, then to its
+    ///   ancestors, so containers and popups can handle keys such as Escape. If none of them consumes it, Tab and
+    ///   Shift+Tab move the focus. Then the event is routed through the tree as above (which is how buttons see their
+    ///   shortcuts), blocked if it was already consumed.
+    /// - **Text** goes only to the focused widget.
     /// - While a **modal** popup is open, it sees every event first, and everything below it sees the event blocked.
+    ///   Focus stays inside it.
     /// - A **wheel** event is offered, through [`Widget::wheel`], to the topmost widget under the pointer and then to
     ///   its ancestors, until one scrolls.
     ///
@@ -364,21 +430,39 @@ impl Gui {
         &mut self,
         event: InputEvent<K, M>,
     ) -> (EventExecutor, Option<InputEvent<K, M>>) {
-        let kind = self.input_kind(&event);
+        let Some(kind) = self.input_kind(&event) else {
+            return (EventExecutor::new(), Some(event));
+        };
         let base_region = self.base_region();
+        let modal = self.popups.iter().rposition(|popup| popup.modal);
         let captured = self.captured.filter(|_| kind.is_pointer());
         let captured_region = captured.map(|id| self.region_of(id));
+        // The focused node and its ancestors, for key and text events. While a modal popup is open, only if the focus
+        // is inside it.
+        let mut focus_chain = Vec::new();
+        if !kind.is_pointer()
+            && let Some(focused) = self.focused.filter(|id| self.is_shown(*id))
+            && modal.is_none_or(|index| self.is_inside(focused, self.popups[index].node))
+        {
+            let mut node = Some(focused);
+            while let Some(id) = node {
+                focus_chain.push(id);
+                node = self.parents.get(id).copied();
+            }
+        }
         let mut dispatch = Dispatch {
             nodes: &mut self.nodes,
             children: &self.children,
             input: GuiInput {
-                event: kind,
+                event: kind.clone(),
                 pointer: self.pointer,
                 blocked: false,
                 captured: false,
+                focused: false,
+                focus_within: false,
             },
             executor: EventExecutor::new(),
-            skip: captured,
+            skip: Vec::new(),
             hit: None,
             cursor: None,
         };
@@ -387,21 +471,46 @@ impl Gui {
             dispatch.node(id, region);
             dispatch.input.captured = false;
             dispatch.input.blocked = true;
+            dispatch.skip.push(id);
         }
-        let modal = self.popups.iter().rposition(|popup| popup.modal);
-        for (index, popup) in self.popups.iter().enumerate().rev() {
-            dispatch.tree(popup.node, base_region);
-            if Some(index) == modal {
-                dispatch.input.blocked = true;
+        for (index, id) in focus_chain.iter().enumerate() {
+            if dispatch.input.blocked {
+                break;
             }
+            dispatch.input.focused = index == 0;
+            dispatch.input.focus_within = true;
+            dispatch.node(*id, base_region);
+            dispatch.input.focused = false;
+            dispatch.input.focus_within = false;
+            dispatch.skip.push(*id);
         }
-        dispatch.tree(self.root, base_region);
         let mut handled = dispatch.input.blocked;
-        if let InputKind::Wheel(delta) = kind
-            && captured.is_none()
+        let mut move_focus = None;
+        if let InputKind::Key(key) = &kind
+            && !handled
+            && key.pressed
+            && key.key == Key::Tab
+            && (key.modifiers == Modifiers::NONE || key.modifiers == Modifiers::SHIFT)
         {
-            // The wheel scrolls something under the pointer, so it is consumed even if nothing scrolls.
-            dispatch.wheel(&self.parents, delta);
+            move_focus = Some(key.modifiers == Modifiers::NONE);
+            dispatch.input.blocked = true;
+            handled = true;
+        }
+        if !matches!(kind, InputKind::Text(_)) {
+            for (index, popup) in self.popups.iter().enumerate().rev() {
+                dispatch.tree(popup.node, base_region);
+                if Some(index) == modal {
+                    dispatch.input.blocked = true;
+                }
+            }
+            dispatch.tree(self.root, base_region);
+            handled = dispatch.input.blocked;
+            if let InputKind::Wheel(delta) = kind
+                && captured.is_none()
+            {
+                // The wheel scrolls something under the pointer, so it is consumed even if nothing scrolls.
+                dispatch.wheel(&self.parents, delta);
+            }
         }
         let Dispatch {
             mut executor,
@@ -418,6 +527,12 @@ impl Gui {
         } else if captured.is_none() && kind.is_primary_down() {
             // The hit node consumed the press. A container without a widget doesn't capture.
             self.captured = hit.filter(|id| self.nodes[*id].widget.is_some());
+            // Clicking a focusable widget focuses it. Either way, the focus indicator stops showing.
+            let focused = hit.filter(|id| self.is_focusable(*id)).or(self.focused);
+            self.set_focus_state(focused, false);
+        }
+        if let Some(forward) = move_focus {
+            self.move_focus(forward);
         }
         if modal.is_some() {
             handled = true;
@@ -426,5 +541,105 @@ impl Gui {
         executor.apply_requests(self);
         let unhandled_event = if handled { None } else { Some(event) };
         (executor, unhandled_event)
+    }
+
+    /// The widget with keyboard focus, if any. It sees key and text events first.
+    pub fn focused(&self) -> Option<NodeId> {
+        self.focused
+    }
+    /// Whether the theme draws the focus indicator around the focused widget. It does after keyboard navigation (Tab,
+    /// or keys that move the focus, like the arrow keys in a menu), and stops after a click.
+    pub fn focus_visible(&self) -> bool {
+        self.focus_visible
+    }
+    /// Gives `node` keyboard focus. Does nothing if the node isn't [focusable](Widget::focusable) or isn't shown.
+    /// Whether the focus indicator shows doesn't change.
+    pub fn set_focus(&mut self, node: impl Into<NodeId>) {
+        let node = node.into();
+        if self.is_focusable(node) && self.is_shown(node) {
+            self.set_focus_state(Some(node), self.focus_visible);
+        }
+    }
+    /// Takes keyboard focus away from whichever widget has it.
+    pub fn clear_focus(&mut self) {
+        self.set_focus_state(None, self.focus_visible);
+    }
+    /// Moves the focus to the next focusable widget in tree order, or the previous one if `forward` is false, wrapping
+    /// around, and shows the focus indicator. This is what Tab and Shift+Tab do; widgets such as menus call it for the
+    /// arrow keys.
+    ///
+    /// While a modal popup is open, only the widgets inside it take part. Without a focused widget, the first (or last)
+    /// one is focused.
+    pub fn move_focus(&mut self, forward: bool) {
+        let order = self.focus_order();
+        if order.is_empty() {
+            return;
+        }
+        let next = match self.focused.and_then(|id| order.iter().position(|node| *node == id)) {
+            Some(index) if forward => order[(index + 1) % order.len()],
+            Some(index) => order[(index + order.len() - 1) % order.len()],
+            None if forward => order[0],
+            None => order[order.len() - 1],
+        };
+        self.set_focus_state(Some(next), true);
+    }
+    pub(crate) fn set_focus_state(&mut self, focused: Option<NodeId>, visible: bool) {
+        if self.focused != focused || self.focus_visible != visible {
+            self.focused = focused;
+            self.focus_visible = visible;
+            self.needs_redraw = true;
+        }
+    }
+    pub(crate) fn is_focusable(&self, id: NodeId) -> bool {
+        self.nodes
+            .get(id)
+            .and_then(|node| node.widget.as_ref())
+            .is_some_and(|widget| widget.focusable())
+    }
+    /// Whether `id` is `ancestor` or one of its descendants.
+    pub(crate) fn is_inside(&self, id: NodeId, ancestor: NodeId) -> bool {
+        let mut node = Some(id);
+        while let Some(current) = node {
+            if current == ancestor {
+                return true;
+            }
+            node = self.parents.get(current).copied();
+        }
+        false
+    }
+    /// The focusable widgets in tree order: in the topmost modal popup if one is open, otherwise in the root. Hidden
+    /// nodes and their children are left out.
+    ///
+    /// Tree order follows the visual order: the children of a box or grid with a reversed direction, whose first child
+    /// is at the right or bottom, are visited last to first.
+    pub(crate) fn focus_order(&self) -> Vec<NodeId> {
+        fn visit(gui: &Gui, id: NodeId, order: &mut Vec<NodeId>) {
+            let Some(node) = gui.nodes.get(id) else {
+                return;
+            };
+            if node.area.hidden || node.style.visibility != Visibility::Visible {
+                return;
+            }
+            if gui.is_focusable(id) {
+                order.push(id);
+            }
+            let reversed = matches!(node.style.direction, Direction::RowReverse | Direction::ColumnReverse)
+                && node.style.layout != Layout::Stack;
+            let children = gui.children.get(id).map(Vec::as_slice).unwrap_or_default();
+            if reversed {
+                children.iter().rev().for_each(|child| visit(gui, *child, order));
+            } else {
+                children.iter().for_each(|child| visit(gui, *child, order));
+            }
+        }
+        let scope = self
+            .popups
+            .iter()
+            .rev()
+            .find(|popup| popup.modal)
+            .map_or(self.root, |popup| popup.node);
+        let mut order = Vec::new();
+        visit(self, scope, &mut order);
+        order
     }
 }

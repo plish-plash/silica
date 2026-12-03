@@ -210,7 +210,7 @@ The host converts platform events into silica input events and passes them to `G
 - Widgets choose the cursor shown over them (a text beam over text, a resize arrow over a splitter). The host applies it.
 - A second press of the same button close by, soon after the first, counts as a double click, and a third as a triple click.
 
-> **Current state:** pointer routing is as described. The wheel goes to the topmost widget under the pointer that consumes pointer events, then bubbles up through its ancestors until a scroll area that can scroll takes it. There is no focus, and shortcuts belong to buttons rather than being routed after the focused widget (Phase 4.4).
+> **Current state:** pointer routing is as described. The wheel goes to the topmost widget under the pointer that consumes pointer events, then bubbles up through its ancestors until a scroll area that can scroll takes it. Key events are routed as described; shortcuts are seen by every widget after the focus chain and Tab, and buttons handle their own. Tab order follows the visual order, so the children of a box or grid with a reversed direction are visited last to first. The focus indicator is a ring in the theme's accent color until themes have a focus visual (Phase 5). Not done yet: shortcuts without a modifier aren't suppressed while a text input has focus, since there are no text inputs yet (Phase 4.6), and focusing a widget doesn't scroll it into view.
 
 ### Events and callbacks
 Widgets don't call application code directly. They queue an event, and the host runs the queue after dispatch.

@@ -28,6 +28,8 @@ pub trait Theme {
     fn draw_gutter(&self, renderer: &mut GuiRenderer, rect: PhysicalRect);
     /// Draws the arrow of a dropdown button, centered in `rect`.
     fn draw_dropdown_arrow(&self, renderer: &mut GuiRenderer, rect: PhysicalRect);
+    /// Draws the indicator that the widget in `rect` has keyboard focus, after the widget and its children.
+    fn draw_focus_indicator(&self, renderer: &mut GuiRenderer, rect: PhysicalRect);
     /// Draws a button-like widget filling `rect`, for its style, toggled state and interaction state.
     fn draw_button(
         &self,
@@ -123,6 +125,19 @@ impl Theme for StandardTheme {
     }
     fn button_foreground_color(&self, state: ButtonState) -> Rgba {
         state_color(self.palette(), self.palette().text_color, state)
+    }
+    fn draw_focus_indicator(&self, renderer: &mut GuiRenderer, rect: PhysicalRect) {
+        // A ring in the accent color just outside the widget. The theme format has no focus visual yet (ROADMAP
+        // Phase 5).
+        let width = 2.to_physical(renderer.scale());
+        let color = self.palette().accent_color;
+        draw_border(
+            renderer,
+            rect.to_box2d(),
+            SideOffsets2D::new_all_same(width),
+            GuiRenderer::UV_WHITE,
+            color,
+        );
     }
     fn draw_dropdown_arrow(&self, renderer: &mut GuiRenderer, rect: PhysicalRect) {
         draw_centered_image(self, renderer, *self.dropdown_arrow(), rect.to_box2d());

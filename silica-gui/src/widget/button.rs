@@ -1,4 +1,7 @@
-use std::{cell::RefCell, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
 
 use crate::{render::GuiRenderer, *};
 
@@ -50,9 +53,12 @@ impl ButtonState {
     ///
     /// The pointer is over the widget if it is inside `rect` and the event isn't blocked. Pressing the primary button
     /// over the widget presses it and captures the pointer. Releasing the button activates the widget if the pointer
-    /// is still over it; dragging off first cancels the click. Pressing `shortcut` activates it at once, and consumes
-    /// the key event. Disabled widgets still consume pointer events over them, but never change state or react to
-    /// their shortcut.
+    /// is still over it; dragging off first cancels the click.
+    ///
+    /// From the keyboard, a focused widget is pressed by Space and activated when it is released, and activated at once
+    /// by Enter. Pressing `shortcut` activates it at once, focused or not. These keys are consumed.
+    ///
+    /// Disabled widgets still consume pointer events over them, but never change state or react to keys.
     pub fn handle_input(
         &mut self,
         input: &GuiInput,
@@ -60,19 +66,22 @@ impl ButtonState {
         rect: PhysicalRect,
     ) -> ButtonStateInput {
         let pointer_over = input.pointer_over(rect);
-        let shortcut_pressed = shortcut.is_some() && input.event == InputKind::Key(shortcut);
-        let action = if shortcut_pressed || (input.event.is_pointer() && (pointer_over || input.captured)) {
+        let pointer_action = if input.event.is_pointer() && (pointer_over || input.captured) {
             InputAction::Block
         } else {
             InputAction::Pass
         };
         if *self == ButtonState::Disable {
             return ButtonStateInput {
-                action: if input.event.is_pointer() {
-                    action
-                } else {
-                    InputAction::Pass
-                },
+                action: pointer_action,
+                changed: false,
+                clicked: false,
+            };
+        }
+        if matches!(input.event, InputKind::Text(_)) {
+            // Text, such as the space that Space types, doesn't change anything.
+            return ButtonStateInput {
+                action: InputAction::Pass,
                 changed: false,
                 clicked: false,
             };
@@ -82,9 +91,43 @@ impl ButtonState {
         } else {
             ButtonState::Normal
         };
-        let (state, clicked) = if shortcut_pressed {
-            (ButtonState::Press, true)
-        } else if input.captured {
+        if let Some(key) = input.event.key() {
+            let key = *key;
+            let focused = input.focused;
+            let (state, clicked) = if shortcut.is_some_and(|shortcut| shortcut.matches(&key))
+                || (focused && key.is_first_press(Key::Enter))
+            {
+                (ButtonState::Press, true)
+            } else if focused && key.is_press(Key::Space) {
+                (ButtonState::Press, false)
+            } else if focused && key.key == Key::Space && !key.pressed && *self == ButtonState::Press {
+                (ButtonState::Normal, true)
+            } else if *self == ButtonState::Press && !input.captured {
+                // Any other key releases a press made by a key.
+                (ButtonState::Normal, false)
+            } else {
+                // Other keys don't change hover.
+                return ButtonStateInput {
+                    action: InputAction::Pass,
+                    changed: false,
+                    clicked: false,
+                };
+            };
+            let changed = *self != state;
+            *self = state;
+            let consumed = state == ButtonState::Press || clicked;
+            return ButtonStateInput {
+                action: if consumed {
+                    InputAction::Block
+                } else {
+                    InputAction::Pass
+                },
+                changed,
+                clicked,
+            };
+        }
+        let action = pointer_action;
+        let (state, clicked) = if input.captured {
             if input.event.is_primary_up() {
                 (hover, pointer_over)
             } else if pointer_over {
@@ -94,9 +137,6 @@ impl ButtonState {
             }
         } else if pointer_over && input.event.is_primary_down() {
             (ButtonState::Press, false)
-        } else if !input.event.is_pointer() && *self != ButtonState::Press {
-            // Key events don't change hover.
-            (*self, false)
         } else {
             (hover, false)
         };
@@ -309,6 +349,9 @@ impl Button {
     }
     fn new_exclusive(button_style: ButtonStyle, toggled: bool, group: Rc<ExclusiveGroup>) -> Self {
         let index = group.buttons.borrow().len();
+        if toggled {
+            group.on_count.set(group.on_count.get() + 1);
+        }
         Button {
             button_style,
             state: ButtonState::Normal,
@@ -386,6 +429,14 @@ impl Button {
     }
     /// Turns the button on or off, without calling its handler.
     pub fn set_toggled(&mut self, toggled: bool) {
+        if let ButtonEvent::Exclusive(group, _) = &self.on_clicked
+            && toggled != self.toggled
+        {
+            let count = group.on_count.get();
+            group
+                .on_count
+                .set(if toggled { count + 1 } else { count.saturating_sub(1) });
+        }
         self.toggled = toggled;
     }
 }
@@ -404,10 +455,12 @@ impl Widget for Button {
                 }
                 ButtonEvent::Exclusive(group, index) => {
                     if !self.toggled || group.allow_deselect {
-                        self.toggled = !self.toggled;
+                        let group = group.clone();
+                        let index = *index;
+                        self.set_toggled(!self.toggled);
                         let param = if self.toggled {
-                            executor.queue(&group.deselect_others, (group.clone(), *index));
-                            Some(*index)
+                            executor.queue(&group.deselect_others, (group.clone(), index));
+                            Some(index)
                         } else {
                             None
                         };
@@ -417,12 +470,39 @@ impl Widget for Button {
                 ButtonEvent::Custom(func) => func(executor, area, &mut self.toggled),
             }
         }
+        // In an exclusive group, such as tabs, the arrow keys select the previous or next button.
+        if let ButtonEvent::Exclusive(group, index) = &self.on_clicked
+            && input.focused
+            && self.enabled()
+            && let Some(key) = input.event.key()
+        {
+            let step = if key.is_press(Key::ArrowLeft) || key.is_press(Key::ArrowUp) {
+                Some(-1)
+            } else if key.is_press(Key::ArrowRight) || key.is_press(Key::ArrowDown) {
+                Some(1)
+            } else {
+                None
+            };
+            if let Some(step) = step {
+                executor.queue(&group.select_neighbor, (group.clone(), *index, step));
+                return InputAction::Block;
+            }
+        }
         state_input.action
     }
     fn draw(&mut self, renderer: &mut GuiRenderer, area: &Area) {
         renderer
             .theme()
             .draw_button(renderer, area.content_rect, self.button_style, self.toggled, self.state);
+    }
+    fn focusable(&self) -> bool {
+        // An exclusive group is a single stop for Tab: only the button that is on is focusable, or every button if none
+        // is. The arrow keys move between the buttons.
+        self.enabled()
+            && match &self.on_clicked {
+                ButtonEvent::Exclusive(group, _) => self.toggled || group.on_count.get() == 0,
+                _ => true,
+            }
     }
 }
 impl WidgetId<Button> {
@@ -453,11 +533,18 @@ impl WidgetId<Button> {
 /// Add buttons with [`ButtonBuilder::build_exclusive`] or [`TabsBuilder`]. Activating a button turns it on and the
 /// others off, then calls the group's handler with the button's index. The handler's
 /// [`widget`](EventContext::widget) is the button that was activated.
+///
+/// From the keyboard, the group is a single stop for Tab, and the arrow keys select the previous or next button, which
+/// calls the handler too.
 pub struct ExclusiveGroup {
     allow_deselect: bool,
     deselect_others: EventFn<(Rc<ExclusiveGroup>, usize), Button>,
+    select_neighbor: EventFn<(Rc<ExclusiveGroup>, usize, isize), Button>,
     on_selected: EventFn<Option<usize>, Button>,
     buttons: RefCell<Vec<WidgetId<Button>>>,
+    /// How many buttons are on, so that buttons know whether they are focusable. A button deleted while on isn't
+    /// counted off.
+    on_count: Cell<usize>,
 }
 
 impl ExclusiveGroup {
@@ -476,11 +563,34 @@ impl ExclusiveGroup {
                 }
             }
         });
+        // Selects the nearest enabled button `step` away from the one at `index`, wrapping around, and focuses it.
+        let select_neighbor = EventFn::new(
+            |mut context: EventContext<Button>, (group, index, step): (Rc<Self>, usize, isize)| {
+                let buttons = group.buttons.borrow().clone();
+                let count = buttons.len() as isize;
+                let gui = context.gui();
+                let target = (1..count)
+                    .map(|offset| (index as isize + step * offset).rem_euclid(count) as usize)
+                    .find(|other| buttons[*other].enabled(gui) && gui.get_widget(buttons[*other]).is_some());
+                let Some(target) = target else {
+                    return;
+                };
+                for (other_index, button) in buttons.iter().enumerate() {
+                    button.set_toggled(gui, other_index == target);
+                }
+                gui.set_focus_state(Some(buttons[target].into()), true);
+                context
+                    .executor()
+                    .queue_from(buttons[target], &group.on_selected, Some(target));
+            },
+        );
         Rc::new(ExclusiveGroup {
             allow_deselect,
             deselect_others,
+            select_neighbor,
             on_selected: EventFn::new(on_selected),
             buttons: RefCell::new(Vec::new()),
+            on_count: Cell::new(0),
         })
     }
 }
@@ -573,18 +683,35 @@ impl Widget for DropdownArrow {
     }
 }
 
-struct PopupMenu(EventFn<(), PopupMenu>);
+/// The container of a dropdown's menu, shown as a modal popup. It closes the menu on a click outside it or Escape, and
+/// moves the focus between the items with the arrow keys.
+struct PopupMenu {
+    close: EventFn<(), PopupMenu>,
+    move_focus: EventFn<bool, PopupMenu>,
+}
 
 impl Widget for PopupMenu {
     fn input(&mut self, input: &GuiInput, executor: &mut EventExecutor, area: &Area) -> InputAction {
-        // A press outside the menu closes it, and is consumed: the widgets below are blocked while it is open.
-        if !input.blocked && matches!(input.event, InputKind::PointerDown { .. }) {
-            if !area.background_rect.contains(input.pointer) {
-                executor.queue(&self.0, ());
+        if input.blocked {
+            return InputAction::Pass;
+        }
+        match &input.event {
+            // A press outside the menu closes it, and is consumed: the widgets below are blocked while it is open.
+            InputKind::PointerDown { .. } => {
+                if !area.background_rect.contains(input.pointer) {
+                    executor.queue(&self.close, ());
+                }
+                InputAction::Block
             }
-            InputAction::Block
-        } else {
-            InputAction::Pass
+            InputKind::Key(key) if key.is_first_press(Key::Escape) => {
+                executor.queue(&self.close, ());
+                InputAction::Block
+            }
+            InputKind::Key(key) if key.is_press(Key::ArrowDown) || key.is_press(Key::ArrowUp) => {
+                executor.queue(&self.move_focus, key.key == Key::ArrowDown);
+                InputAction::Block
+            }
+            _ => InputAction::Pass,
         }
     }
     fn draw(&mut self, _renderer: &mut GuiRenderer, _area: &Area) {}
@@ -601,6 +728,7 @@ pub struct DropdownButton<T> {
     option_labels: Rc<Vec<String>>,
     label: WidgetId<Label>,
     menu: Option<NodeId>,
+    selected_index: usize,
 }
 
 impl<T: Clone + 'static> DropdownButton<T> {
@@ -636,7 +764,10 @@ impl<T: Clone + 'static> DropdownButton<T> {
         }
         Some(builder.build_widget(
             gui,
-            PopupMenu(EventFn::new(move |mut context, ()| dropdown.hide_menu(context.gui()))),
+            PopupMenu {
+                close: EventFn::new(move |mut context, ()| dropdown.hide_menu(context.gui())),
+                move_focus: EventFn::new(|mut context, forward| context.gui().move_focus(forward)),
+            },
         ))
     }
 
@@ -678,6 +809,16 @@ impl<T: Clone + 'static> DropdownButton<T> {
             gui.add_popup(menu, PhysicalPoint::new(rect.min_x(), rect.max_y()), true);
             if let Some(dropdown) = gui.get_widget_mut(dropdown) {
                 dropdown.menu = Some(menu.into());
+                // The menu has the focus; start at the selected option.
+                let selected = dropdown.selected_index;
+                if let Some(item) = gui
+                    .children
+                    .get(menu.into())
+                    .and_then(|items| items.get(selected))
+                    .copied()
+                {
+                    gui.set_focus(item);
+                }
             }
         });
 
@@ -702,6 +843,7 @@ impl<T: Clone + 'static> DropdownButton<T> {
             option_labels: Rc::new(labels),
             label,
             menu: None,
+            selected_index,
         };
         NodeBuilder::new()
             .style(Button::style())
@@ -716,6 +858,9 @@ impl<T: 'static> Widget for DropdownButton<T> {
     }
     fn draw(&mut self, renderer: &mut GuiRenderer, area: &Area) {
         self.button.draw(renderer, area);
+    }
+    fn focusable(&self) -> bool {
+        self.button.focusable()
     }
 }
 impl<T: Clone + 'static> WidgetId<DropdownButton<T>> {
@@ -733,6 +878,7 @@ impl<T: Clone + 'static> WidgetId<DropdownButton<T>> {
         let dropdown = gui.get_widget_mut(*self)?;
         let value = dropdown.options[index].clone();
         dropdown.value = value.clone();
+        dropdown.selected_index = index;
         let label = dropdown.label;
         let option_labels = dropdown.option_labels.clone();
         let event = dropdown.on_selected.clone();

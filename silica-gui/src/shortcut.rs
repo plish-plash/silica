@@ -235,4 +235,9 @@ impl Shortcut {
             key,
         }
     }
+    /// Whether `key` triggers the shortcut: it is the key going down, with exactly these modifiers. Repeats of a held
+    /// key don't trigger it again.
+    pub fn matches(&self, key: &crate::KeyInput) -> bool {
+        key.pressed && !key.repeat && key.key == self.key && key.modifiers == self.modifiers
+    }
 }

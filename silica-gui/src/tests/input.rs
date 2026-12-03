@@ -218,7 +218,7 @@ fn shortcut() {
     assert_eq!(clicks.get(), 1);
     assert_eq!(state(&gui, button), ButtonState::Press);
     // Any later event that isn't the shortcut releases it.
-    send(&mut gui, key_release());
+    send(&mut gui, key_up(Key::S));
     assert_eq!(state(&gui, button), ButtonState::Normal);
 }
 
@@ -346,12 +346,14 @@ fn block_marks_event_for_widgets_below() {
             Seen {
                 name: "above",
                 blocked: false,
-                captured: false
+                captured: false,
+                focused: false
             },
             Seen {
                 name: "below",
                 blocked: true,
-                captured: false
+                captured: false,
+                focused: false
             },
         ]
     );

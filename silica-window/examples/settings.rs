@@ -14,6 +14,9 @@
 //! - change a label from a handler, and request layout when its size may change;
 //! - use the `Confirm` style for the main action and the `Delete` style for a destructive one;
 //! - give the main action a keyboard shortcut (Ctrl+S, or Command+S on macOS).
+//!
+//! Everything works from the keyboard too: Tab moves between the controls, the arrow keys switch tabs and move the
+//! slider, and Space or Enter opens the dropdown and presses buttons.
 
 use silica_gui::*;
 use silica_window::{Window, run_gui_app};
