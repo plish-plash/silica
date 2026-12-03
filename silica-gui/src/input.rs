@@ -270,6 +270,7 @@ impl Press {
 /// The state of routing one event through the tree.
 struct Dispatch<'a> {
     nodes: &'a mut SlotMap<NodeId, Node>,
+    theme: &'a dyn Theme,
     children: &'a SecondaryMap<NodeId, Vec<NodeId>>,
     input: GuiInput,
     executor: EventExecutor,
@@ -315,7 +316,10 @@ impl Dispatch<'_> {
         }
         let action = if let Some(widget) = node.widget.as_mut() {
             self.executor.current = Some(CurrentWidget::of(id, widget.as_ref()));
-            widget.input(&self.input, &mut self.executor, &node.area)
+            widget.input(
+                &self.input,
+                &mut InputContext::new(&node.area, &mut self.executor, self.theme),
+            )
         } else if self.input.pointer_over(node.area.background_rect)
             && node.style.background_color.is_some()
             && self.input.event.is_pointer()
@@ -344,7 +348,10 @@ impl Dispatch<'_> {
                 && let Some(widget) = node.widget.as_mut()
             {
                 self.executor.current = Some(CurrentWidget::of(id, widget.as_ref()));
-                if widget.wheel(delta, &mut self.executor, &node.area) {
+                if widget.wheel(
+                    delta,
+                    &mut InputContext::new(&node.area, &mut self.executor, self.theme),
+                ) {
                     return true;
                 }
             }
@@ -477,6 +484,7 @@ impl Gui {
         let focus_takes_text = self.focused.is_some_and(|id| self.takes_text(id));
         let mut dispatch = Dispatch {
             nodes: &mut self.nodes,
+            theme: &*self.theme,
             children: &self.children,
             input: GuiInput {
                 event: kind.clone(),

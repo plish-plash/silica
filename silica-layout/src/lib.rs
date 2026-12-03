@@ -46,7 +46,8 @@
 //!
 //! struct Fixed(PhysicalSize);
 //! impl LayoutWidget for Fixed {
-//!     fn measure(&mut self, _available_space: PhysicalSizeLimit, _scale: ScaleFactor) -> PhysicalSize {
+//!     type Context = ();
+//!     fn measure(&mut self, _available_space: PhysicalSizeLimit, _context: &mut ()) -> PhysicalSize {
 //!         self.0
 //!     }
 //!     fn layout(&mut self, _area: &Area) {}
@@ -68,7 +69,7 @@
 //! children.insert(root, vec![a, b]);
 //!
 //! let area = PhysicalRect::new(PhysicalPoint::zero(), PhysicalSize::new(400, 300));
-//! measure_and_layout(&mut nodes, &children, root, area, false, ScaleFactor::identity());
+//! measure_and_layout(&mut nodes, &children, root, area, false, ScaleFactor::identity(), &mut ());
 //!
 //! // At 100% scale, logical and physical pixels are the same. The children are stacked vertically inside the
 //! // padding, 4 pixels apart. The default cross alignment is
@@ -133,8 +134,8 @@ pub type ScaleFactor = euclid::Scale<f32, Logical, Physical>;
 ///
 /// Each whole-pixel value is converted on its own to `round(value × scale)`, and a non-zero value is at least 1 pixel
 /// (or -1 for a negative one), so a 1-pixel border never disappears. Sizes don't scale exactly proportionally: at
-/// 150%, a 1-pixel gap becomes 2 pixels. Font sizes are `f32`, and are scaled without rounding. See ARCHITECTURE.md, Units
-/// and scaling.
+/// 150%, a 1-pixel gap becomes 2 pixels. Font sizes are `f32`, and are scaled without rounding. See ARCHITECTURE.md,
+/// Units and scaling.
 pub trait ToPhysical {
     /// The value in physical pixels.
     type Physical;
@@ -394,11 +395,12 @@ impl Layout {
         id: Id,
         available_space: PhysicalSizeLimit,
         scale: ScaleFactor,
+        context: &mut Widget::Context,
     ) -> PhysicalSize {
         match self {
-            Layout::Box => BoxLayout::measure(nodes, children, id, available_space, scale),
-            Layout::Stack => StackLayout::measure(nodes, children, id, available_space, scale),
-            Layout::Grid(columns) => GridLayout::measure(nodes, children, id, available_space, columns, scale),
+            Layout::Box => BoxLayout::measure(nodes, children, id, available_space, scale, context),
+            Layout::Stack => StackLayout::measure(nodes, children, id, available_space, scale, context),
+            Layout::Grid(columns) => GridLayout::measure(nodes, children, id, available_space, columns, scale, context),
         }
     }
     /// Lays out the children of `id` in its content box `rect`, and returns on which axes they don't fit in it.
@@ -687,13 +689,16 @@ impl Default for Area {
 
 /// The part of a widget that takes part in layout.
 pub trait LayoutWidget {
-    /// Returns the size of the widget's content in physical pixels, given the space available for the content box
-    /// and the scale factor.
+    /// What [`measure`](Self::measure) gets besides the available space: whatever the widgets of a tree need to measure
+    /// themselves, such as the scale factor and their fonts. It is passed to the [`measure`] function and handed to
+    /// every widget in the tree. Use `()` for widgets that need nothing.
+    type Context: ?Sized;
+    /// Returns the size of the widget's content in physical pixels, given the space available for the content box.
     ///
     /// - It is called once per layout pass, and must return the same result for the same input.
     /// - An axis may be [`Limit::Unbounded`], and the widget must still return a finite size for it.
     /// - The final [`Area`] may be larger or smaller than the size returned here.
-    fn measure(&mut self, available_space: PhysicalSizeLimit, scale: ScaleFactor) -> PhysicalSize;
+    fn measure(&mut self, available_space: PhysicalSizeLimit, context: &mut Self::Context) -> PhysicalSize;
     /// Called once per layout pass with the node's final area, unless the node is hidden. Cache anything that
     /// depends on the final size here.
     fn layout(&mut self, area: &Area);
@@ -743,13 +748,15 @@ impl<Id, Widget> Default for Node<Id, Widget> {
 ///
 /// `available_space` is the space the parent offers, including margin, border and padding. Each node's style is
 /// converted to physical pixels at `scale` here, before it is measured, and [`layout`] uses the converted values. A
-/// [collapsed](Visibility::Collapsed) node measures as zero, and its subtree isn't measured.
+/// [collapsed](Visibility::Collapsed) node measures as zero, and its subtree isn't measured. Each widget's
+/// [`LayoutWidget::measure`] gets `context`.
 pub fn measure<Id: Key, Widget: LayoutWidget>(
     nodes: &mut SlotMap<Id, Node<Id, Widget>>,
     children: &SecondaryMap<Id, Vec<Id>>,
     id: Id,
     available_space: PhysicalSizeLimit,
     scale: ScaleFactor,
+    context: &mut Widget::Context,
 ) -> PhysicalSize {
     let node = &mut nodes[id];
     node.metrics = Metrics::new(&node.style, scale);
@@ -778,12 +785,14 @@ pub fn measure<Id: Key, Widget: LayoutWidget>(
             available_space.height
         },
     );
-    let mut size = style.layout.measure(nodes, children, id, children_space, scale);
+    let mut size = style
+        .layout
+        .measure(nodes, children, id, children_space, scale, context);
     let node = &mut nodes[id];
     node.area.children_size = size;
     size = node.style.overflow.select_size(PhysicalSize::zero(), size);
     if let Some(widget) = node.widget.as_mut() {
-        size = size.max(widget.measure(available_space, scale));
+        size = size.max(widget.measure(available_space, context));
     }
     size = node.metrics.apply_min_max(size) + box_size;
     node.area.measured_size = size;
@@ -836,7 +845,7 @@ pub fn layout<Id: Key, Widget: LayoutWidget>(
     }
 }
 /// Measures and lays out `id` in `rect`, which includes the node's margin, converting styles to physical pixels at
-/// `scale`.
+/// `scale`. Each widget's [`LayoutWidget::measure`] gets `context`.
 ///
 /// The node fills `rect`, up to its [`Style::max_size`]. If `shrink` is true, it gets its measured size at
 /// `rect.origin` instead, which is for sizing a window to its content: pass the largest size the window may have, and
@@ -848,8 +857,9 @@ pub fn measure_and_layout<Id: Key, Widget: LayoutWidget>(
     mut rect: PhysicalRect,
     shrink: bool,
     scale: ScaleFactor,
+    context: &mut Widget::Context,
 ) {
-    let size = measure(nodes, children, id, rect.size.into(), scale);
+    let size = measure(nodes, children, id, rect.size.into(), scale, context);
     rect.size = if shrink {
         size
     } else {

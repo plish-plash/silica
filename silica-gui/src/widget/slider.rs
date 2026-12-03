@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use crate::{render::GuiRenderer, *};
+use crate::*;
 
 /// A handle that slides along a track, selecting a value from 0 to 1.
 ///
@@ -103,10 +103,11 @@ impl Slider {
     }
 }
 impl Widget for Slider {
-    fn input(&mut self, input: &GuiInput, executor: &mut EventExecutor, area: &Area) -> InputAction {
+    fn input(&mut self, input: &GuiInput, context: &mut InputContext) -> InputAction {
+        let area = context.area();
         let state_input = self.state.handle_input(input, None, area.content_rect);
         if state_input.changed {
-            executor.request_redraw();
+            context.request_redraw();
         }
         if input.focused
             && self.scroll.is_none()
@@ -129,7 +130,7 @@ impl Widget for Slider {
             } else {
                 return state_input.action;
             };
-            self.change_value(new_value, executor);
+            self.change_value(new_value, context);
             return InputAction::Block;
         }
         let dragging = (input.captured && !input.event.is_primary_up())
@@ -148,11 +149,13 @@ impl Widget for Slider {
             } else {
                 0.0
             };
-            self.change_value(value, executor);
+            self.change_value(value, context);
         }
         state_input.action
     }
-    fn draw(&mut self, renderer: &mut GuiRenderer, area: &Area) {
+    fn draw(&mut self, context: &mut DrawContext) {
+        let area = context.area();
+        let renderer = context.renderer();
         let handle_size = self.handle_size(area);
         let value = self.value();
         let handle_rect = if self.vertical {
@@ -209,8 +212,7 @@ impl Widget for Slider {
     fn accessibility_action(
         &mut self,
         request: &accessibility::accesskit::ActionRequest,
-        executor: &mut EventExecutor,
-        _area: &Area,
+        context: &mut InputContext,
     ) -> bool {
         use accessibility::accesskit::{Action, ActionData};
         if !self.focusable() {
@@ -223,20 +225,20 @@ impl Widget for Slider {
             (Action::SetValue, Some(ActionData::NumericValue(new_value))) => *new_value as f32,
             _ => return false,
         };
-        self.change_value(new_value, executor);
+        self.change_value(new_value, context);
         true
     }
 }
 impl Slider {
     /// Moves the handle to `value`, clamped to 0 to 1, and calls the handler if the value changed.
-    fn change_value(&mut self, value: f32, executor: &mut EventExecutor) {
+    fn change_value(&mut self, value: f32, context: &mut InputContext) {
         let value = value.clamp(0.0, 1.0);
         if value != self.value() {
             self.set_value(value);
             if let Some(on_changed) = &self.on_changed {
-                executor.queue(on_changed, value);
+                context.queue(on_changed, value);
             }
-            executor.request_redraw();
+            context.request_redraw();
         }
     }
 }

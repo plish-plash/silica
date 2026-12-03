@@ -1,12 +1,14 @@
 use std::rc::Rc;
 
-use crate::{render::GuiRenderer, *};
+use crate::*;
 
 /// The arrow at the right of a dropdown button, drawn by the theme.
 struct DropdownArrow;
 
 impl Widget for DropdownArrow {
-    fn draw(&mut self, renderer: &mut GuiRenderer, area: &Area) {
+    fn draw(&mut self, context: &mut DrawContext) {
+        let area = context.area();
+        let renderer = context.renderer();
         renderer.theme().draw_dropdown_arrow(renderer, area.content_rect);
     }
     fn accessibility(
@@ -27,7 +29,8 @@ struct PopupMenu {
 }
 
 impl Widget for PopupMenu {
-    fn input(&mut self, input: &GuiInput, executor: &mut EventExecutor, area: &Area) -> InputAction {
+    fn input(&mut self, input: &GuiInput, context: &mut InputContext) -> InputAction {
+        let area = context.area();
         if input.blocked {
             return InputAction::Pass;
         }
@@ -35,22 +38,22 @@ impl Widget for PopupMenu {
             // A press outside the menu closes it, and is consumed: the widgets below are blocked while it is open.
             InputKind::PointerDown { .. } => {
                 if !area.background_rect.contains(input.pointer) {
-                    executor.queue(&self.close, ());
+                    context.queue(&self.close, ());
                 }
                 InputAction::Block
             }
             InputKind::Key(key) if key.is_first_press(Key::Escape) => {
-                executor.queue(&self.close, ());
+                context.queue(&self.close, ());
                 InputAction::Block
             }
             InputKind::Key(key) if key.is_press(Key::ArrowDown) || key.is_press(Key::ArrowUp) => {
-                executor.queue(&self.move_focus, key.key == Key::ArrowDown);
+                context.queue(&self.move_focus, key.key == Key::ArrowDown);
                 InputAction::Block
             }
             _ => InputAction::Pass,
         }
     }
-    fn draw(&mut self, _renderer: &mut GuiRenderer, _area: &Area) {}
+    fn draw(&mut self, _context: &mut DrawContext) {}
     fn accessibility(
         &self,
         node: &mut accessibility::accesskit::Node,
@@ -206,18 +209,21 @@ impl<T> DropdownButton<T> {
     }
 }
 impl<T: 'static> Widget for DropdownButton<T> {
-    fn input(&mut self, input: &GuiInput, executor: &mut EventExecutor, area: &Area) -> InputAction {
+    fn input(&mut self, input: &GuiInput, context: &mut InputContext) -> InputAction {
+        let area = context.area();
         // It behaves like a button, and opens the menu when activated.
         let state_input = self.state.handle_input(input, None, area.content_rect);
         if state_input.changed {
-            executor.request_redraw();
+            context.request_redraw();
         }
         if state_input.clicked {
-            executor.queue(&self.show, area.content_rect);
+            context.queue(&self.show, area.content_rect);
         }
         state_input.action
     }
-    fn draw(&mut self, renderer: &mut GuiRenderer, area: &Area) {
+    fn draw(&mut self, context: &mut DrawContext) {
+        let area = context.area();
+        let renderer = context.renderer();
         // Drawn as a button, pressed in while the menu is open.
         renderer.theme().draw_button(
             renderer,
@@ -251,13 +257,13 @@ impl<T: 'static> Widget for DropdownButton<T> {
     fn accessibility_action(
         &mut self,
         request: &accessibility::accesskit::ActionRequest,
-        executor: &mut EventExecutor,
-        area: &Area,
+        context: &mut InputContext,
     ) -> bool {
         use accessibility::accesskit::Action;
+        let area = context.area();
         let opens = matches!(request.action, Action::Click | Action::Expand);
         if opens && self.menu.is_none() && self.enabled() {
-            executor.queue(&self.show, area.content_rect);
+            context.queue(&self.show, area.content_rect);
             true
         } else {
             false

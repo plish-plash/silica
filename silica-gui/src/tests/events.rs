@@ -309,16 +309,6 @@ fn handlers_request_redraw() {
     );
     executor.execute(&mut gui, &mut ());
     assert!(gui.needs_redraw());
-
-    // Requests through the executor reach the `Gui` too.
-    draw(&mut gui);
-    let mut executor = EventExecutor::new();
-    executor.queue(
-        &EventFn::<()>::new(|mut context, ()| context.executor().request_redraw()),
-        (),
-    );
-    executor.execute(&mut gui, &mut ());
-    assert!(gui.needs_redraw());
 }
 
 #[test]
@@ -350,13 +340,13 @@ fn label_setters_request_layout() {
 fn widgets_request_layout_during_input() {
     struct Grows;
     impl Widget for Grows {
-        fn input(&mut self, input: &GuiInput, executor: &mut EventExecutor, _area: &Area) -> InputAction {
+        fn input(&mut self, input: &GuiInput, context: &mut InputContext) -> InputAction {
             if input.event.is_primary_down() {
-                executor.request_layout();
+                context.request_layout();
             }
             InputAction::Pass
         }
-        fn draw(&mut self, _renderer: &mut render::GuiRenderer, _area: &Area) {}
+        fn draw(&mut self, _context: &mut DrawContext) {}
     }
     let mut gui = test_gui();
     let widget = gui.create_widget(Style::default(), Grows);

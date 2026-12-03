@@ -19,7 +19,8 @@ struct Fixed {
 }
 
 impl LayoutWidget for Fixed {
-    fn measure(&mut self, available_space: PhysicalSizeLimit, _scale: ScaleFactor) -> PhysicalSize {
+    type Context = ();
+    fn measure(&mut self, available_space: PhysicalSizeLimit, _context: &mut ()) -> PhysicalSize {
         self.available = Some(available_space);
         self.size
     }
@@ -65,6 +66,7 @@ impl Tree {
             rect(0, 0, width, height),
             false,
             ScaleFactor::new(scale),
+            &mut (),
         );
     }
     fn area(&self, id: Id) -> &Area {

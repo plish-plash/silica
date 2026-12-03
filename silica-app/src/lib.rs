@@ -5,8 +5,8 @@
 //! accessibility (through AccessKit). It is the only silica crate that depends on a windowing library.
 //!
 //! Hosts that own their window and render loop, such as a game engine, use `silica-gui` directly instead (see
-//! ARCHITECTURE.md, Embedding). If they are built on winit, they can still use this crate's conversions from winit events
-//! ([`input_events`], [`winit_cursor`]) and its [`SystemClipboard`].
+//! ARCHITECTURE.md, Embedding). If they are built on winit, they can still use this crate's conversions from winit
+//! events ([`input_events`], [`winit_cursor`]) and its [`SystemClipboard`].
 //!
 //! # Example
 //!

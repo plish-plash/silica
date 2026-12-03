@@ -228,10 +228,11 @@ impl Probe {
     }
 }
 impl Widget for Probe {
-    fn measure(&mut self, _available_space: PhysicalSizeLimit, _scale: ScaleFactor) -> PhysicalSize {
+    fn measure(&mut self, _available_space: PhysicalSizeLimit, _context: &mut MeasureContext) -> PhysicalSize {
         self.size
     }
-    fn input(&mut self, input: &GuiInput, _executor: &mut EventExecutor, area: &Area) -> InputAction {
+    fn input(&mut self, input: &GuiInput, context: &mut InputContext) -> InputAction {
+        let area = context.area();
         self.log.borrow_mut().push(Seen {
             name: self.name,
             blocked: input.blocked,
@@ -240,7 +241,7 @@ impl Widget for Probe {
         });
         (self.respond)(input, area)
     }
-    fn draw(&mut self, _renderer: &mut render::GuiRenderer, _area: &Area) {}
+    fn draw(&mut self, _context: &mut DrawContext) {}
     fn focusable(&self) -> bool {
         self.focusable
     }

@@ -2,7 +2,7 @@ use std::{cell::Cell, rc::Rc};
 
 use euclid::Vector2D;
 
-use crate::{render::GuiRenderer, *};
+use crate::*;
 
 /// The scroll position of a [`ScrollArea`], shared with its scrollbars, and the sizes they need.
 #[derive(Default)]
@@ -68,12 +68,13 @@ impl Widget for ScrollArea {
         self.scroll.view.set(area.content_rect.size);
         self.scroll.content.set(area.children_size);
     }
-    fn input(&mut self, input: &GuiInput, executor: &mut EventExecutor, area: &Area) -> InputAction {
+    fn input(&mut self, input: &GuiInput, context: &mut InputContext) -> InputAction {
+        let area = context.area();
         if input.focus_within
             && let Some(key) = input.event.key()
         {
             return if self.scroll_by_key(key, area) {
-                executor.request_redraw();
+                context.request_redraw();
                 InputAction::Block
             } else {
                 InputAction::Pass
@@ -86,7 +87,7 @@ impl Widget for ScrollArea {
             InputAction::Pass
         }
     }
-    fn draw(&mut self, _renderer: &mut GuiRenderer, _area: &Area) {}
+    fn draw(&mut self, _context: &mut DrawContext) {}
     fn focusable(&self) -> bool {
         let (view, content) = (self.scroll.view.get(), self.scroll.content.get());
         content.width > view.width || content.height > view.height
@@ -118,10 +119,10 @@ impl Widget for ScrollArea {
     fn accessibility_action(
         &mut self,
         request: &accessibility::accesskit::ActionRequest,
-        executor: &mut EventExecutor,
-        area: &Area,
+        context: &mut InputContext,
     ) -> bool {
         use accessibility::accesskit::{Action, ActionData, ScrollUnit};
+        let area = context.area();
         let page = matches!(request.data, Some(ActionData::ScrollUnit(ScrollUnit::Page)));
         // The same as the keys that scroll that way.
         let key = match (request.action, page) {
@@ -141,7 +142,7 @@ impl Widget for ScrollArea {
         };
         let scrolled = self.scroll_by_key(&key, area);
         if scrolled {
-            executor.request_redraw();
+            context.request_redraw();
         }
         scrolled
     }
@@ -188,7 +189,8 @@ impl Widget for ScrollArea {
         }
         scrolled
     }
-    fn wheel(&mut self, delta: WheelDelta, executor: &mut EventExecutor, area: &Area) -> bool {
+    fn wheel(&mut self, delta: WheelDelta, context: &mut InputContext) -> bool {
+        let area = context.area();
         let pixels = match delta {
             WheelDelta::Lines(lines) => lines * Self::LINE_HEIGHT.to_physical(area.scale),
             WheelDelta::Pixels(pixels) => pixels,
@@ -205,7 +207,7 @@ impl Widget for ScrollArea {
             }
         }
         if scrolled {
-            executor.request_redraw();
+            context.request_redraw();
         }
         scrolled
     }

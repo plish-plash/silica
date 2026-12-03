@@ -4,7 +4,7 @@ use glyphon::{
     cosmic_text::{Action, Cursor, Edit, Editor, Motion, Selection, Wrap},
 };
 
-use crate::{render::GuiRenderer, *};
+use crate::*;
 
 /// Builds a [`TextField`].
 ///
@@ -408,7 +408,7 @@ impl TextField {
     }
 
     /// Handles a key event while focused.
-    fn key(&mut self, key: &KeyInput, executor: &mut EventExecutor) -> Outcome {
+    fn key(&mut self, key: &KeyInput, context: &mut InputContext) -> Outcome {
         let consumed = Outcome {
             consumed: true,
             changed: false,
@@ -469,7 +469,7 @@ impl TextField {
             Key::Enter if plain && !shift && multi_line => self.insert("\n", EditKind::Other),
             Key::Enter if plain && !shift => match &self.on_submit {
                 Some(on_submit) => {
-                    executor.queue(on_submit, self.text());
+                    context.queue(on_submit, self.text());
                     consumed
                 }
                 None => Outcome::default(),
@@ -482,7 +482,7 @@ impl TextField {
                 let Some(selected) = self.editor.copy_selection() else {
                     return consumed;
                 };
-                executor.queue(&self.copy, selected);
+                context.queue(&self.copy, selected);
                 if key.key == Key::X {
                     self.delete(Motion::Next, EditKind::Other)
                 } else {
@@ -490,7 +490,7 @@ impl TextField {
                 }
             }
             Key::V if command && !shift => {
-                executor.queue(&self.paste, ());
+                context.queue(&self.paste, ());
                 consumed
             }
             Key::Z if command => Outcome {
@@ -746,7 +746,8 @@ fn typing_key(key: Key) -> bool {
 }
 
 impl Widget for TextField {
-    fn measure(&mut self, available_space: PhysicalSizeLimit, scale: ScaleFactor) -> PhysicalSize {
+    fn measure(&mut self, available_space: PhysicalSizeLimit, context: &mut MeasureContext) -> PhysicalSize {
+        let scale = context.scale();
         if scale != self.scale {
             self.scale = scale;
             let metrics = Metrics::new(
@@ -777,17 +778,18 @@ impl Widget for TextField {
         }
         self.follow_caret();
     }
-    fn input(&mut self, input: &GuiInput, executor: &mut EventExecutor, area: &Area) -> InputAction {
+    fn input(&mut self, input: &GuiInput, context: &mut InputContext) -> InputAction {
+        let area = context.area();
         let before_cursor = (self.editor.cursor(), self.editor.selection());
         let outcome = match &input.event {
-            InputKind::Key(key) if input.focused => self.key(key, executor),
+            InputKind::Key(key) if input.focused => self.key(key, context),
             InputKind::Text(text) if input.focused => {
                 self.remove_preedit();
                 self.insert(text, EditKind::Typing)
             }
             InputKind::Preedit { text, cursor } if input.focused => {
                 self.set_preedit(text, *cursor);
-                executor.request_layout();
+                context.request_layout();
                 Outcome {
                     consumed: true,
                     changed: false,
@@ -834,13 +836,13 @@ impl Widget for TextField {
         };
         let moved = (self.editor.cursor(), self.editor.selection()) != before_cursor;
         if outcome.changed {
-            executor.queue(&self.on_changed, self.text());
-            executor.request_layout();
+            context.queue(&self.on_changed, self.text());
+            context.request_layout();
         }
         if outcome.changed || moved {
             self.follow_caret();
-            executor.request_redraw();
-            executor.request_reveal();
+            context.request_redraw();
+            context.request_reveal();
         }
         if outcome.consumed {
             InputAction::Block
@@ -848,7 +850,9 @@ impl Widget for TextField {
             InputAction::Pass
         }
     }
-    fn draw(&mut self, renderer: &mut GuiRenderer, area: &Area) {
+    fn draw(&mut self, context: &mut DrawContext) {
+        let area = context.area();
+        let renderer = context.renderer();
         let theme = renderer.theme();
         theme.draw_text_field(renderer, area.background_rect);
         let content = area.content_rect;
@@ -981,8 +985,7 @@ impl Widget for TextField {
     fn accessibility_action(
         &mut self,
         request: &accessibility::accesskit::ActionRequest,
-        executor: &mut EventExecutor,
-        _area: &Area,
+        context: &mut InputContext,
     ) -> bool {
         use accessibility::accesskit::{Action as AccessAction, ActionData};
         match (request.action, &request.data) {
@@ -990,8 +993,8 @@ impl Widget for TextField {
                 self.remove_preedit();
                 self.select_all();
                 if self.insert(value, EditKind::Other).changed {
-                    executor.queue(&self.on_changed, self.text());
-                    executor.request_layout();
+                    context.queue(&self.on_changed, self.text());
+                    context.request_layout();
                 }
                 true
             }
@@ -1019,8 +1022,8 @@ impl Widget for TextField {
                 });
                 self.editor.set_cursor(focus);
                 self.follow_caret();
-                executor.request_redraw();
-                executor.request_reveal();
+                context.request_redraw();
+                context.request_reveal();
                 true
             }
             _ => false,

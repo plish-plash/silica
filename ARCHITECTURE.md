@@ -33,15 +33,17 @@ This document describes how silica's parts work: the crates, the core concepts, 
 > **Current state:** Visual properties are still raw fields on `Style` (Phase 5).
 
 ### The `Widget` trait
-A widget implements four responsibilities. The contracts are part of the design. The exact signatures will change in Phases 4 and 5.
+A widget implements four responsibilities. The contracts are part of the design.
 
-- **`measure(available_space) -> Size`:** returns the widget's intrinsic content size.
+Most methods get a **context** besides their own arguments: what the widget can see and do at that point (its area, the theme, the scale, and the requests it can make). New things reach widgets by being added to a context, without changing every widget's signature.
+
+- **`measure(available_space, context) -> Size`:** returns the widget's intrinsic content size.
   - It is called once per layout pass, and must return the same result for the same input.
   - The available space is a `SizeLimit`: each axis is either a number of pixels or unbounded, so arithmetic on it can't turn "unbounded" into a large number. A widget must still return a finite size for an unbounded axis.
   - The widget must not assume that the final layout area equals the size it returned.
 - **`layout(area)`:** called once per layout pass with the final `Area`. Widgets cache anything that depends on their final size here.
-- **Input:** called for every routed event, including events another widget has already consumed (so the widget can clear its hover state). Returns whether it consumed the event. See [Input](#input).
-- **`draw(renderer, area)`:** draws within the node's area, using theme roles.
+- **`input(event, context)`:** called for every routed event, including events another widget has already consumed (so the widget can clear its hover state). Returns whether it consumed the event. See [Input](#input).
+- **`draw(context)`:** draws within the node's area, using theme roles.
 
 A widget also declares whether it can take focus and what it exposes to accessibility.
 
@@ -133,7 +135,7 @@ Widgets don't call application code directly. They queue an event, and the host 
 - **Application state.** The host passes one application state value when it runs the queue. Handlers reach it with `ctx.app::<A>()`. **This is the one deliberate run-time type check in the event system.** Checking it at compile time would need a type parameter on `Gui`, on every widget and on every handle, which would make the whole API cumbersome. A mismatch can only come from the host passing the wrong type, and the first handler that runs reports it with a message naming both types.
 - Handlers may queue more events. The queue runs until it is empty.
 
-- **Raising events.** A widget queues its own events from `Widget::input` with `EventExecutor::queue`, without naming itself: the source is the widget handling input. A handler can raise further events from the same widget the same way, or name any widget as the source with `queue_from`. Events that no widget raises (`EventFn<P>`, with no widget type) have no source.
+- **Raising events.** A widget queues its own events from `Widget::input` with `InputContext::queue`, without naming itself: the source is the widget handling input. A handler can raise further events from the same widget the same way, or name any widget as the source with `queue_from`. Events that no widget raises (`EventFn<P>`, with no widget type) have no source.
 
 ### Rendering
 - Rendering is split into two steps, following the usual wgpu pattern:

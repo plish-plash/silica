@@ -195,7 +195,7 @@ impl Gui {
             && let Some(widget) = node.widget.as_mut()
         {
             executor.current = Some(CurrentWidget::of(id, widget.as_ref()));
-            widget.accessibility_action(request, &mut executor, &node.area);
+            widget.accessibility_action(request, &mut InputContext::new(&node.area, &mut executor, &*self.theme));
             executor.current = None;
         }
         executor.apply_requests(self);

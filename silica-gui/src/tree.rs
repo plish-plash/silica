@@ -218,7 +218,16 @@ impl Gui {
     pub(crate) fn layout_popup(&mut self, index: usize) {
         let Popup { node, point, .. } = self.popups[index];
         let bounds = self.layout_area;
-        let size = measure(&mut self.nodes, &self.children, node, bounds.size.into(), self.scale).min(bounds.size);
+        let mut context = MeasureContext::new(self.scale, self.theme.clone());
+        let size = measure(
+            &mut self.nodes,
+            &self.children,
+            node,
+            bounds.size.into(),
+            self.scale,
+            &mut context,
+        )
+        .min(bounds.size);
         let origin = PhysicalPoint::new(
             point.x.min(bounds.max_x() - size.width).max(bounds.min_x()),
             point.y.min(bounds.max_y() - size.height).max(bounds.min_y()),

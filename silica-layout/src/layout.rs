@@ -144,6 +144,7 @@ impl BoxLayout {
         id: Id,
         available_space: PhysicalSizeLimit,
         scale: ScaleFactor,
+        context: &mut Widget::Context,
     ) -> PhysicalSize {
         let child_ids = participating(nodes, children, id);
         let style = &nodes[id].style;
@@ -168,6 +169,7 @@ impl BoxLayout {
                 child_id,
                 available_space.with_axis(horizontal, main_space),
                 scale,
+                context,
             );
             fixed_used += length(child_size, horizontal);
             add(child_size);
@@ -181,6 +183,7 @@ impl BoxLayout {
                 child_id,
                 available_space.with_axis(horizontal, limit),
                 scale,
+                context,
             ));
         }
         let main_size = if child_ids.is_empty() { 0 } else { used + gaps };
@@ -256,10 +259,11 @@ impl StackLayout {
         id: Id,
         available_space: PhysicalSizeLimit,
         scale: ScaleFactor,
+        context: &mut Widget::Context,
     ) -> PhysicalSize {
         let mut size = PhysicalSize::zero();
         for child_id in participating(nodes, children, id) {
-            size = size.max(measure(nodes, children, child_id, available_space, scale));
+            size = size.max(measure(nodes, children, child_id, available_space, scale, context));
         }
         size
     }
@@ -304,6 +308,7 @@ impl GridLayout {
         available_space: PhysicalSizeLimit,
         columns: usize,
         scale: ScaleFactor,
+        context: &mut Widget::Context,
     ) -> PhysicalSize {
         let child_ids = participating(nodes, children, id);
         if child_ids.is_empty() {
@@ -328,6 +333,7 @@ impl GridLayout {
                     *child_id,
                     available_space.with_axis(horizontal, limit),
                     scale,
+                    context,
                 );
                 column_size = column_size.max(length(child_size, horizontal));
                 row_size = row_size.max(length(child_size, !horizontal));

@@ -19,9 +19,9 @@
 //!   The whole tree is laid out again before rendering whenever something changed.
 //! - **Input.** [`Gui::handle_input`] routes an event to the widgets, topmost first. Each returns an [`InputAction`].
 //!   Events no widget consumed are given back to the host.
-//! - **Deferred events.** Widgets never call app code while input is being routed. They queue [`EventFn`]s on an
-//!   [`EventExecutor`], and the host runs them afterwards with [`EventExecutor::execute`]. Handlers get an
-//!   [`EventContext`] with mutable access to the [`Gui`] and to app state.
+//! - **Deferred events.** Widgets never call app code while input is being routed. They queue [`EventFn`]s through
+//!   their [`InputContext`] on an [`EventExecutor`], and the host runs them afterwards with [`EventExecutor::execute`].
+//!   Handlers get an [`EventContext`] with mutable access to the [`Gui`] and to app state.
 //! - **Accessibility.** Widgets describe themselves to assistive technology; see [`accessibility`].
 //! - **Theming.** Widgets don't choose colors or images; the [`Theme`] draws them, and colors are semantic
 //!   ([`Color::Foreground`], ...). [`theme::StandardTheme`] (from `silica-theme`) has built-in light and dark themes,
@@ -101,6 +101,7 @@
 /// Accessibility: the tree that assistive technology reads, built from the widget tree, and the actions it requests.
 pub mod accessibility;
 mod clipboard;
+mod context;
 mod events;
 mod input;
 /// Drawing: the renderer passed to [`Widget::draw`], and the GPU resources it uses.
@@ -127,7 +128,7 @@ use slotmap::{SecondaryMap, SlotMap, new_key_type};
 
 pub(crate) use crate::events::CurrentWidget;
 use crate::render::{GuiRenderer, ScrollRegion};
-pub use crate::{clipboard::*, events::*, input::*, shortcut::*, theme::Theme, widget::*};
+pub use crate::{clipboard::*, context::*, events::*, input::*, shortcut::*, theme::Theme, widget::*};
 
 new_key_type! {
     /// Identifies a node in a [`Gui`]'s tree.
@@ -209,7 +210,7 @@ struct Popup {
 /// - changing the tree or a style, and widget methods that can change a size, such as `WidgetId<Label>::set_text`,
 ///   request layout, which implies a redraw.
 ///
-/// During input, widgets request them through the [`EventExecutor`]. The host can ask
+/// During input, widgets request them through their [`InputContext`]. The host can ask
 /// [`needs_redraw`](Self::needs_redraw) at any time: after input, after running events, or after app code changed the
 /// GUI in response to a timer or an async result.
 pub struct Gui {
@@ -388,6 +389,7 @@ impl Gui {
                 self.layout_area,
                 false,
                 self.scale,
+                &mut MeasureContext::new(self.scale, self.theme.clone()),
             );
             for index in 0..self.popups.len() {
                 self.layout_popup(index);
@@ -401,7 +403,7 @@ impl Gui {
     }
     /// Asks for `node`'s [`reveal_rect`](Widget::reveal_rect) to be scrolled into view in the scroll areas around it,
     /// after the next layout, and requests a redraw. Widgets do this during input with
-    /// [`EventExecutor::request_reveal`]; this is for handlers and app code.
+    /// [`InputContext::request_reveal`]; this is for handlers and app code.
     pub fn reveal(&mut self, node: impl Into<NodeId>) {
         self.reveal = Some(node.into());
         self.needs_redraw = true;
@@ -468,7 +470,7 @@ impl Gui {
         }
         let scroll_count = renderer.scroll.len();
         if let Some(widget) = node.widget.as_mut() {
-            widget.draw(renderer, &node.area);
+            widget.draw(&mut DrawContext::new(renderer, &node.area));
         }
         if let Some(offset) = Self::children_offset(node) {
             renderer.push_scroll_area(node.area.content_rect, offset);

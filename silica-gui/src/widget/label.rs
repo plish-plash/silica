@@ -2,7 +2,7 @@
 pub use glyphon::cosmic_text::Align as TextAlign;
 use glyphon::{Attrs, Buffer, Metrics, Shaping, TextArea, TextBounds};
 
-use crate::{render::GuiRenderer, *};
+use crate::*;
 
 /// Extra methods for glyphon text buffers.
 pub trait BufferExt {
@@ -224,7 +224,8 @@ impl Label {
     }
 }
 impl Widget for Label {
-    fn measure(&mut self, available_space: PhysicalSizeLimit, scale: ScaleFactor) -> PhysicalSize {
+    fn measure(&mut self, available_space: PhysicalSizeLimit, context: &mut MeasureContext) -> PhysicalSize {
+        let scale = context.scale();
         if scale != self.scale {
             // Shape the text at its physical size.
             self.scale = scale;
@@ -261,7 +262,9 @@ impl Widget for Label {
         let size = area.content_rect.size.to_f32();
         self.buffer.set_size(Some(size.width), Some(size.height));
     }
-    fn draw(&mut self, renderer: &mut GuiRenderer, area: &Area) {
+    fn draw(&mut self, context: &mut DrawContext) {
+        let area = context.area();
+        let renderer = context.renderer();
         let point = area.content_rect.origin;
         let default_color = glyphon::Color(renderer.theme().color(Color::Foreground).into());
         self.buffer

@@ -199,19 +199,20 @@ impl EventExecutor {
             }
         }
     }
-    /// Asks for a new frame, because the current widget's appearance changed. Widgets call this from
-    /// [`Widget::input`]. (Handlers can call [`Gui::request_redraw`] instead.)
-    pub fn request_redraw(&mut self) {
+    /// Asks for a new frame, because the current widget's appearance changed. Widgets call this through
+    /// [`InputContext::request_redraw`], and handlers call [`Gui::request_redraw`].
+    pub(crate) fn request_redraw(&mut self) {
         self.redraw = true;
     }
-    /// Asks for layout, because the current widget's measured size may have changed. Widgets call this from
-    /// [`Widget::input`]. Layout implies a redraw. (Handlers can call [`Gui::request_layout`] instead.)
-    pub fn request_layout(&mut self) {
+    /// Asks for layout, because the current widget's measured size may have changed. Widgets call this through
+    /// [`InputContext::request_layout`], and handlers call [`Gui::request_layout`]. Layout implies a redraw.
+    pub(crate) fn request_layout(&mut self) {
         self.layout = true;
     }
     /// Asks for the current widget's [`reveal_rect`](Widget::reveal_rect), such as a text field's caret, to be scrolled
-    /// into view in the scroll areas around it, after the next layout. Widgets call this from [`Widget::input`].
-    pub fn request_reveal(&mut self) {
+    /// into view in the scroll areas around it, after the next layout. Widgets call this through
+    /// [`InputContext::request_reveal`], and handlers call [`Gui::reveal`].
+    pub(crate) fn request_reveal(&mut self) {
         if let Some(current) = self.current {
             self.reveal = Some(current.node);
         }

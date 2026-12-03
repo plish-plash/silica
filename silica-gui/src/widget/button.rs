@@ -1,6 +1,6 @@
 use std::{marker::PhantomData, rc::Rc};
 
-use crate::{render::GuiRenderer, *};
+use crate::*;
 
 /// What a button is for, which decides how the theme draws it.
 ///
@@ -449,12 +449,12 @@ impl Button {
     }
     /// Does what activating the button does: calls its handler, after switching a toggle button, or selects it in its
     /// group.
-    fn activate(&mut self, executor: &mut EventExecutor) {
+    fn activate(&mut self, context: &mut InputContext) {
         match &self.on_clicked {
-            ButtonEvent::Normal(event) => executor.queue(event, ()),
+            ButtonEvent::Normal(event) => context.queue(event, ()),
             ButtonEvent::Toggle(event) => {
                 self.toggled = !self.toggled;
-                executor.queue(event, self.toggled);
+                context.queue(event, self.toggled);
             }
             ButtonEvent::Exclusive(group, index) => {
                 if !self.toggled || group.allow_deselect {
@@ -462,12 +462,12 @@ impl Button {
                     let index = *index;
                     self.set_toggled(!self.toggled);
                     let param = if self.toggled {
-                        executor.queue(&group.deselect_others, (group.clone(), index));
+                        context.queue(&group.deselect_others, (group.clone(), index));
                         Some(index)
                     } else {
                         None
                     };
-                    executor.queue(&group.on_selected, param);
+                    context.queue(&group.on_selected, param);
                 }
             }
         }
@@ -508,13 +508,14 @@ impl Button {
     }
 }
 impl Widget for Button {
-    fn input(&mut self, input: &GuiInput, executor: &mut EventExecutor, area: &Area) -> InputAction {
+    fn input(&mut self, input: &GuiInput, context: &mut InputContext) -> InputAction {
+        let area = context.area();
         let state_input = self.state.handle_input(input, self.shortcut, area.content_rect);
         if state_input.changed {
-            executor.request_redraw();
+            context.request_redraw();
         }
         if state_input.clicked {
-            self.activate(executor);
+            self.activate(context);
         }
         // In an exclusive group, such as tabs, the arrow keys select the previous or next button.
         if let ButtonEvent::Exclusive(group, index) = &self.on_clicked
@@ -530,13 +531,15 @@ impl Widget for Button {
                 None
             };
             if let Some(step) = step {
-                executor.queue(&group.select_neighbor, (group.clone(), *index, step));
+                context.queue(&group.select_neighbor, (group.clone(), *index, step));
                 return InputAction::Block;
             }
         }
         state_input.action
     }
-    fn draw(&mut self, renderer: &mut GuiRenderer, area: &Area) {
+    fn draw(&mut self, context: &mut DrawContext) {
+        let area = context.area();
+        let renderer = context.renderer();
         renderer
             .theme()
             .draw_button(renderer, area.content_rect, self.button_style, self.toggled, self.state);
@@ -572,12 +575,11 @@ impl Widget for Button {
     fn accessibility_action(
         &mut self,
         request: &accessibility::accesskit::ActionRequest,
-        executor: &mut EventExecutor,
-        _area: &Area,
+        context: &mut InputContext,
     ) -> bool {
         if request.action == accessibility::accesskit::Action::Click && self.enabled() {
-            self.activate(executor);
-            executor.request_redraw();
+            self.activate(context);
+            context.request_redraw();
             true
         } else {
             false

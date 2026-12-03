@@ -434,16 +434,16 @@ fn double_click() {
     let clicks = Rc::new(RefCell::new(Vec::new()));
     struct Clicks(Rc<RefCell<Vec<u32>>>);
     impl Widget for Clicks {
-        fn measure(&mut self, _available_space: PhysicalSizeLimit, _scale: ScaleFactor) -> PhysicalSize {
+        fn measure(&mut self, _available_space: PhysicalSizeLimit, _context: &mut MeasureContext) -> PhysicalSize {
             PhysicalSize::new(10, 10)
         }
-        fn input(&mut self, input: &GuiInput, _executor: &mut EventExecutor, _area: &Area) -> InputAction {
+        fn input(&mut self, input: &GuiInput, _context: &mut InputContext) -> InputAction {
             if let InputKind::PointerDown { clicks, .. } = input.event {
                 self.0.borrow_mut().push(clicks);
             }
             InputAction::Pass
         }
-        fn draw(&mut self, _renderer: &mut render::GuiRenderer, _area: &Area) {}
+        fn draw(&mut self, _context: &mut DrawContext) {}
     }
     let widget = gui.create_widget(Style::default(), Clicks(clicks.clone()));
     column_gui(&mut gui, &[widget.into()]);
@@ -467,13 +467,14 @@ fn double_click() {
 fn cursor_comes_from_the_widget_under_the_pointer() {
     struct Text;
     impl Widget for Text {
-        fn measure(&mut self, _available_space: PhysicalSizeLimit, _scale: ScaleFactor) -> PhysicalSize {
+        fn measure(&mut self, _available_space: PhysicalSizeLimit, _context: &mut MeasureContext) -> PhysicalSize {
             PhysicalSize::new(20, 20)
         }
-        fn input(&mut self, input: &GuiInput, _executor: &mut EventExecutor, area: &Area) -> InputAction {
+        fn input(&mut self, input: &GuiInput, context: &mut InputContext) -> InputAction {
+            let area = context.area();
             Probe::block_over(input, area)
         }
-        fn draw(&mut self, _renderer: &mut render::GuiRenderer, _area: &Area) {}
+        fn draw(&mut self, _context: &mut DrawContext) {}
         fn cursor(&self, _pointer: PhysicalPoint, _area: &Area) -> CursorIcon {
             CursorIcon::Text
         }

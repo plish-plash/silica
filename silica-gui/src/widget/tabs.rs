@@ -3,7 +3,7 @@ use std::{
     rc::Rc,
 };
 
-use crate::{render::GuiRenderer, *};
+use crate::*;
 
 /// A group of buttons where at most one is on at a time, like radio buttons or tabs.
 ///
@@ -160,7 +160,7 @@ impl TabsBuilder {
 struct TabBar;
 
 impl Widget for TabBar {
-    fn draw(&mut self, _renderer: &mut GuiRenderer, _area: &Area) {}
+    fn draw(&mut self, _context: &mut DrawContext) {}
     fn accessibility(
         &self,
         node: &mut accessibility::accesskit::Node,

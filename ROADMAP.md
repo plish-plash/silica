@@ -244,29 +244,61 @@ These change callback signatures everywhere, so they come first.
 
 See ARCHITECTURE.md, Theming, for the target design, and DESIGN.md, Visual design language, for how themes should look.
 
-- [ ] Pass `Widget` methods a context argument, as `Widget::accessibility` already gets `AccessibilityContext`. Most methods take the same few arguments (`input`, `executor` and `area`, or `renderer` and `area`), so bundling them lets later additions (the theme's roles, the focus state) reach widgets without changing every widget's signature. Do it together with the role-based drawing below, which changes `draw` anyway, and before Phase 6 adds widgets.
+The tasks are grouped in the order they will be done, about one commit per group. The atlas tool comes before typed roles, so the built-in themes are generated in the new format rather than converted by hand; the roles work may still change the tool. Roles come before surfaces and metrics, which are kinds of role, and the redraw waits until everything it uses exists. Runtime switching and extensions come last, once the format is stable.
+
+### 1. Widget contexts
+
+- [x] Pass `Widget` methods a context argument, as `Widget::accessibility` already gets `AccessibilityContext`. Most methods took the same few arguments (`input`, `executor` and `area`, or `renderer` and `area`), so bundling them lets later additions (the theme's roles, the focus state) reach widgets without changing every widget's signature.
+  `measure` gets a `MeasureContext` (the scale and the theme), `input`, `wheel` and `accessibility_action` an `InputContext` (the area, the theme, and queuing and requests), and `draw` a `DrawContext` (the renderer and the area). `silica-layout`'s `LayoutWidget` has a `Context` type that its `measure` passes through to every widget.
+
+### 2. Templates and the atlas tool
+
+- [ ] Draw theme images as templates, coloring each part (highlight, fill, border, shadow) when drawing (DESIGN.md, Theme images). Until typed roles exist, the part colors are in the palette; they become color roles in group 3.
+- [ ] Write the atlas tool: it rasterizes a few SVG sources into a template atlas and its part of the theme file, and computes the part colors from a few base colors stepped in Oklch (as `button_colors.txt` describes, starting from the colors in `palette.png`, which can then go). Document it as optional. The light theme's button art already has an SVG source. The first version reproduces the current look.
+- [ ] Make nine-slices sharp on HiDPI screens (moved from Phase 4.3). First check whether one atlas for high scales, scaled down when drawing, looks good enough at 100%; if not, let themes ship an atlas for each scale and draw with the closest one.
+
+### 3. Typed roles
+
 - [ ] Replace the `Theme` trait methods for specific widgets (`draw_button(style, state)`) with typed roles of four kinds: color, surface, visual and metric. Visual roles have states (normal, hover, press, disabled, focused, toggled), and missing states are derived.
 - [ ] Fall back along the role name (`button.publish` → `button`).
+- [ ] Define a new theme file format for the above, document it, and generate the light and dark themes in it with the atlas tool.
+- [ ] Make buttons role-based (`button.confirm`, `button.delete`, or an app's own role) instead of using the closed `ButtonStyle` enum.
+- [ ] Add a default button role in the accent color, for the button Enter triggers.
+- [ ] Use the theme's foreground state colors so disabled buttons dim their labels. Remove `draw_gutter` or use it.
+
+### 4. Surfaces
+
+- [ ] Move the semantic color type out of `silica-layout` and into `silica-theme`. Replace `Style::background_color`, `border_color` and `border` with surface roles (`panel`, `popup`, `field`), drawn as nine-slices whose border is the node's border in layout. Make separators the only other source of borders. `silica-layout` then no longer depends on `silica-color`.
+- [ ] Remove the ways around the theme from UI-building APIs (`Color::Custom`, `LabelBuilder::color`). Keep literal colors only in APIs where the color is content (an image or swatch, for example).
+
+### 5. Metrics
+
+- [ ] Move hard-coded metrics into the theme: button minimum size, label font sizes, slider handle size, padding, gaps. Express them in a base grid unit, with one standard control height (DESIGN.md, Metrics).
+
+### 6. The built-in themes
+
+- [ ] Redraw the light and dark themes in the visual design language (DESIGN.md): raised controls, panels and popups, inset fields and tracks, rounded corners only on button-like widgets, no drop shadows. Draw the states it describes: hover lightens the fill, pressed is inset, disabled is flat, toggled on shows a pip in the text color, focus is an inner border in the accent color, and selection is an accent fill. Then try the focus border, the 28-pixel control height and the type scale, and settle them.
+- [ ] Replace Rubik with Inter (static Regular and Semibold), and define the type scale (`font.small`, `font.body`, `font.heading`, `font.title`).
+- [ ] Ship a light and a dark theme that are both complete, and check that they meet WCAG contrast ratios: 4.5:1 for text, and 3:1 for each control's border or background.
+
+### 7. Variants and switching
+
 - [ ] Give each theme a variant (`light` or `dark`), and let a theme come as a light and dark pair.
 - [ ] Switch themes at runtime with `Gui::set_theme`: validate the new theme against the app's role set (keeping the old theme on failure), then reshape all text and lay out again. Widgets hold roles, never values resolved from the theme.
 - [ ] Follow the system's light or dark preference in `silica-app` (winit's `Window::theme` and `ThemeChanged`), switching at runtime.
-- [ ] Fonts: a theme lists bundled font files, system font families, or both. Add the `system` cargo feature to `silica-theme`, and only with it (and when the host enables it) load system fonts and fall back to them for missing characters. Without it, loading a theme that names a system font fails with an error naming the font.
+
+### 8. Extensions and role sets
+
 - [ ] Theme extensions: apps load extension files on top of the base theme. A value can be a literal, a reference to another role, or a map of values for each variant.
 - [ ] Role sets: apps declare the roles they use, and theme loading fails with an error naming each missing role.
-- [ ] Define a new theme file format for the above, document it, and convert the light and dark themes.
-- [ ] Draw theme images as templates, coloring each part (highlight, fill, border, shadow) from color roles (DESIGN.md, Theme images).
-- [ ] Write the atlas tool: it rasterizes a few SVG sources into a template atlas and its part of the theme file. Document it as optional. The light theme's button art already has an SVG source.
-- [ ] Make nine-slices sharp on HiDPI screens (moved from Phase 4.3). First check whether one atlas for high scales, scaled down when drawing, looks good enough at 100%; if not, let themes ship an atlas for each scale and draw with the closest one.
-- [ ] Move hard-coded metrics into the theme: button minimum size, label font sizes, slider handle size, padding, gaps. Express them in a base grid unit, with one standard control height (DESIGN.md, Metrics).
-- [ ] Move the semantic color type out of `silica-layout` and into `silica-theme`. Replace `Style::background_color`, `border_color` and `border` with surface roles (`panel`, `popup`, `field`), drawn as nine-slices whose border is the node's border in layout. Make separators the only other source of borders. `silica-layout` then no longer depends on `silica-color`.
-- [ ] Remove the ways around the theme from UI-building APIs (`Color::Custom`, `LabelBuilder::color`). Keep literal colors only in APIs where the color is content (an image or swatch, for example).
-- [ ] Make buttons role-based (`button.confirm`, `button.delete`, or an app's own role) instead of using the closed `ButtonStyle` enum.
-- [ ] Use the theme's foreground state colors so disabled buttons dim their labels. Remove `draw_gutter` or use it.
+
+### 9. System fonts
+
+- [ ] Fonts: a theme lists bundled font files, system font families, or both. Add the `system` cargo feature to `silica-theme`, and only with it (and when the host enables it) load system fonts and fall back to them for missing characters. Without it, loading a theme that names a system font fails with an error naming the font.
+
+### 10. The custom widget guide
+
 - [ ] Write the custom widget guide (see ARCHITECTURE.md, Custom widgets), now that the `Widget` trait and theme API are stable.
-- [ ] Redraw the light and dark themes in the visual design language (DESIGN.md): raised controls, panels and popups, inset fields and tracks, rounded corners only on button-like widgets, no drop shadows. Draw the states it describes: hover lightens the fill, pressed is inset, disabled is flat, toggled on shows a pip in the text color, focus is an inner border in the accent color, and selection is an accent fill. Then try the focus border, the 28-pixel control height and the type scale, and settle them.
-- [ ] Add a default button role in the accent color, for the button Enter triggers.
-- [ ] Replace Rubik with Inter (static Regular and Semibold), and define the type scale (`font.small`, `font.body`, `font.heading`, `font.title`).
-- [ ] Ship a light and a dark theme that are both complete, and check that they meet WCAG contrast ratios: 4.5:1 for text, and 3:1 for each control's border or background.
 
 **Done when:** a new widget can be added and themed without touching the `Theme` trait, and no widget contains appearance constants.
 

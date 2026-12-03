@@ -31,15 +31,16 @@ pub trait Widget: Upcast + 'static {
     /// Returns the size of the widget's content in physical pixels, given the space available for the node's content
     /// box. The node is at least this size, and at least as large as its children.
     ///
-    /// Convert the widget's own logical sizes, such as a font size, with [`ToPhysical`] at `scale`. Text is shaped
-    /// at its physical size, so the text that is measured is the text that is drawn.
+    /// Convert the widget's own logical sizes, such as a font size, with [`ToPhysical`] at
+    /// [`context.scale()`](MeasureContext::scale). Text is shaped at its physical size, so the text that is measured is
+    /// the text that is drawn.
     ///
     /// - It is called once per layout pass, and must return the same result for the same input.
     /// - An axis may be [`Limit::Unbounded`], and the widget must still return a finite size for it.
     /// - The final area may be larger or smaller than the size returned here.
     ///
     /// The default returns zero, so the node's size comes from its style and children.
-    fn measure(&mut self, available_space: PhysicalSizeLimit, scale: ScaleFactor) -> PhysicalSize {
+    fn measure(&mut self, available_space: PhysicalSizeLimit, context: &mut MeasureContext) -> PhysicalSize {
         PhysicalSize::zero()
     }
     /// Called once per layout pass with the node's final area, unless the node is hidden. Cache anything that depends
@@ -49,18 +50,18 @@ pub trait Widget: Upcast + 'static {
     ///
     /// Called for every event routed through the tree, on every visible node, including events another widget has
     /// already consumed ([`GuiInput::blocked`]), so the widget can clear its hover state. Hit-test with
-    /// [`GuiInput::pointer_over`], against `area` (usually `area.content_rect`). Consuming a press of the primary
-    /// button captures the pointer until it is released (see [`Gui::handle_input`]). To run app code, queue an event on
-    /// `executor`. When the widget's appearance changes, call [`EventExecutor::request_redraw`], and when its measured
-    /// size may change, [`EventExecutor::request_layout`].
+    /// [`GuiInput::pointer_over`], against the widget's [`area`](InputContext::area) (usually its `content_rect`).
+    /// Consuming a press of the primary button captures the pointer until it is released (see [`Gui::handle_input`]).
+    /// To run app code, [queue](InputContext::queue) an event on `context`. When the widget's appearance changes, call
+    /// [`InputContext::request_redraw`], and when its measured size may change, [`InputContext::request_layout`].
     ///
     /// The default passes every event.
-    fn input(&mut self, input: &GuiInput, executor: &mut EventExecutor, area: &Area) -> InputAction {
+    fn input(&mut self, input: &GuiInput, context: &mut InputContext) -> InputAction {
         InputAction::Pass
     }
-    /// Draws the widget within `area`. Called every frame for visible nodes, after the node's background and border and
-    /// before its children.
-    fn draw(&mut self, renderer: &mut GuiRenderer, area: &Area);
+    /// Draws the widget within its [`area`](DrawContext::area). Called every frame for visible nodes, after the node's
+    /// background and border and before its children.
+    fn draw(&mut self, context: &mut DrawContext);
     /// For a widget that scrolls its children, the offset to move them by. The children are then clipped to
     /// `area.content_rect`, both when drawing and for pointer input. Offsets and clips of nested scroll areas combine.
     ///
@@ -73,7 +74,7 @@ pub trait Widget: Upcast + 'static {
     ///
     /// Called after [`input`](Self::input), on the topmost widget that consumed the wheel event, then on its ancestors.
     /// The default returns `false`.
-    fn wheel(&mut self, delta: WheelDelta, executor: &mut EventExecutor, area: &Area) -> bool {
+    fn wheel(&mut self, delta: WheelDelta, context: &mut InputContext) -> bool {
         false
     }
     /// Describes the widget to assistive technology, by filling in `node`: its role, its name if it has one that
@@ -95,7 +96,7 @@ pub trait Widget: Upcast + 'static {
     ) {
     }
     /// Performs an action that assistive technology requested, such as
-    /// [`Click`](accessibility::accesskit::Action::Click) for a button. Queue events and request redraws on `executor`,
+    /// [`Click`](accessibility::accesskit::Action::Click) for a button. Queue events and request redraws on `context`,
     /// as in [`input`](Self::input). Returns whether the widget handled it.
     ///
     /// Only actions the widget declared in [`accessibility`](Self::accessibility) are requested.
@@ -103,8 +104,7 @@ pub trait Widget: Upcast + 'static {
     fn accessibility_action(
         &mut self,
         request: &accessibility::accesskit::ActionRequest,
-        executor: &mut EventExecutor,
-        area: &Area,
+        context: &mut InputContext,
     ) -> bool {
         false
     }
@@ -120,7 +120,7 @@ pub trait Widget: Upcast + 'static {
     /// nothing.
     fn focus_changed(&mut self, focused: bool) {}
     /// The part of the widget to scroll into view when it is focused from the keyboard or asks for it with
-    /// [`EventExecutor::request_reveal`], in the same coordinates as `area`. The default is the content box.
+    /// [`InputContext::request_reveal`], in the same coordinates as `area`. The default is the content box.
     fn reveal_rect(&self, area: &Area) -> PhysicalRect {
         area.content_rect
     }
@@ -158,8 +158,9 @@ impl<T: Widget> Upcast for T {
     }
 }
 impl LayoutWidget for Box<dyn Widget> {
-    fn measure(&mut self, available_space: PhysicalSizeLimit, scale: ScaleFactor) -> PhysicalSize {
-        Widget::measure(self.as_mut(), available_space, scale)
+    type Context = MeasureContext;
+    fn measure(&mut self, available_space: PhysicalSizeLimit, context: &mut MeasureContext) -> PhysicalSize {
+        Widget::measure(self.as_mut(), available_space, context)
     }
     fn layout(&mut self, area: &Area) {
         Widget::layout(self.as_mut(), area)
@@ -275,10 +276,11 @@ impl Default for Separator {
     }
 }
 impl Widget for Separator {
-    fn draw(&mut self, renderer: &mut GuiRenderer, area: &Area) {
-        let color = renderer.theme().color(self.0);
-        renderer.draw_theme_quad(render::Quad {
-            rect: area.content_rect.to_box2d(),
+    fn draw(&mut self, context: &mut DrawContext) {
+        let color = context.theme().color(self.0);
+        let rect = context.area().content_rect.to_box2d();
+        context.renderer().draw_theme_quad(render::Quad {
+            rect,
             uv: GuiRenderer::UV_WHITE,
             color,
         });
