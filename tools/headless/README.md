@@ -52,7 +52,6 @@ Cargo workspace and builds offline. It needs `at-spi2-core` (for `at-spi2-regist
 
 Give each command a moment (0.2 s is enough) before the next one or a screenshot, so the example has drawn the frame.
 
-- The examples load their theme by a path relative to the current directory, so run them from the workspace root.
 - Stop examples with `pkill -x gallery`, not `pkill -f`, which also matches the shell that runs it.
 - `start.sh` keeps an idle `wtype` running. A `wtype` keyboard only exists while `wtype` runs, and without a second one
   the window would get keyboard focus with the key already held, which winit doesn't report as a press.

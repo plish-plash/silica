@@ -1,5 +1,5 @@
-//! Loading assets that apps bundle (themes, fonts, images, YAML) from directories, and from zip archives with the
-//! `zip` cargo feature.
+//! Loading assets that apps bundle (themes, fonts, images, YAML) from directories, from memory (bytes embedded with
+//! `include_bytes!` or fetched by the app), and from zip archives with the `zip` cargo feature.
 //!
 //! An [`AssetSource`] opens files by a `/`-separated path relative to its root. The `load_*` functions read a file
 //! from any source and convert it, and every error is an [`AssetError`] naming the source and the path.
@@ -38,6 +38,8 @@
 mod image;
 
 use std::{
+    borrow::Cow,
+    collections::BTreeMap,
     error::Error,
     fmt::Display,
     fs::File,
@@ -164,6 +166,71 @@ impl AssetSource for DirectorySource {
     }
 }
 
+/// Assets held in memory: bytes embedded in the program with `include_bytes!`, or fetched by the app (on the web, for
+/// example).
+///
+/// ```
+/// use silica_asset::{MemorySource, load_string};
+///
+/// let mut source = MemorySource::new("built-in theme")
+///     .with("config.yaml", b"fonts: []".as_slice())
+///     .with("fonts/readme.txt", b"No fonts.".as_slice());
+/// assert_eq!(load_string(&mut source, "config.yaml")?, "fonts: []");
+/// # Ok::<(), silica_asset::AssetError>(())
+/// ```
+#[derive(Debug)]
+pub struct MemorySource {
+    name: String,
+    files: BTreeMap<String, Cow<'static, [u8]>>,
+}
+
+impl MemorySource {
+    /// An empty source. `name` names it in errors.
+    pub fn new(name: impl Into<String>) -> Self {
+        MemorySource {
+            name: name.into(),
+            files: BTreeMap::new(),
+        }
+    }
+    /// Adds a file at `path` (`/`-separated, relative to the root) with the contents `data`, replacing any file at that
+    /// path. Static data, such as from `include_bytes!`, isn't copied.
+    pub fn with(mut self, path: impl Into<String>, data: impl Into<Cow<'static, [u8]>>) -> Self {
+        self.insert(path, data);
+        self
+    }
+    /// Adds a file, like [`with`](Self::with).
+    pub fn insert(&mut self, path: impl Into<String>, data: impl Into<Cow<'static, [u8]>>) {
+        self.files.insert(path.into(), data.into());
+    }
+}
+impl Display for MemorySource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.name.fmt(f)
+    }
+}
+impl AssetSource for MemorySource {
+    type Reader<'a> = std::io::Cursor<&'a [u8]>;
+    fn load(&mut self, path: &AssetPath) -> Result<BufReader<Self::Reader<'_>>> {
+        let data = self.files.get(path).ok_or_else(|| {
+            AssetError::with_path(&self.name, path, IoError::new(ErrorKind::NotFound, "no such file"))
+        })?;
+        Ok(BufReader::new(std::io::Cursor::new(data.as_ref())))
+    }
+    /// Lists the files directly in the directory `path`, like a [`DirectorySource`].
+    fn read_directory(&self, path: &AssetPath) -> Result<Vec<String>> {
+        let prefix = match path.trim_end_matches('/') {
+            "" => String::new(),
+            directory => format!("{directory}/"),
+        };
+        Ok(self
+            .files
+            .keys()
+            .filter(|file| file.strip_prefix(&prefix).is_some_and(|name| !name.contains('/')))
+            .cloned()
+            .collect())
+    }
+}
+
 /// Loads assets from a zip archive on disk. Requires the `zip` cargo feature.
 #[cfg(feature = "zip")]
 #[derive(Debug)]
@@ -282,4 +349,26 @@ pub fn load_image<S: AssetSource>(asset_source: &mut S, path: &AssetPath) -> Res
         };
         AssetError::with_path(asset_source, path, error)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn memory_source() {
+        let mut source = MemorySource::new("memory")
+            .with("a.txt", b"a".as_slice())
+            .with("dir/b.txt", b"b".as_slice())
+            .with("dir/sub/c.txt", b"c".as_slice());
+        source.insert("dir/d.txt", vec![b'd']);
+        assert_eq!(load_string(&mut source, "dir/b.txt").unwrap(), "b");
+        assert_eq!(source.read_directory("").unwrap(), ["a.txt"]);
+        assert_eq!(source.read_directory("dir/").unwrap(), ["dir/b.txt", "dir/d.txt"]);
+        let error = load_bytes(&mut source, "missing.txt").unwrap_err();
+        assert!(
+            error.to_string().contains("memory") && error.to_string().contains("missing.txt"),
+            "{error}"
+        );
+    }
 }

@@ -8,14 +8,20 @@
 //! The theme format is described in the docs of [`StandardTheme`]. It will be replaced when themes move to typed roles
 //! (DESIGN.md, Theming, and ROADMAP Phase 5).
 //!
+//! The light and dark themes are built in ([`StandardTheme::light`], [`StandardTheme::dark`]): they are embedded in the
+//! program, so apps need no theme files and nothing is read from the system. Their files are in this crate's `themes`
+//! directory.
+//!
 //! # Example
 //!
 //! ```no_run
 //! use silica_asset::DirectorySource;
 //! use silica_theme::StandardTheme;
 //!
-//! let theme = StandardTheme::load(&mut DirectorySource::new("theme/light_theme".into()))?;
-//! println!("background: {:?}", theme.palette().background_color);
+//! let built_in = StandardTheme::light();
+//! println!("background: {:?}", built_in.palette().background_color);
+//! // A theme of the app's own, from a directory.
+//! let custom = StandardTheme::load(&mut DirectorySource::new("assets/theme".into()))?;
 //! # Ok::<(), silica_asset::AssetError>(())
 //! ```
 
@@ -31,7 +37,7 @@ use std::{
 pub use cosmic_text;
 use euclid::{Box2D, SideOffsets2D};
 use serde::Deserialize;
-use silica_asset::{AssetError, AssetSource, Image};
+use silica_asset::{AssetError, AssetSource, Image, MemorySource};
 use silica_color::Rgba;
 
 /// A rectangle in a theme's atlas, in pixels: `min` is inclusive and `max` exclusive.
@@ -177,7 +183,34 @@ pub struct StandardTheme {
     dropdown_arrow: AtlasRect,
 }
 
+/// The font of the built-in themes, embedded once for both.
+const BUILT_IN_FONT: &[u8] = include_bytes!("../themes/Rubik-Light.ttf");
+
 impl StandardTheme {
+    /// The built-in light theme. It is embedded in the program, so it needs no files and reads nothing from the
+    /// system.
+    pub fn light() -> Self {
+        Self::built_in(
+            "built-in light theme",
+            include_bytes!("../themes/light/config.yaml"),
+            include_bytes!("../themes/light/theme.png"),
+        )
+    }
+    /// The built-in dark theme. Like [`light`](Self::light), it needs no files.
+    pub fn dark() -> Self {
+        Self::built_in(
+            "built-in dark theme",
+            include_bytes!("../themes/dark/config.yaml"),
+            include_bytes!("../themes/dark/theme.png"),
+        )
+    }
+    fn built_in(name: &str, config: &'static [u8], atlas: &'static [u8]) -> Self {
+        let mut source = MemorySource::new(name)
+            .with("config.yaml", config)
+            .with("theme.png", atlas)
+            .with("Rubik-Light.ttf", BUILT_IN_FONT);
+        Self::load(&mut source).unwrap_or_else(|error| panic!("the {name} is invalid: {error}"))
+    }
     /// Loads a theme from `asset_source`, whose root holds `config.yaml`.
     ///
     /// # Errors
@@ -306,26 +339,22 @@ mod tests {
 
     use super::*;
 
-    fn theme_dir(name: &str) -> DirectorySource {
-        DirectorySource::new(
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../theme")
-                .join(name),
-        )
-    }
-
     #[test]
-    fn load_bundled_themes() {
-        for name in ["light_theme", "dark_theme"] {
-            let theme = StandardTheme::load(&mut theme_dir(name)).unwrap_or_else(|e| panic!("{e}"));
+    fn built_in_themes() {
+        for theme in [StandardTheme::light(), StandardTheme::dark()] {
             assert!(theme.atlas().width() > 0);
             assert!(theme.font_system().borrow_mut().db().faces().count() > 0);
         }
+        assert_ne!(
+            StandardTheme::light().palette().background_color,
+            StandardTheme::dark().palette().background_color
+        );
     }
 
     #[test]
     fn missing_theme_names_the_file() {
-        let error = StandardTheme::load(&mut theme_dir("no_such_theme")).err().unwrap();
+        let mut source = DirectorySource::new("no_such_theme".into());
+        let error = StandardTheme::load(&mut source).err().unwrap();
         assert!(error.to_string().contains("config.yaml"), "{error}");
     }
 }

@@ -1,12 +1,9 @@
 //! The app that [`run`](crate::run) runs: a window that shows a GUI, and the event loop that drives it.
 
-use std::{path::PathBuf, rc::Rc, sync::Arc};
+use std::{rc::Rc, sync::Arc};
 
-use silica_asset::DirectorySource;
-use silica_gui::{
-    CursorIcon, EventExecutor, Gui, NodeId, PhysicalPoint, PhysicalRect, render::GuiResources, theme::StandardTheme,
-};
-use silica_wgpu::{Context, SurfaceSize, wgpu};
+use silica_gui::{CursorIcon, EventExecutor, Gui, NodeId, PhysicalPoint, PhysicalRect, Theme, render::GuiResources};
+use silica_wgpu::{TargetSize, wgpu};
 use winit::{
     application::ApplicationHandler,
     dpi::{PhysicalPosition, PhysicalSize},
@@ -16,7 +13,7 @@ use winit::{
     window::{Window, WindowAttributes, WindowId},
 };
 
-use crate::{SystemClipboard, input_events, winit_cursor};
+use crate::{SystemClipboard, input_events, surface::Surface, winit_cursor};
 
 /// What to do after handling an event. Later variants take precedence when combining requests.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -28,7 +25,7 @@ enum Request {
 
 /// What [`run`](crate::run) needs to start the app once the event loop has started.
 pub(crate) struct Start<A> {
-    pub theme: PathBuf,
+    pub theme: Rc<dyn Theme>,
     pub state: A,
     pub build: Box<dyn FnOnce(&mut Gui) -> NodeId>,
 }
@@ -36,13 +33,12 @@ pub(crate) struct Start<A> {
 /// A window that shows a GUI, with app state of type `A` that event handlers reach with
 /// [`EventContext::app`](silica_gui::EventContext::app).
 ///
-/// The fields are in drop order: the program may crash on exit if the window is dropped before the surface, which the
-/// context owns.
+/// The fields are in drop order: the program may crash on exit if the window is dropped before its surface.
 struct App<A> {
     gui: Gui,
     resources: GuiResources,
     state: A,
-    context: Context,
+    surface: Surface,
     accessibility: accesskit_winit::Adapter,
     window: Arc<Window>,
     cursor: CursorIcon,
@@ -64,13 +60,11 @@ impl<A: 'static> App<A> {
         let accessibility = accesskit_winit::Adapter::with_event_loop_proxy(event_loop, &window, proxy);
         window.set_visible(window_attributes.visible);
         let size = window.inner_size();
-        let size = SurfaceSize::new(size.width, size.height);
-        let context = Context::init(Box::new(event_loop.owned_display_handle()), window.clone(), size);
+        let size = TargetSize::new(size.width, size.height);
+        let surface = Surface::init(Box::new(event_loop.owned_display_handle()), window.clone(), size);
 
-        let resources = GuiResources::new(&context);
-        let theme =
-            StandardTheme::load(&mut DirectorySource::new(start.theme)).unwrap_or_else(|error| panic!("{error}"));
-        let mut gui = Gui::new(Rc::new(theme));
+        let resources = GuiResources::new(surface.gpu(), surface.surface_format());
+        let mut gui = Gui::new(start.theme);
         gui.set_scale_factor(window.scale_factor() as f32);
         gui.set_clipboard(Box::new(SystemClipboard::new()));
         let root = (start.build)(&mut gui);
@@ -79,7 +73,7 @@ impl<A: 'static> App<A> {
             gui,
             resources,
             state: start.state,
-            context,
+            surface,
             accessibility,
             window,
             cursor: CursorIcon::Default,
@@ -91,11 +85,11 @@ impl<A: 'static> App<A> {
         app.window.request_redraw();
         app
     }
-    fn resize(&mut self, size: SurfaceSize) {
-        self.context.resize(size);
+    fn resize(&mut self, size: TargetSize) {
+        self.surface.resize(size);
         self.gui
             .set_area(PhysicalRect::new(PhysicalPoint::origin(), size.to_i32().cast_unit()));
-        self.resources.surface_resize(&self.context, size);
+        self.resources.resize(self.surface.gpu(), size);
     }
     /// Runs the events raised by input or an accessibility action, applies the cursor and the input method, and says
     /// what to do next.
@@ -136,12 +130,13 @@ impl<A: 'static> App<A> {
     }
     /// Draws a frame and presents it, then gives assistive technology the new tree.
     fn render(&mut self) -> Request {
-        let Some(frame) = self.context.get_surface_texture(&self.window) else {
+        let Some(frame) = self.surface.get_surface_texture(&self.window) else {
             return Request::Redraw;
         };
         let view = frame.texture.create_view(&wgpu::TextureViewDescriptor::default());
+        self.gui.prepare(self.surface.gpu(), &mut self.resources);
         let mut encoder = self
-            .context
+            .surface
             .device()
             .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
         let background_color = self.gui.background_color();
@@ -166,11 +161,11 @@ impl<A: 'static> App<A> {
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        self.gui.render(&self.context, &mut pass, &mut self.resources);
+        self.gui.render(&self.resources, &mut pass);
         drop(pass);
-        self.context.queue().submit([encoder.finish()]);
+        self.surface.queue().submit([encoder.finish()]);
         self.window.pre_present_notify();
-        self.context.queue().present(frame);
+        self.surface.queue().present(frame);
         // Layout may have moved the caret.
         self.update_ime();
         let gui = &self.gui;
@@ -245,7 +240,7 @@ impl<A: 'static> ApplicationHandler<accesskit_winit::Event> for Runner<A> {
         match &event {
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::Resized(size) => {
-                app.resize(SurfaceSize::new(size.width, size.height));
+                app.resize(TargetSize::new(size.width, size.height));
                 app.window.request_redraw();
             }
             WindowEvent::ScaleFactorChanged { scale_factor, .. } => {

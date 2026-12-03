@@ -2,10 +2,10 @@
 //! theming and rendering.
 //!
 //! `silica-gui` doesn't depend on a windowing library. The host converts its input events into [`InputEvent`]s,
-//! runs the events that widgets queue, and calls [`Gui::render`] inside a wgpu render pass. `silica-app` is a
-//! ready-made host for desktop apps, and a game engine can be a host too. This crate re-exports `silica-color` and
-//! `silica-layout`, so `use silica_gui::*` is all an app usually needs. See DESIGN.md in the repository for the
-//! principles behind the API.
+//! runs the events that widgets queue, and renders the GUI with its own wgpu device (see [Embedding](#embedding)).
+//! `silica-app` is a ready-made host for desktop apps, and a game engine can be a host too. This crate re-exports
+//! `silica-color` and `silica-layout`, so `use silica_gui::*` is all an app usually needs. See DESIGN.md in the
+//! repository for the principles behind the API.
 //!
 //! # Concepts
 //!
@@ -22,9 +22,10 @@
 //! - **Deferred events.** Widgets never call app code while input is being routed. They queue [`EventFn`]s on an
 //!   [`EventExecutor`], and the host runs them afterwards with [`EventExecutor::execute`]. Handlers get an
 //!   [`EventContext`] with mutable access to the [`Gui`] and to app state.
+//! - **Accessibility.** Widgets describe themselves to assistive technology; see [`accessibility`].
 //! - **Theming.** Widgets don't choose colors or images; the [`Theme`] draws them, and colors are semantic
-//!   ([`Color::Foreground`], ...). [`theme::StandardTheme`] (from `silica-theme`) loads a theme from any asset source,
-//!   without a GPU device.
+//!   ([`Color::Foreground`], ...). [`theme::StandardTheme`] (from `silica-theme`) has built-in light and dark themes,
+//!   and loads others from any asset source, without a GPU device.
 //!
 //! # Example
 //!
@@ -54,6 +55,47 @@
 //! }
 //! ```
 
+//!
+//! # Embedding
+//!
+//! A host that owns the window, the GPU device and the render loop, such as a game engine, uses a [`Gui`] directly.
+//! `silica-app` is itself a host that does the same; the `embed` example in `silica-app` shows a minimal one.
+//!
+//! **The host owns** the window, the event loop, the wgpu device and queue, the frame, the render pass and timing.
+//! Silica never blocks, never starts threads and never takes over the event loop. **Silica owns** the tree, layout,
+//! input routing, focus, its own GPU resources ([`GuiResources`](render::GuiResources)) and its accessibility tree.
+//!
+//! **Setting up:**
+//!
+//! 1. Create a [`Gui`] with a theme. A built-in theme ([`theme::StandardTheme::light`]) needs no files; to bundle a
+//!    theme of your own without files, load it from a `silica_asset::MemorySource`.
+//! 2. Create [`GuiResources`](render::GuiResources) with the borrowed device and queue ([`silica_wgpu::Gpu`]) and the
+//!    format of the target the GUI is drawn into. The format may be sRGB or not.
+//! 3. Tell the `Gui` the area it covers ([`Gui::set_area`]) and the scale factor ([`Gui::set_scale_factor`]), and the
+//!    resources the target's size ([`GuiResources::resize`](render::GuiResources::resize)), now and whenever they
+//!    change.
+//!
+//! **On each input event**, the host:
+//!
+//! 1. converts it into an [`InputEvent`] (`silica_app::input_events` does this for winit) and passes it to
+//!    [`Gui::handle_input`];
+//! 2. uses the event itself if `handle_input` returns it, because no widget consumed it (a click that missed the GUI,
+//!    for example);
+//! 3. runs the returned [`EventExecutor`] with its application state ([`EventExecutor::execute`]), which handlers reach
+//!    with [`EventContext::app`];
+//! 4. asks [`Gui::needs_redraw`] whether a frame is needed. App code that changes the GUI at other times (on a timer or
+//!    an async result) asks too.
+//!
+//! **On each frame**, the host calls [`Gui::prepare`] before beginning its render pass (it lays out the GUI and
+//! uploads what it draws), draws its scene, then calls [`Gui::render`] in the same pass, so the GUI is drawn on top.
+//!
+//! **Optionally**, the host applies [`Gui::cursor`], enables its input method while [`Gui::text_input_area`] is
+//! `Some`, installs a system clipboard ([`Gui::set_clipboard`]; the default is private to the GUI), and gives
+//! [`Gui::accessibility_tree`] to AccessKit.
+//!
+//! **Self-contained.** An embedded app takes nothing from the system: with a built-in or embedded theme and its
+//! bundled fonts, silica reads no files, settings or fonts of the system.
+
 #![warn(missing_docs)]
 
 /// Accessibility: the tree that assistive technology reads, built from the widget tree, and the actions it requests.
@@ -81,7 +123,7 @@ pub use silica_layout::*;
 /// Theme data, re-exported for [`StandardTheme`](theme::StandardTheme) and the theme's value types.
 pub use silica_theme;
 pub use silica_theme::FontSystem;
-use silica_wgpu::{Context, ImmediateBatcher, Texture, draw::draw_border, wgpu};
+use silica_wgpu::{Gpu, Texture, draw::draw_border, wgpu};
 use slotmap::{SecondaryMap, SlotMap, new_key_type};
 
 use crate::render::{GuiRenderer, ScrollRegion};
@@ -599,7 +641,7 @@ pub struct Gui {
     scale: ScaleFactor,
     needs_layout: bool,
     needs_redraw: bool,
-    batcher: Option<ImmediateBatcher<render::Quad>>,
+    frame: Option<render::Frame>,
     theme_texture: Option<Texture>,
     exit_requested: bool,
 }
@@ -634,7 +676,7 @@ impl Gui {
             scale: ScaleFactor::identity(),
             needs_layout: false,
             needs_redraw: true,
-            batcher: None,
+            frame: None,
             theme_texture: None,
             exit_requested: false,
         }
@@ -1087,38 +1129,42 @@ impl Gui {
             renderer.theme().draw_focus_indicator(renderer, rect);
         }
     }
-    /// Lays out the tree if needed, then draws the root and the popups into `pass`.
+    /// Prepares a frame, outside any render pass: lays out the tree if needed, then records the drawing of the root
+    /// and the popups and uploads it, for [`render`](Self::render) to draw.
     ///
-    /// `resources` must be kept up to date with the surface size. The first call uploads the theme's atlas to a texture
-    /// created with `resources`' [`TextureConfig`](silica_wgpu::TextureConfig), so always render a `Gui` with
-    /// resources for the same device.
-    pub fn render(&mut self, context: &Context, pass: &mut wgpu::RenderPass, resources: &mut render::GuiResources) {
+    /// `resources` must be for the render target the frame is drawn into, and kept up to date with its size (see
+    /// [`GuiResources::resize`](render::GuiResources::resize)). The first call uploads the theme's atlas with `gpu`, so
+    /// always use a `Gui` with the same device.
+    pub fn prepare(&mut self, gpu: Gpu, resources: &mut render::GuiResources) {
         self.layout();
-        let batcher = self.batcher.take().unwrap_or_else(|| ImmediateBatcher::new(context));
         let theme_texture = self
             .theme_texture
-            .get_or_insert_with(|| resources.upload_image(context, self.theme.atlas()))
+            .get_or_insert_with(|| resources.upload_image(gpu, self.theme.atlas()))
+            .bind_group()
             .clone();
-        let mut renderer = GuiRenderer {
-            theme: self.theme.clone(),
-            theme_texture,
-            resources,
-            batcher,
-            context,
-            pass,
-            scroll: Vec::new(),
-            scale: self.scale,
-        };
         let focus = self
             .focused
             .filter(|id| self.focus_visible && self.is_focusable(*id) && self.is_shown(*id));
+        let frame = self.frame.get_or_insert_with(|| render::Frame::new(gpu));
+        let mut renderer = GuiRenderer::new(self.theme.clone(), theme_texture, gpu, resources, frame, self.scale);
         Self::render_node(self.root, &mut self.nodes, &self.children, &mut renderer, focus);
         for popup in self.popups.iter() {
             Self::render_node(popup.node, &mut self.nodes, &self.children, &mut renderer, focus);
         }
-        renderer.finish();
-        self.batcher = Some(renderer.batcher);
+        frame.upload(gpu);
         self.needs_redraw = false;
+    }
+    /// Draws the frame that [`prepare`](Self::prepare) prepared into `pass`, which the host has begun on the render
+    /// target that `resources` are for. Draws nothing before the first `prepare`.
+    ///
+    /// The GUI draws over what is already in the target, so a host can draw its scene first. It sets its own pipeline
+    /// and scissor rectangle; afterwards, the scissor rectangle covers the whole target.
+    pub fn render(&self, resources: &render::GuiResources, pass: &mut wgpu::RenderPass) {
+        if let Some(frame) = &self.frame {
+            frame.render(resources, pass);
+            let size = resources.size();
+            pass.set_scissor_rect(0, 0, size.width, size.height);
+        }
     }
 
     /// If the children of `node` are clipped to its content box, the offset they are moved by: the scroll offset of a

@@ -9,6 +9,4 @@ repository.workspace = true
 silica-color.workspace = true
 bytemuck.workspace = true
 euclid = { workspace = true, features = ["bytemuck"] }
-log.workspace = true
-pollster.workspace = true
 wgpu.workspace = true

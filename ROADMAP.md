@@ -221,14 +221,20 @@ These change callback signatures everywhere, so they come first.
   `TextFieldBuilder::multi_line(rows)`: Enter starts a new line, the text wraps to the field's width, Up and Down move between lines, and the field is at least `rows` lines tall and grows with its text. In a scroll area, the scroll area follows the caret: widgets can ask for their `Widget::reveal_rect` to be scrolled into view with `EventExecutor::request_reveal`, which scroll areas handle in `Widget::scroll_to_reveal`. Keyboard focus changes use the same mechanism, which closes the 4.4 gap.
 
 ### 4.7 Embedding API
-- [ ] Let `Gui` render with a borrowed device, queue and target format, instead of a `silica_wgpu::Context` that owns the window surface. Split rendering into a prepare step (outside the render pass) and a render step (inside it).
-- [ ] Move `Context` (which owns the surface) out of `silica-wgpu` and into `silica-app`, and remove the blocking `pollster` start-up from the core crates.
-- [ ] Add a memory asset source to `silica-asset`, so apps can load themes and fonts from embedded or prefetched bytes. This also removes the last obstacle to building for the web.
-- [ ] Built-in themes: embed the light and dark themes in `silica-theme` with `include_bytes!`, so apps (and the examples) need no theme files. The examples then no longer have to run from the workspace root.
-- [ ] Document the embedding contract: who owns the render pass, how unhandled input is returned, how the game asks for redraws, and how to stay self-contained (a built-in or embedded theme, bundled fonts, and `silica-theme` without the `system` feature).
-- [ ] Keep at least one embedding example in silica (a colored wgpu scene with a GUI overlay), so embedding is tested without the game.
+- [x] Let `Gui` render with a borrowed device, queue and target format, instead of a `silica_wgpu::Context` that owns the window surface. Split rendering into a prepare step (outside the render pass) and a render step (inside it).
+  `GuiResources::new(gpu, format)` with a borrowed `silica_wgpu::Gpu { device, queue }`, `Gui::prepare(gpu, &mut resources)` before the pass and `Gui::render(&resources, &mut pass)` inside it. Prepare records commands (quad runs per texture, text, scissor changes) and uploads all quads at once; widgets draw text with `GuiRenderer::draw_text`, and the `Gui` pools the glyphon text renderers. Targets that aren't sRGB, as games often use, get the same colors: the quad shader encodes sRGB and glyphon uses its `Web` color mode (checked on an `Rgba8Unorm` surface in headless sway). Float (HDR) targets are taken to be linear. A render test of glyphon's color modes showed that the mode only decides whether the text color is converted to linear (`Accurate`, for sRGB targets) or passed through (`Web`, for targets that store gamma); blending is linear exactly when the target is sRGB.
+- [x] Move `Context` (which owns the surface) out of `silica-wgpu` and into `silica-app`, and remove the blocking `pollster` start-up from the core crates.
+  It is the private `Surface` of `silica-app`, which now picks an sRGB format from the surface's capabilities rather than forcing the sRGB variant of the default (which fails where the variant isn't supported), and otherwise falls back to the default. `silica-wgpu` no longer depends on `pollster` or `log`, and its batchers, which nothing in silica used any more, are gone.
+- [x] Add a memory asset source to `silica-asset`, so apps can load themes and fonts from embedded or prefetched bytes. This also removes the last obstacle to building for the web.
+  `MemorySource`, holding static or owned bytes by path.
+- [x] Built-in themes: embed the light and dark themes in `silica-theme` with `include_bytes!`, so apps (and the examples) need no theme files. The examples then no longer have to run from the workspace root.
+  `StandardTheme::light()` and `dark()`. The theme files moved to `silica-theme/themes`, with the font, which both used, embedded once. `silica_app::run` takes a theme instead of a directory.
+- [x] Document the embedding contract: who owns the render pass, how unhandled input is returned, how the game asks for redraws, and how to stay self-contained (a built-in or embedded theme, bundled fonts, and `silica-theme` without the `system` feature).
+  In the `silica_gui` crate docs (Embedding), and DESIGN.md, Embedding.
+- [x] Keep at least one embedding example in silica (a colored wgpu scene with a GUI overlay), so embedding is tested without the game.
+  `silica-app`'s `embed` example: its own winit loop, device and surface (preferring a format that isn't sRGB), a triangle scene, and a GUI panel whose events change the host's state; clicks the GUI returns unhandled change the scene.
 
-**Done when:** every existing widget is keyboard-operable, exposed to AccessKit and correct at 150% scale, and the game runs on the new embedding API.
+**Done when:** every existing widget is keyboard-operable, exposed to AccessKit and correct at 150% scale, and an example shows the embedding API working with its own window, device and scene.
 
 ---
 

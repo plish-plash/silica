@@ -8,19 +8,14 @@ mod scroll;
 mod text;
 mod tree;
 
-use std::{cell::RefCell, path::Path, rc::Rc};
-
-use silica_asset::DirectorySource;
+use std::{cell::RefCell, rc::Rc};
 
 use crate::{theme::StandardTheme, *};
 
-/// The bundled light theme. Loading it reads the font and decodes the atlas, so it is loaded once per test thread.
+/// The built-in light theme. Loading it parses the font and decodes the atlas, so it is loaded once per test thread.
 fn theme() -> Rc<StandardTheme> {
     thread_local! {
-        static THEME: Rc<StandardTheme> = {
-            let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../theme/light_theme");
-            Rc::new(StandardTheme::load(&mut DirectorySource::new(path)).unwrap_or_else(|e| panic!("{e}")))
-        };
+        static THEME: Rc<StandardTheme> = Rc::new(StandardTheme::light());
     }
     THEME.with(Rc::clone)
 }

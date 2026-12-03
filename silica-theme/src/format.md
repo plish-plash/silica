@@ -6,7 +6,7 @@ A theme is a directory (or a zip archive, or a subdirectory of either) holding:
 - a texture atlas PNG with every image the theme draws;
 - the font files.
 
-`StandardTheme::load` reads it from any `silica_asset::AssetSource`. Paths inside `config.yaml` are relative to the theme's root. The `theme` directory of the repository has two complete themes, `light_theme` and `dark_theme`, which share an atlas layout.
+`StandardTheme::load` reads it from any `silica_asset::AssetSource`. Paths inside `config.yaml` are relative to the theme's root. The built-in themes (`StandardTheme::light` and `dark`) are complete examples of the format: their files are in the `themes` directory of `silica-theme`, and they share an atlas layout and a font.
 
 Loading fails if a file is missing, a key is missing or has the wrong type, or an image or nine-slice rectangle is empty or not inside the atlas, or a nine-slice's insets are larger than its rectangle.
 

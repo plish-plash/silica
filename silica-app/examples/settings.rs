@@ -1,6 +1,6 @@
 //! A realistic small app: a preferences window with two pages of settings.
 //!
-//! Run it from the workspace root, because it loads the theme by a relative path:
+//! Run it with:
 //!
 //! ```sh
 //! cargo run -p silica-app --example settings
@@ -20,7 +20,7 @@
 //! slider, and Space or Enter opens the dropdown and presses buttons.
 
 use silica_app::{Window, run};
-use silica_gui::*;
+use silica_gui::{theme::StandardTheme, *};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Language {
@@ -257,5 +257,10 @@ fn build_gui(gui: &mut Gui) -> NodeId {
 
 fn main() {
     let window_attributes = Window::default_attributes().with_title("Preferences");
-    run(window_attributes, "theme/light_theme", Settings::default(), build_gui);
+    run(
+        window_attributes,
+        StandardTheme::light(),
+        Settings::default(),
+        build_gui,
+    );
 }

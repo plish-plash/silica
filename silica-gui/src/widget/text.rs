@@ -1,6 +1,6 @@
 use euclid::SideOffsets2D;
 use glyphon::{
-    Attrs, Buffer, Metrics, Shaping, TextArea, TextBounds, TextRenderer,
+    Attrs, Buffer, Metrics, Shaping, TextArea, TextBounds,
     cosmic_text::{Action, Cursor, Edit, Editor, Motion, Selection, Wrap},
 };
 
@@ -155,7 +155,6 @@ pub struct TextField {
     /// The font size and line height in logical pixels. The buffer holds them in physical pixels, at `scale`.
     metrics: Metrics,
     scale: ScaleFactor,
-    text_renderer: Option<TextRenderer>,
     /// How far a single-line field's text is scrolled to the left, in physical pixels.
     scroll_x: f32,
     /// The width of the content box at the last layout.
@@ -214,7 +213,6 @@ impl TextField {
             editor: Editor::new(buffer),
             metrics,
             scale: ScaleFactor::identity(),
-            text_renderer: None,
             scroll_x: 0.0,
             view_width: 0.0,
             focused: false,
@@ -868,29 +866,22 @@ impl Widget for TextField {
             theme.draw_text_selection(renderer, *rect);
         }
         let default_color = glyphon::Color(theme.color(Color::Foreground).into());
-        let text_renderer = self
-            .text_renderer
-            .get_or_insert_with(|| renderer.create_text_renderer());
         self.editor.with_buffer(|buffer| {
-            renderer.prepare_text(
-                text_renderer,
-                [TextArea {
-                    buffer,
-                    left,
-                    top,
-                    scale: 1.0,
-                    bounds: TextBounds {
-                        left: content.min_x(),
-                        top: content.min_y(),
-                        right: content.max_x(),
-                        bottom: content.max_y(),
-                    },
-                    default_color,
-                    custom_glyphs: &[],
-                }],
-            );
+            renderer.draw_text([TextArea {
+                buffer,
+                left,
+                top,
+                scale: 1.0,
+                bounds: TextBounds {
+                    left: content.min_x(),
+                    top: content.min_y(),
+                    right: content.max_x(),
+                    bottom: content.max_y(),
+                },
+                default_color,
+                custom_glyphs: &[],
+            }]);
         });
-        renderer.draw_text(text_renderer);
         for (rect, _) in highlights.iter().filter(|(_, underline)| *underline) {
             theme.draw_caret(renderer, *rect);
         }

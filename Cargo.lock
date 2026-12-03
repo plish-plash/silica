@@ -2656,7 +2656,7 @@ dependencies = [
  "arboard",
  "euclid",
  "log",
- "silica-asset",
+ "pollster",
  "silica-gui",
  "silica-wgpu",
  "winit",
@@ -2731,8 +2731,6 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "euclid",
- "log",
- "pollster",
  "silica-color",
  "wgpu",
 ]

@@ -105,7 +105,7 @@ It's better to have fewer widgets that are complete (keyboard, accessibility, di
 | `silica-gui` | Widget tree, input routing, focus, events, the renderer (which draws theme roles and uploads theme images), built-in widgets. | color, layout, wgpu, theme | yes |
 | `silica-app` | The desktop app layer, built on winit: the window, the event loop and `run`, and the platform integration (input and input methods, cursor, clipboard, accessibility). Later also multiple windows, menus and dialogs (Phase 7). Its conversions from winit events are public, for other winit hosts. Enables system themes. | gui, wgpu, theme | no |
 
-> **Current state:** `silica-theme` holds the current theme format (`StandardTheme`) and the font system, but none of the role-based design below yet (Phase 5); the `Theme` trait that draws widgets is still in `silica-gui`. `silica-asset` has no memory source yet (Phase 4.7). `silica-layout` depends on `silica-color` because the semantic `Color` enum and the visual fields (`background_color`, `border_color`) live in its `Style`; these move to `silica-theme` in Phase 5. CI checks that the core crates build for wasm.
+> **Current state:** `silica-theme` holds the current theme format (`StandardTheme`) and the font system, but none of the role-based design below yet (Phase 5); the `Theme` trait that draws widgets is still in `silica-gui`. `silica-layout` depends on `silica-color` because the semantic `Color` enum and the visual fields (`background_color`, `border_color`) live in its `Style`; these move to `silica-theme` in Phase 5. CI checks that the core crates build for wasm.
 
 ---
 
@@ -238,7 +238,7 @@ Widgets don't call application code directly. They queue an event, and the host 
 - Quads are batched into one instanced pipeline, with a new draw call each time the texture changes. Text is drawn by glyphon.
 - Scroll areas clip and offset their subtree. Clip regions nest: each one is intersected with its parent's and with the render target.
 
-> **Current state:** there is no prepare step; `Gui::render` needs a `silica_wgpu::Context` that owns the window surface (Phase 4.7). Each label flushes the batcher and draws its own text.
+> **Current state:** as described. `Gui::prepare` records the frame as a list of commands (runs of quads that share a texture, text, scissor changes) and uploads the quads in one buffer; `Gui::render` replays them. Text renderers are pooled by the `Gui`, not owned by widgets. The target format may be sRGB or not: on a target that isn't, the quad shader encodes sRGB and glyphon uses its matching color mode.
 
 ### Theming
 A theme is data: a configuration file, a texture atlas and fonts, loaded from any `AssetSource` by `silica-theme`. `silica-theme` has no GPU types, so a `Gui` can be built in tests without a device; `silica-gui` uploads the atlas and draws the roles. The theme defines **roles** of four kinds:
@@ -290,7 +290,7 @@ visuals:
 
 **Fonts.** A theme lists font files that it bundles, system font families, or both. A theme that bundles its fonts never touches system fonts, so a bundled or built-in theme works the same everywhere. System fonts, including fallback to them for characters the theme's fonts don't cover, are loaded only with the `system` feature and only when the host enables them. Loading a theme that names a system font without them fails, naming the font. System fonts are never required: some antivirus software flags games that load them on Windows.
 
-> **Current state:** a `Theme` trait with methods for specific widgets (`draw_button`); a fixed palette of five colors plus `Color::Custom` for anything else; metrics hard-coded in widgets; no extensions, validation, variants, runtime switching, built-in or system themes; fonts are always bundled (Phases 2, 4.7, 5 and 8). The current `config.yaml` format will be replaced; until then it is documented in the docs of `silica_theme::StandardTheme` ([source](silica-theme/src/format.md)).
+> **Current state:** a `Theme` trait with methods for specific widgets (`draw_button`); a fixed palette of five colors plus `Color::Custom` for anything else; metrics hard-coded in widgets; no extensions, validation, variants, runtime switching or system themes; fonts are always bundled (Phases 5 and 8). The light and dark themes are built in (`StandardTheme::light` and `dark`). The current `config.yaml` format will be replaced; until then it is documented in the docs of `silica_theme::StandardTheme` ([source](silica-theme/src/format.md)).
 
 ### Embedding
 Silica can run inside a host that owns the window, such as a game engine. The responsibilities are split as follows.
@@ -313,7 +313,7 @@ Silica can run inside a host that owns the window, such as a game engine. The re
 
 `silica-app` is itself a host that follows this contract. Silica keeps one embedding example (a wgpu scene with a GUI overlay), so the contract is tested without the game.
 
-> **Current state:** input and unhandled events work as described. Rendering needs a `Context` that owns the surface, and there is no prepare step (Phase 4.7).
+> **Current state:** as described. The contract is documented in the `silica_gui` crate docs (Embedding), and the `embed` example in `silica-app` follows it with its own winit loop, device and scene. There is no `system` feature yet (Phase 5), so silica never reads from the system.
 
 ---
 
@@ -357,5 +357,6 @@ A step-by-step guide will be written once the `Widget` trait and theme API are s
 | On Linux, apps can use the system theme, including themes users install, instead of bundling one. | Silica aims to be usable as a Linux desktop toolkit, where apps should look consistent and follow the user's choice. |
 | Access to the system (theme directories, settings, fonts) is behind a cargo feature and is never required. Built-in and embedded themes need nothing from the system. | Embedded apps such as games must be self-contained, and loading system fonts has caused games built with silica to be flagged by antivirus software on Windows. A cargo feature makes this a compile-time guarantee. |
 | The desktop host is an app layer (`silica-app`), not a generic winit wrapper. It has no trait for apps that take over the render loop: hosts that own the loop embed `silica-gui` directly. | The game engine has its own windowing, so a generic winit layer would have had no other user, and the app layer's features (multiple windows, menus, dialogs, accessibility, input methods) all need winit anyway. Its winit event conversions stay public for other winit hosts, and can become their own crate if one needs them without the app layer. |
+| Colors are linear. Desktop apps render to an sRGB surface, so the GPU encodes colors and blends linearly. On a host's target that isn't sRGB, silica encodes colors itself, and blending happens in gamma space. | Linear blending is correct, and an sRGB surface gets it for free. A host's target is the host's choice; matching it keeps the GUI's colors right and its blending consistent with the host's own drawing. Float (HDR) targets are taken to be linear. glyphon's color modes follow the same rule: they only decide whether the text color is converted to linear, which a render test confirmed. |
 | Rendering borrows the host's device and is split into prepare and render. | Hosts (games especially) own the device and the frame. This is the usual wgpu integration pattern. |
 | The web isn't a supported target, but the core crates stay wasm-compatible. | The core crates already build for `wasm32-unknown-unknown`, and CI checks that they keep doing so. Keeping them that way should cost only that check and a memory asset source. Supporting the web would also need a web host (canvas, async startup) and fetch-based asset loading, which are out of scope for now. |

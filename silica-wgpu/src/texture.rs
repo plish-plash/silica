@@ -1,6 +1,6 @@
 use wgpu::util::DeviceExt;
 
-use crate::Context;
+use crate::Gpu;
 
 /// A size in texels.
 pub type TextureSize = euclid::Size2D<u32, Texture>;
@@ -18,9 +18,9 @@ pub struct TextureConfig {
 
 impl TextureConfig {
     /// Creates the layout and a sampler with the given filter (`Linear` for smooth scaling, `Nearest` for pixel art).
-    pub fn new(context: &Context, filter: wgpu::FilterMode) -> Self {
+    pub fn new(gpu: Gpu, filter: wgpu::FilterMode) -> Self {
         use wgpu::*;
-        let bind_group_layout = context.device.create_bind_group_layout(&BindGroupLayoutDescriptor {
+        let bind_group_layout = gpu.device.create_bind_group_layout(&BindGroupLayoutDescriptor {
             label: Some("silica texture bind group layout"),
             entries: &[
                 BindGroupLayoutEntry {
@@ -41,7 +41,7 @@ impl TextureConfig {
                 },
             ],
         });
-        let sampler = context.device.create_sampler(&SamplerDescriptor {
+        let sampler = gpu.device.create_sampler(&SamplerDescriptor {
             label: Some("silica texture sampler"),
             mag_filter: filter,
             min_filter: filter,
@@ -111,9 +111,9 @@ impl Texture {
             data,
         )
     }
-    fn create_bind_group(context: &Context, config: &TextureConfig, texture: &wgpu::Texture) -> wgpu::BindGroup {
+    fn create_bind_group(gpu: Gpu, config: &TextureConfig, texture: &wgpu::Texture) -> wgpu::BindGroup {
         let texture_view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        context.device.create_bind_group(&wgpu::BindGroupDescriptor {
+        gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
             layout: &config.bind_group_layout,
             entries: &[
@@ -129,21 +129,21 @@ impl Texture {
         })
     }
     /// Creates an uninitialized texture.
-    pub fn new(context: &Context, config: &TextureConfig, size: TextureSize, format: wgpu::TextureFormat) -> Self {
-        let texture = Self::create_texture(&context.device, size, format);
-        let bind_group = Self::create_bind_group(context, config, &texture);
+    pub fn new(gpu: Gpu, config: &TextureConfig, size: TextureSize, format: wgpu::TextureFormat) -> Self {
+        let texture = Self::create_texture(gpu.device, size, format);
+        let bind_group = Self::create_bind_group(gpu, config, &texture);
         Texture { texture, bind_group }
     }
     /// Creates a texture filled with `data`, which must hold exactly `size` texels in `format`, row by row.
     pub fn new_with_data(
-        context: &Context,
+        gpu: Gpu,
         config: &TextureConfig,
         size: TextureSize,
         format: wgpu::TextureFormat,
         data: &[u8],
     ) -> Self {
-        let texture = Self::create_texture_with_data(&context.device, &context.queue, size, format, data);
-        let bind_group = Self::create_bind_group(context, config, &texture);
+        let texture = Self::create_texture_with_data(gpu.device, gpu.queue, size, format, data);
+        let bind_group = Self::create_bind_group(gpu, config, &texture);
         Texture { texture, bind_group }
     }
     /// The width in texels.
@@ -164,14 +164,14 @@ impl Texture {
     }
     /// Writes texels into `rect` from `data`, starting `offset` bytes in, with `stride` bytes between the starts of
     /// rows.
-    pub fn write_data(&self, context: &Context, rect: TextureRect, data: &[u8], offset: u64, stride: u32) {
+    pub fn write_data(&self, gpu: Gpu, rect: TextureRect, data: &[u8], offset: u64, stride: u32) {
         let mut texture_copy_info = self.texture.as_image_copy();
         texture_copy_info.origin = wgpu::Origin3d {
             x: rect.min.x,
             y: rect.min.y,
             z: 0,
         };
-        context.queue.write_texture(
+        gpu.queue.write_texture(
             texture_copy_info,
             data,
             wgpu::TexelCopyBufferLayout {

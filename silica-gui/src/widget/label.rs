@@ -1,6 +1,6 @@
 /// Horizontal alignment of text within a label.
 pub use glyphon::cosmic_text::Align as TextAlign;
-use glyphon::{Attrs, Buffer, Metrics, Shaping, TextArea, TextBounds, TextRenderer};
+use glyphon::{Attrs, Buffer, Metrics, Shaping, TextArea, TextBounds};
 
 use crate::{render::GuiRenderer, *};
 
@@ -133,7 +133,6 @@ impl<'a> LabelBuilder<'a> {
 /// The text wraps to the width its node is given. The label's measured size is the size of its text.
 pub struct Label {
     font_system: FontSystem,
-    text_renderer: Option<TextRenderer>,
     buffer: Buffer,
     /// The font size and line height in logical pixels. The buffer holds them in physical pixels, at `scale`.
     metrics: Metrics,
@@ -161,7 +160,6 @@ impl Label {
         }
         Label {
             font_system: font_system.clone(),
-            text_renderer: None,
             buffer,
             metrics,
             scale: ScaleFactor::identity(),
@@ -266,24 +264,17 @@ impl Widget for Label {
     fn draw(&mut self, renderer: &mut GuiRenderer, area: &Area) {
         let point = area.content_rect.origin;
         let default_color = glyphon::Color(renderer.theme().color(Color::Foreground).into());
-        let text_renderer = self
-            .text_renderer
-            .get_or_insert_with(|| renderer.create_text_renderer());
         self.buffer
             .shape_until_scroll(&mut self.font_system.borrow_mut(), false);
-        renderer.prepare_text(
-            text_renderer,
-            [TextArea {
-                buffer: &self.buffer,
-                left: point.x as f32,
-                top: point.y as f32,
-                scale: 1.0,
-                bounds: TextBounds::default(),
-                default_color,
-                custom_glyphs: &[],
-            }],
-        );
-        renderer.draw_text(text_renderer);
+        renderer.draw_text([TextArea {
+            buffer: &self.buffer,
+            left: point.x as f32,
+            top: point.y as f32,
+            scale: 1.0,
+            bounds: TextBounds::default(),
+            default_color,
+            custom_glyphs: &[],
+        }]);
     }
 }
 impl WidgetId<Label> {

@@ -13,7 +13,10 @@ struct VertexOutput {
 
 struct Params {
     screen_resolution: vec2u,
-    _pad: vec2u,
+    // Non-zero when the render target stores gamma-encoded values (an integer format that isn't sRGB), so the shader
+    // encodes its linear output itself. On sRGB targets the GPU does it.
+    encode_srgb: u32,
+    _pad: u32,
 }
 
 @group(0) @binding(0)
@@ -42,11 +45,20 @@ fn vs_main(in_vert: VertexInput) -> VertexOutput {
     return out_vert;
 }
 
+fn linear_to_srgb(linear: vec3f) -> vec3f {
+    let low = linear * 12.92;
+    let high = 1.055 * pow(linear, vec3f(1.0 / 2.4)) - 0.055;
+    return select(high, low, linear <= vec3f(0.0031308));
+}
+
 @fragment
 fn fs_main(in_frag: VertexOutput) -> @location(0) vec4f {
-    if in_frag.uv.x < -1.0 {
-        return in_frag.color;
-    } else {
-        return in_frag.color * textureSampleLevel(tex, sam, in_frag.uv, 0.0);
+    var color = in_frag.color;
+    if in_frag.uv.x >= -1.0 {
+        color *= textureSampleLevel(tex, sam, in_frag.uv, 0.0);
     }
+    if params.encode_srgb != 0u {
+        color = vec4f(linear_to_srgb(color.rgb), color.a);
+    }
+    return color;
 }
