@@ -138,6 +138,8 @@ pub struct Label {
     /// The font size and line height in logical pixels. The buffer holds them in physical pixels, at `scale`.
     metrics: Metrics,
     scale: ScaleFactor,
+    /// Hidden from assistive technology, because the widget it is in reports its text another way.
+    pub(crate) accessibility_hidden: bool,
     attrs: Attrs<'static>,
     align: Option<TextAlign>,
 }
@@ -163,6 +165,7 @@ impl Label {
             buffer,
             metrics,
             scale: ScaleFactor::identity(),
+            accessibility_hidden: false,
             attrs,
             align,
         }
@@ -191,6 +194,15 @@ impl Label {
         self.buffer.text_size()
     }
 
+    /// The text, without its attributes. Lines are separated by newlines.
+    pub fn text(&self) -> String {
+        self.buffer
+            .lines
+            .iter()
+            .map(|line| line.text())
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
     /// Replaces the text, keeping the attributes.
     ///
     /// This doesn't request layout, because the label can't reach its [`Gui`]. Prefer [`WidgetId<Label>::set_text`],
@@ -233,6 +245,13 @@ impl Widget for Label {
         self.buffer
             .shape_until_scroll(&mut self.font_system.borrow_mut(), false);
         self.buffer.text_size()
+    }
+    fn accessibility(&self, node: &mut accessibility::accesskit::Node) {
+        node.set_role(accessibility::accesskit::Role::Label);
+        node.set_value(self.text());
+        if self.accessibility_hidden {
+            node.set_hidden();
+        }
     }
     fn layout(&mut self, area: &Area) {
         // Wrap to the final width, as `measure` did. The measured width is rounded up, so text laid out at its

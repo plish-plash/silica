@@ -250,7 +250,7 @@ fn slider_drag_captures() {
     let value = Rc::new(Cell::new(None));
     let slider = {
         let value = value.clone();
-        Slider::create(&mut gui, false, move |_, v| value.set(Some(v)))
+        Slider::create(&mut gui, "Value", false, move |_, v| value.set(Some(v)))
     };
     // A 132 pixel track with a 32 pixel handle leaves 100 pixels of travel.
     gui.modify_style(slider, |style| style.min_size = Size::new(132, 32));
@@ -289,7 +289,7 @@ fn slider_without_travel() {
     let value = Rc::new(Cell::new(None));
     let slider = {
         let value = value.clone();
-        Slider::create(&mut gui, false, move |_, v| value.set(Some(v)))
+        Slider::create(&mut gui, "Value", false, move |_, v| value.set(Some(v)))
     };
     // The track is exactly as long as the handle.
     column_gui(&mut gui, &[slider.into()]);

@@ -32,12 +32,15 @@ mod gui;
 
 use std::sync::Arc;
 
-use silica_gui::{CursorIcon, Key as ShortcutKey, Modifiers, PhysicalPoint, PointerButton, WheelDelta};
+use silica_gui::{
+    CursorIcon, Key as ShortcutKey, Modifiers, PhysicalPoint, PointerButton, WheelDelta,
+    accessibility::accesskit::{self, TreeUpdate},
+};
 use silica_wgpu::{Context, SurfaceSize, wgpu};
 use winit::{
     application::ApplicationHandler,
     event::{ElementState, MouseScrollDelta, WindowEvent},
-    event_loop::EventLoop,
+    event_loop::{EventLoop, EventLoopProxy},
     keyboard::{Key, KeyCode, ModifiersState, NamedKey, PhysicalKey},
     window::WindowId,
 };
@@ -276,12 +279,31 @@ pub trait App {
     /// Draws a frame into `view` by recording into `encoder`. The host submits the encoder and presents the frame.
     fn render(&mut self, context: &Context, view: &wgpu::TextureView, encoder: &mut wgpu::CommandEncoder)
     -> AppRequest;
+    /// The app's whole accessibility tree, for assistive technology such as screen readers. It is asked for when
+    /// assistive technology starts reading the window, and after each frame while it is.
+    ///
+    /// The default is an empty window. [`GuiApp`] returns [`Gui::accessibility_tree`](silica_gui::Gui).
+    fn accessibility_tree(&mut self) -> TreeUpdate {
+        let window = accesskit::NodeId(0);
+        TreeUpdate {
+            nodes: vec![(window, accesskit::Node::new(accesskit::Role::Window))],
+            tree: Some(accesskit::TreeInfo::new(window)),
+            tree_id: accesskit::TreeId::ROOT,
+            focus: window,
+        }
+    }
+    /// Performs an action that assistive technology requested, such as clicking a button. The default does nothing.
+    fn accessibility_action(&mut self, request: accesskit::ActionRequest) -> AppRequest {
+        let _ = request;
+        AppRequest::None
+    }
 }
 
 // Drop order matters here, the program may crash on exit if Window is dropped before Surface.
 struct AppWindow<T> {
     app: T,
     context: Context,
+    accessibility: accesskit_winit::Adapter,
     window: Arc<Window>,
 }
 
@@ -301,7 +323,17 @@ impl<T: App> AppWindow<T> {
         self.context.queue().submit([encoder.finish()]);
         self.window.pre_present_notify();
         self.context.queue().present(frame);
+        // Each frame shows a change, so assistive technology gets the new tree.
+        let app = &mut self.app;
+        self.accessibility.update_if_active(|| app.accessibility_tree());
         request
+    }
+    fn apply(&self, event_loop: &ActiveEventLoop, request: AppRequest) {
+        match request {
+            AppRequest::None => (),
+            AppRequest::Redraw => self.window.request_redraw(),
+            AppRequest::Exit => event_loop.exit(),
+        }
     }
 }
 
@@ -310,25 +342,36 @@ struct AppContainer<T: App> {
     window: Option<AppWindow<T>>,
     window_attributes: WindowAttributes,
     modifiers: ModifiersState,
+    proxy: EventLoopProxy<accesskit_winit::Event>,
 }
 
 impl<T: App> AppContainer<T> {
-    fn new(window_attributes: WindowAttributes, param: T::Param) -> Self {
+    fn new(
+        window_attributes: WindowAttributes,
+        param: T::Param,
+        proxy: EventLoopProxy<accesskit_winit::Event>,
+    ) -> Self {
         AppContainer {
             param: Some(param),
             window: None,
             window_attributes,
             modifiers: ModifiersState::empty(),
+            proxy,
         }
     }
 }
 
-impl<T: App> ApplicationHandler for AppContainer<T> {
+impl<T: App> ApplicationHandler<accesskit_winit::Event> for AppContainer<T> {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.window.is_some() {
             return;
         }
-        let window = Arc::new(event_loop.create_window(self.window_attributes.clone()).unwrap());
+        // AccessKit must be connected to the window before it is first shown.
+        let visible = self.window_attributes.visible;
+        let attributes = self.window_attributes.clone().with_visible(false);
+        let window = Arc::new(event_loop.create_window(attributes).unwrap());
+        let accessibility = accesskit_winit::Adapter::with_event_loop_proxy(event_loop, &window, self.proxy.clone());
+        window.set_visible(visible);
         let size = window.inner_size();
         let display = Box::new(event_loop.owned_display_handle());
         let size = SurfaceSize::new(size.width, size.height);
@@ -338,11 +381,34 @@ impl<T: App> ApplicationHandler for AppContainer<T> {
         // initial size here.
         app.resize_window(&context, size);
         window.request_redraw();
-        self.window = Some(AppWindow { app, context, window });
+        self.window = Some(AppWindow {
+            app,
+            context,
+            accessibility,
+            window,
+        });
+    }
+
+    fn user_event(&mut self, event_loop: &ActiveEventLoop, event: accesskit_winit::Event) {
+        let Some(window) = self.window.as_mut() else {
+            return;
+        };
+        match event.window_event {
+            accesskit_winit::WindowEvent::InitialTreeRequested => {
+                let app = &mut window.app;
+                window.accessibility.update_if_active(|| app.accessibility_tree());
+            }
+            accesskit_winit::WindowEvent::ActionRequested(request) => {
+                let request = window.app.accessibility_action(request);
+                window.apply(event_loop, request);
+            }
+            accesskit_winit::WindowEvent::AccessibilityDeactivated => {}
+        }
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
         let window = self.window.as_mut().unwrap();
+        window.accessibility.process_event(&window.window, &event);
         let mut request = AppRequest::None;
         match event {
             WindowEvent::CloseRequested => {
@@ -414,11 +480,7 @@ impl<T: App> ApplicationHandler for AppContainer<T> {
             }
             _ => {}
         }
-        match request {
-            AppRequest::None => (),
-            AppRequest::Redraw => window.window.request_redraw(),
-            AppRequest::Exit => event_loop.exit(),
-        }
+        window.apply(event_loop, request);
     }
 }
 
@@ -446,8 +508,8 @@ pub fn winit_cursor(cursor: CursorIcon) -> winit::window::CursorIcon {
 ///
 /// Panics if the event loop, the window or the wgpu context can't be created.
 pub fn run_app<T: App>(window_attributes: WindowAttributes, param: T::Param) {
-    let event_loop = EventLoop::new().unwrap();
-    let mut app: AppContainer<T> = AppContainer::new(window_attributes, param);
+    let event_loop = EventLoop::with_user_event().build().unwrap();
+    let mut app: AppContainer<T> = AppContainer::new(window_attributes, param, event_loop.create_proxy());
     event_loop.run_app(&mut app).unwrap();
 }
 

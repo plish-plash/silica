@@ -32,6 +32,24 @@ echo "extent 533 400" > "$POINTER"          # the output's new logical size, for
 tools/headless/stop.sh
 ```
 
+## Accessibility
+
+`atspi.sh` runs an example with a private AT-SPI accessibility bus, and prints the tree that screen readers see: each
+node's role, name, value and main states. Run `start.sh` and source its env file first.
+
+```sh
+tools/headless/atspi.sh settings                        # the tree after the example starts
+KEYS="Tab Tab space" tools/headless/atspi.sh settings   # after pressing these keys (wtype key names)
+DO_ACTION="Save" tools/headless/atspi.sh settings       # click "Save" as a screen reader would, then print again
+```
+
+It runs in its own D-Bus session, so the desktop session's accessibility setting isn't touched. The system's AT-SPI
+launcher needs systemd, so the script starts the accessibility bus itself, with `a11ybus`, a small stand-in for the
+`org.a11y.Bus` service that tells clients where the bus is and that accessibility is on. Like `vpointer`, it is its own
+Cargo workspace and builds offline. It needs `at-spi2-core` (for `at-spi2-registryd`), `dbus` and `python3`.
+
+## Notes
+
 Give each command a moment (0.2 s is enough) before the next one or a screenshot, so the example has drawn the frame.
 
 - The examples load their theme by a path relative to the current directory, so run them from the workspace root.

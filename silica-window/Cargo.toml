@@ -10,4 +10,5 @@ silica-asset.workspace = true
 silica-gui.workspace = true
 silica-wgpu.workspace = true
 euclid.workspace = true
+accesskit_winit.workspace = true
 winit.workspace = true

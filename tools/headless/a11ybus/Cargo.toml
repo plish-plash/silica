@@ -1,0 +1,13 @@
+[package]
+name = "a11ybus"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+# Not part of silica's workspace: it only builds on Linux, and CI checks the workspace on every platform.
+[workspace]
+
+[dependencies]
+# The version in silica's Cargo.lock (through accesskit_winit), so it builds offline.
+zbus = { version = "=5.19.0", default-features = false, features = ["async-io", "blocking-api"] }

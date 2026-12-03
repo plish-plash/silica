@@ -1,7 +1,9 @@
 use std::{path::PathBuf, rc::Rc, sync::Arc};
 
 use silica_asset::DirectorySource;
-use silica_gui::{CursorIcon, Gui, NodeId, PhysicalPoint, PhysicalRect, render::GuiResources, theme::StandardTheme};
+use silica_gui::{
+    CursorIcon, EventExecutor, Gui, NodeId, PhysicalPoint, PhysicalRect, render::GuiResources, theme::StandardTheme,
+};
 use silica_wgpu::{Context, SurfaceSize, wgpu};
 use winit::window::{Window, WindowAttributes};
 
@@ -20,6 +22,24 @@ pub struct GuiApp<A> {
     cursor: CursorIcon,
 }
 
+impl<A: 'static> GuiApp<A> {
+    /// Runs the events raised by input or an accessibility action, applies the cursor, and says what the host should
+    /// do.
+    fn after_events(&mut self, executor: EventExecutor) -> AppRequest {
+        executor.execute(&mut self.gui, &mut self.state);
+        if self.gui.cursor() != self.cursor {
+            self.cursor = self.gui.cursor();
+            self.window.set_cursor(winit_cursor(self.cursor));
+        }
+        if self.gui.exit_requested() {
+            AppRequest::Exit
+        } else if self.gui.needs_redraw() {
+            AppRequest::Redraw
+        } else {
+            AppRequest::None
+        }
+    }
+}
 impl<A: 'static> App for GuiApp<A> {
     type Param = (PathBuf, A, Box<dyn FnOnce(&mut Gui) -> NodeId>);
     fn start(window: Arc<Window>, context: &Context, (theme, state, build_gui): Self::Param) -> Self {
@@ -42,23 +62,19 @@ impl<A: 'static> App for GuiApp<A> {
             .set_area(PhysicalRect::new(PhysicalPoint::origin(), size.to_i32().cast_unit()));
         self.resources.surface_resize(context, size);
     }
+    fn accessibility_tree(&mut self) -> silica_gui::accessibility::accesskit::TreeUpdate {
+        self.gui.accessibility_tree()
+    }
+    fn accessibility_action(&mut self, request: silica_gui::accessibility::accesskit::ActionRequest) -> AppRequest {
+        let executor = self.gui.handle_accessibility_action(&request);
+        self.after_events(executor)
+    }
     fn scale_factor_changed(&mut self, scale: f64) {
         self.gui.set_scale_factor(scale as f32);
     }
     fn input(&mut self, event: InputEvent) -> AppRequest {
         let (executor, _) = self.gui.handle_input(event);
-        executor.execute(&mut self.gui, &mut self.state);
-        if self.gui.cursor() != self.cursor {
-            self.cursor = self.gui.cursor();
-            self.window.set_cursor(winit_cursor(self.cursor));
-        }
-        if self.gui.exit_requested() {
-            AppRequest::Exit
-        } else if self.gui.needs_redraw() {
-            AppRequest::Redraw
-        } else {
-            AppRequest::None
-        }
+        self.after_events(executor)
     }
     fn render(
         &mut self,

@@ -186,7 +186,9 @@ fn slider_keys() {
     let changes = Rc::new(RefCell::new(Vec::new()));
     let slider = {
         let changes = changes.clone();
-        Slider::create(&mut gui, false, move |_, value| changes.borrow_mut().push(value))
+        Slider::create(&mut gui, "Value", false, move |_, value| {
+            changes.borrow_mut().push(value)
+        })
     };
     column(&mut gui, &[slider.into()]);
     send(&mut gui, tap(Key::Tab));
@@ -248,9 +250,13 @@ fn dropdown_from_the_keyboard() {
     let selected = Rc::new(Cell::new(None));
     let dropdown = {
         let selected = selected.clone();
-        DropdownButton::create(&mut gui, [(1, "One"), (2, "Two"), (3, "Three")], 1, move |_, value| {
-            selected.set(Some(value))
-        })
+        DropdownButton::create(
+            &mut gui,
+            "Choice",
+            [(1, "One"), (2, "Two"), (3, "Three")],
+            1,
+            move |_, value| selected.set(Some(value)),
+        )
     };
     column(&mut gui, &[dropdown.into()]);
     send(&mut gui, tap(Key::Tab));
@@ -337,7 +343,7 @@ fn arrow_keys_scroll_the_area_holding_the_focus() {
 #[test]
 fn space_toggles_a_check_box_despite_the_text_it_types() {
     let mut gui = test_gui();
-    let checkbox = Button::create_checkbox(&mut gui, true, |_, _| {});
+    let checkbox = Button::create_checkbox(&mut gui, "Check", true, |_, _| {});
     column(&mut gui, &[checkbox.into()]);
     gui.set_focus(checkbox);
     // Hosts send the text a key types between its press and its release.

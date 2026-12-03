@@ -17,6 +17,8 @@ silica-layout = { path = "silica-layout" }
 silica-theme = { path = "silica-theme" }
 silica-wgpu = { path = "silica-wgpu" }
 
+accesskit = "0.25"
+accesskit_winit = "0.34"
 bytemuck = "1.25"
 # Must stay the version glyphon uses, so that silica-theme's font system is the one glyphon draws with.
 cosmic-text = "0.19"

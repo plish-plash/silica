@@ -1,5 +1,6 @@
 use std::{
     cell::{Cell, RefCell},
+    marker::PhantomData,
     rc::Rc,
 };
 
@@ -177,21 +178,53 @@ enum ButtonEvent {
 ///     })
 /// # }
 /// ```
+///
+/// A button must have an accessible name, so `build` is only available once the builder has a
+/// [`label`](Self::label) (whose text names the button) or an [`accessible_label`](Self::accessible_label) (for a
+/// button without text, such as an icon-only one). The type parameter tracks this: a new builder is
+/// `ButtonBuilder<Unnamed>`, and either method makes it `ButtonBuilder<Named>`.
+///
+/// ```compile_fail
+/// # use silica_gui::*;
+/// # fn example(gui: &mut Gui, icon: NodeId) {
+/// // An icon-only button without a name doesn't compile.
+/// ButtonBuilder::new().child(icon).build(gui, |_| {});
+/// # }
+/// ```
+///
+/// ```no_run
+/// # use silica_gui::*;
+/// # fn example(gui: &mut Gui, icon: NodeId) {
+/// ButtonBuilder::new()
+///     .child(icon)
+///     .accessible_label("Close")
+///     .build(gui, |_| {});
+/// # }
+/// ```
 #[must_use]
-pub struct ButtonBuilder {
+pub struct ButtonBuilder<N = Unnamed> {
     node: NodeBuilder,
     button_style: ButtonStyle,
     enabled: bool,
     toggled: bool,
     shortcut: Option<Shortcut>,
+    accessible_label: Option<String>,
+    name: PhantomData<N>,
 }
 
-impl ButtonBuilder {
+/// A [`ButtonBuilder`] without an accessible name yet, which can't build.
+pub struct Unnamed;
+/// A [`ButtonBuilder`] with an accessible name, which can build.
+pub struct Named;
+
+impl ButtonBuilder<Unnamed> {
     /// A builder for an enabled [`ButtonStyle::Normal`] button, with the theme's minimum button size and its
     /// children centered vertically.
     pub fn new() -> Self {
         Self::default()
     }
+}
+impl<N> ButtonBuilder<N> {
     /// Replaces the whole style, including the button's minimum size. Prefer
     /// [`modify_style`](Self::modify_style).
     pub fn style(mut self, style: Style) -> Self {
@@ -211,7 +244,8 @@ impl ButtonBuilder {
         self.node = self.node.parent(parent);
         self
     }
-    /// Adds a child to the button's content, such as an icon. The child must be detached.
+    /// Adds a child to the button's content, such as an icon. The child must be detached. A label added this way
+    /// names the button too, but doesn't count as a name for `build`; use [`label`](Self::label).
     pub fn child(mut self, child: impl Into<NodeId>) -> Self {
         self.node = self.node.child(child);
         self
@@ -236,21 +270,44 @@ impl ButtonBuilder {
         self.shortcut = Some(shortcut);
         self
     }
-    /// Adds a centered text label as the button's next child.
-    pub fn label(mut self, gui: &mut Gui, label: &str) -> Self {
+    /// Adds a centered text label as the button's next child. Its text is the button's accessible name.
+    pub fn label(mut self, gui: &mut Gui, label: &str) -> ButtonBuilder<Named> {
         let label = Button::create_label(gui, label);
         self.node = self.node.child(label);
-        self
+        self.named()
     }
+    /// Sets the name assistive technology reads for the button, for a button without a text label (an icon-only
+    /// button or a check box, for example). It overrides the text of any label.
+    pub fn accessible_label(mut self, label: impl Into<String>) -> ButtonBuilder<Named> {
+        self.accessible_label = Some(label.into());
+        self.named()
+    }
+    fn named(self) -> ButtonBuilder<Named> {
+        ButtonBuilder {
+            node: self.node,
+            button_style: self.button_style,
+            enabled: self.enabled,
+            toggled: self.toggled,
+            shortcut: self.shortcut,
+            accessible_label: self.accessible_label,
+            name: PhantomData,
+        }
+    }
+    fn finish(self, gui: &mut Gui, mut button: Button) -> WidgetId<Button> {
+        button.set_enabled(self.enabled);
+        button.shortcut = self.shortcut;
+        button.accessible_label = self.accessible_label;
+        self.node.build_widget(gui, button)
+    }
+}
+impl ButtonBuilder<Named> {
     /// Creates a push button that calls `on_clicked` each time it is activated.
     pub fn build<F>(self, gui: &mut Gui, on_clicked: F) -> WidgetId<Button>
     where
         F: Fn(EventContext<Button>) + 'static,
     {
-        let mut button = Button::new(self.button_style, on_clicked);
-        button.set_enabled(self.enabled);
-        button.shortcut = self.shortcut;
-        self.node.build_widget(gui, button)
+        let button = Button::new(self.button_style, on_clicked);
+        self.finish(gui, button)
     }
     /// Creates a button that switches between on and off each time it is activated, and calls `on_clicked` with the
     /// new state.
@@ -258,23 +315,19 @@ impl ButtonBuilder {
     where
         F: Fn(EventContext<Button>, bool) + 'static,
     {
-        let mut button = Button::new_toggle(self.button_style, self.toggled, on_clicked);
-        button.set_enabled(self.enabled);
-        button.shortcut = self.shortcut;
-        self.node.build_widget(gui, button)
+        let button = Button::new_toggle(self.button_style, self.toggled, on_clicked);
+        self.finish(gui, button)
     }
     /// Creates a button in `group`, where at most one button is on. Its index in the group is the number of buttons
     /// added to the group before it.
     pub fn build_exclusive(self, gui: &mut Gui, group: &Rc<ExclusiveGroup>) -> WidgetId<Button> {
-        let mut button = Button::new_exclusive(self.button_style, self.toggled, group.clone());
-        button.set_enabled(self.enabled);
-        button.shortcut = self.shortcut;
-        let widget = self.node.build_widget(gui, button);
+        let button = Button::new_exclusive(self.button_style, self.toggled, group.clone());
+        let widget = self.finish(gui, button);
         group.buttons.borrow_mut().push(widget);
         widget
     }
 }
-impl Default for ButtonBuilder {
+impl Default for ButtonBuilder<Unnamed> {
     fn default() -> Self {
         ButtonBuilder {
             node: NodeBuilder::new().style(Button::style()),
@@ -282,6 +335,8 @@ impl Default for ButtonBuilder {
             enabled: true,
             toggled: false,
             shortcut: None,
+            accessible_label: None,
+            name: PhantomData,
         }
     }
 }
@@ -297,6 +352,7 @@ pub struct Button {
     shortcut: Option<Shortcut>,
     toggled: bool,
     on_clicked: ButtonEvent,
+    accessible_label: Option<String>,
 }
 
 impl Button {
@@ -332,6 +388,7 @@ impl Button {
             shortcut: None,
             toggled: false,
             on_clicked: ButtonEvent::Normal(EventFn::new(move |context, ()| on_clicked(context))),
+            accessible_label: None,
         }
     }
     /// A toggle button widget, for use with [`NodeBuilder::build_widget`]. Prefer [`ButtonBuilder`].
@@ -345,6 +402,7 @@ impl Button {
             shortcut: None,
             toggled,
             on_clicked: ButtonEvent::Toggle(EventFn::new(on_clicked)),
+            accessible_label: None,
         }
     }
     fn new_exclusive(button_style: ButtonStyle, toggled: bool, group: Rc<ExclusiveGroup>) -> Self {
@@ -358,6 +416,7 @@ impl Button {
             shortcut: None,
             toggled,
             on_clicked: ButtonEvent::Exclusive(group, index),
+            accessible_label: None,
         }
     }
     /// A button widget whose activation is handled by `on_clicked`, for building other widgets out of a button.
@@ -374,6 +433,7 @@ impl Button {
             shortcut: None,
             toggled: false,
             on_clicked: ButtonEvent::Custom(Rc::new(on_clicked)),
+            accessible_label: None,
         }
     }
     /// Creates a detached push button with a text label.
@@ -393,8 +453,9 @@ impl Button {
             .toggled(toggled)
             .build_toggle(gui, on_clicked)
     }
-    /// Creates a detached check box: a square toggle button that shows a check mark when on.
-    pub fn create_checkbox<F>(gui: &mut Gui, toggled: bool, on_clicked: F) -> WidgetId<Self>
+    /// Creates a detached check box: a square toggle button that shows a check mark when on. A check box has no text
+    /// of its own, so `name` is what assistive technology reads for it, usually the same as the text next to it.
+    pub fn create_checkbox<F>(gui: &mut Gui, name: &str, toggled: bool, on_clicked: F) -> WidgetId<Self>
     where
         F: Fn(EventContext<Button>, bool) + 'static,
     {
@@ -402,12 +463,43 @@ impl Button {
             .modify_style(|style| style.min_size = Size::splat(Self::MIN_SIZE.height))
             .button_style(ButtonStyle::Checkbox)
             .toggled(toggled)
+            .accessible_label(name)
             .build_toggle(gui, on_clicked)
     }
 
     #[cfg(test)]
     pub(crate) fn state(&self) -> ButtonState {
         self.state
+    }
+    /// Does what activating the button does: calls its handler, after switching a toggle button, or selects it in its
+    /// group.
+    fn activate(&mut self, executor: &mut EventExecutor, area: &Area) {
+        match &self.on_clicked {
+            ButtonEvent::Normal(event) => executor.queue(event, ()),
+            ButtonEvent::Toggle(event) => {
+                self.toggled = !self.toggled;
+                executor.queue(event, self.toggled);
+            }
+            ButtonEvent::Exclusive(group, index) => {
+                if !self.toggled || group.allow_deselect {
+                    let group = group.clone();
+                    let index = *index;
+                    self.set_toggled(!self.toggled);
+                    let param = if self.toggled {
+                        executor.queue(&group.deselect_others, (group.clone(), index));
+                        Some(index)
+                    } else {
+                        None
+                    };
+                    executor.queue(&group.on_selected, param);
+                }
+            }
+            ButtonEvent::Custom(func) => func(executor, area, &mut self.toggled),
+        }
+    }
+    /// Sets the name assistive technology reads for the button, instead of the text of its labels.
+    pub fn set_accessible_label(&mut self, label: Option<String>) {
+        self.accessible_label = label;
     }
     /// Whether the button accepts input.
     pub fn enabled(&self) -> bool {
@@ -447,28 +539,7 @@ impl Widget for Button {
             executor.request_redraw();
         }
         if state_input.clicked {
-            match &self.on_clicked {
-                ButtonEvent::Normal(event) => executor.queue(event, ()),
-                ButtonEvent::Toggle(event) => {
-                    self.toggled = !self.toggled;
-                    executor.queue(event, self.toggled);
-                }
-                ButtonEvent::Exclusive(group, index) => {
-                    if !self.toggled || group.allow_deselect {
-                        let group = group.clone();
-                        let index = *index;
-                        self.set_toggled(!self.toggled);
-                        let param = if self.toggled {
-                            executor.queue(&group.deselect_others, (group.clone(), index));
-                            Some(index)
-                        } else {
-                            None
-                        };
-                        executor.queue(&group.on_selected, param);
-                    }
-                }
-                ButtonEvent::Custom(func) => func(executor, area, &mut self.toggled),
-            }
+            self.activate(executor, area);
         }
         // In an exclusive group, such as tabs, the arrow keys select the previous or next button.
         if let ButtonEvent::Exclusive(group, index) = &self.on_clicked
@@ -494,6 +565,44 @@ impl Widget for Button {
         renderer
             .theme()
             .draw_button(renderer, area.content_rect, self.button_style, self.toggled, self.state);
+    }
+    fn accessibility(&self, node: &mut accessibility::accesskit::Node) {
+        use accessibility::accesskit::{Action, Role, Toggled};
+        let role = match (&self.on_clicked, self.button_style) {
+            (_, ButtonStyle::Checkbox) => Role::CheckBox,
+            (_, ButtonStyle::Tab) => Role::Tab,
+            (_, ButtonStyle::Flat) => Role::MenuItem,
+            (ButtonEvent::Exclusive(..), _) => Role::RadioButton,
+            _ => Role::Button,
+        };
+        node.set_role(role);
+        match &self.on_clicked {
+            ButtonEvent::Toggle(_) | ButtonEvent::Exclusive(..) if role == Role::Tab => node.set_selected(self.toggled),
+            ButtonEvent::Toggle(_) | ButtonEvent::Exclusive(..) => node.set_toggled(Toggled::from(self.toggled)),
+            _ => {}
+        }
+        if let Some(label) = &self.accessible_label {
+            node.set_label(label.as_str());
+        }
+        if self.enabled() {
+            node.add_action(Action::Click);
+        } else {
+            node.set_disabled();
+        }
+    }
+    fn accessibility_action(
+        &mut self,
+        request: &accessibility::accesskit::ActionRequest,
+        executor: &mut EventExecutor,
+        area: &Area,
+    ) -> bool {
+        if request.action == accessibility::accesskit::Action::Click && self.enabled() {
+            self.activate(executor, area);
+            executor.request_redraw();
+            true
+        } else {
+            false
+        }
     }
     fn focusable(&self) -> bool {
         // An exclusive group is a single stop for Tab: only the button that is on is focusable, or every button if none
@@ -610,11 +719,16 @@ pub struct TabsBuilder {
 impl TabsBuilder {
     /// A builder with no tabs, whose tabs will join `group`.
     pub fn new(gui: &mut Gui, group: Rc<ExclusiveGroup>) -> Self {
-        let tabs = gui.create_node(Style {
-            main_align: Align::Start,
-            gap: 4,
-            ..Default::default()
-        });
+        let tabs = gui
+            .create_widget(
+                Style {
+                    main_align: Align::Start,
+                    gap: 4,
+                    ..Default::default()
+                },
+                TabBar,
+            )
+            .into();
         TabsBuilder {
             parent: None,
             group,
@@ -681,6 +795,20 @@ impl Widget for DropdownArrow {
     fn draw(&mut self, renderer: &mut GuiRenderer, area: &Area) {
         renderer.theme().draw_dropdown_arrow(renderer, area.content_rect);
     }
+    fn accessibility(&self, node: &mut accessibility::accesskit::Node) {
+        // Decoration: the dropdown says that it has a popup.
+        node.set_hidden();
+    }
+}
+
+/// The row of tabs in a [`TabsBuilder`] tab view, which tells assistive technology that the buttons in it are tabs.
+struct TabBar;
+
+impl Widget for TabBar {
+    fn draw(&mut self, _renderer: &mut GuiRenderer, _area: &Area) {}
+    fn accessibility(&self, node: &mut accessibility::accesskit::Node) {
+        node.set_role(accessibility::accesskit::Role::TabList);
+    }
 }
 
 /// The container of a dropdown's menu, shown as a modal popup. It closes the menu on a click outside it or Escape, and
@@ -715,6 +843,9 @@ impl Widget for PopupMenu {
         }
     }
     fn draw(&mut self, _renderer: &mut GuiRenderer, _area: &Area) {}
+    fn accessibility(&self, node: &mut accessibility::accesskit::Node) {
+        node.set_role(accessibility::accesskit::Role::Menu);
+    }
 }
 
 /// A button that shows the selected option and opens a menu of all the options when clicked.
@@ -729,18 +860,24 @@ pub struct DropdownButton<T> {
     label: WidgetId<Label>,
     menu: Option<NodeId>,
     selected_index: usize,
+    name: String,
 }
 
 impl<T: Clone + 'static> DropdownButton<T> {
     fn create_label(gui: &mut Gui, text: &str) -> WidgetId<Label> {
-        LabelBuilder::new(text)
+        let label = LabelBuilder::new(text)
             .style(Style {
                 grow: true,
                 margin: SideOffsets::new(0, 6, 0, 6),
                 ..Default::default()
             })
             .font_size(Button::LABEL_FONT_SIZE)
-            .build(gui)
+            .build(gui);
+        // The dropdown reports the selected option as its value, so the label would only repeat it.
+        if let Some(label) = gui.get_widget_mut(label) {
+            label.accessibility_hidden = true;
+        }
+        label
     }
     fn create_menu(gui: &mut Gui, dropdown: WidgetId<Self>) -> Option<WidgetId<PopupMenu>> {
         let mut builder = NodeBuilder::new().modify_style(|style| {
@@ -771,8 +908,11 @@ impl<T: Clone + 'static> DropdownButton<T> {
         ))
     }
 
-    /// Creates a detached dropdown with `options`, each an option and the label it is shown with, and the option at
-    /// `selected_index` selected.
+    /// Creates a detached dropdown named `name` with `options`, each an option and the label it is shown with, and the
+    /// option at `selected_index` selected.
+    ///
+    /// The name is what assistive technology reads for the dropdown, usually the same as the text next to it; the
+    /// selected option's label is its value.
     ///
     /// Options and their labels are given together, so each option always has a label, and the app's own option type
     /// doesn't need to be displayable.
@@ -782,6 +922,7 @@ impl<T: Clone + 'static> DropdownButton<T> {
     /// Panics if `selected_index` is out of range, which includes `options` being empty.
     pub fn create<F, S>(
         gui: &mut Gui,
+        name: &str,
         options: impl IntoIterator<Item = (T, S)>,
         selected_index: usize,
         on_selected: F,
@@ -844,6 +985,7 @@ impl<T: Clone + 'static> DropdownButton<T> {
             label,
             menu: None,
             selected_index,
+            name: name.to_string(),
         };
         NodeBuilder::new()
             .style(Button::style())
@@ -861,6 +1003,35 @@ impl<T: 'static> Widget for DropdownButton<T> {
     }
     fn focusable(&self) -> bool {
         self.button.focusable()
+    }
+    fn accessibility(&self, node: &mut accessibility::accesskit::Node) {
+        use accessibility::accesskit::{Action, HasPopup, Role};
+        node.set_role(Role::ComboBox);
+        node.set_label(self.name.as_str());
+        node.set_value(self.option_labels[self.selected_index].as_str());
+        node.set_has_popup(HasPopup::Menu);
+        node.set_expanded(self.menu.is_some());
+        if self.button.enabled() {
+            node.add_action(Action::Click);
+            node.add_action(Action::Expand);
+        } else {
+            node.set_disabled();
+        }
+    }
+    fn accessibility_action(
+        &mut self,
+        request: &accessibility::accesskit::ActionRequest,
+        executor: &mut EventExecutor,
+        area: &Area,
+    ) -> bool {
+        use accessibility::accesskit::Action;
+        let opens = matches!(request.action, Action::Click | Action::Expand);
+        if opens && self.menu.is_none() && self.button.enabled() {
+            self.button.activate(executor, area);
+            true
+        } else {
+            false
+        }
     }
 }
 impl<T: Clone + 'static> WidgetId<DropdownButton<T>> {

@@ -292,11 +292,7 @@ impl Dispatch<'_> {
             self.input.blocked |= !region.contains(pointer);
         }
         let action = if let Some(widget) = node.widget.as_mut() {
-            self.executor.current = Some(CurrentWidget {
-                node: id,
-                type_id: widget.as_any().type_id(),
-                type_name: widget.type_name(),
-            });
+            self.executor.current = Some(CurrentWidget::of(id, widget.as_ref()));
             widget.input(&self.input, &mut self.executor, &node.area)
         } else if self.input.pointer_over(node.area.background_rect)
             && node.style.background_color.is_some()
@@ -325,11 +321,7 @@ impl Dispatch<'_> {
             if let Some(node) = self.nodes.get_mut(id)
                 && let Some(widget) = node.widget.as_mut()
             {
-                self.executor.current = Some(CurrentWidget {
-                    node: id,
-                    type_id: widget.as_any().type_id(),
-                    type_name: widget.type_name(),
-                });
+                self.executor.current = Some(CurrentWidget::of(id, widget.as_ref()));
                 if widget.wheel(delta, &mut self.executor, &node.area) {
                     return true;
                 }

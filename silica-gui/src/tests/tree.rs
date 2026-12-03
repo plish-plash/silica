@@ -157,8 +157,11 @@ fn clear_makes_every_id_stale() {
 fn stale_widget_ids_do_nothing() {
     let mut gui = test_gui();
     let label = Label::create(&mut gui, "Label");
-    let button = ButtonBuilder::new().toggled(true).build_toggle(&mut gui, |_, _| {});
-    let slider = Slider::create(&mut gui, false, |_, _| {});
+    let button = ButtonBuilder::new()
+        .toggled(true)
+        .accessible_label("Toggle")
+        .build_toggle(&mut gui, |_, _| {});
+    let slider = Slider::create(&mut gui, "Value", false, |_, _| {});
     gui.delete(label);
     gui.delete(button);
     gui.delete(slider);
@@ -180,7 +183,7 @@ fn stale_node_ids_do_nothing() {
     let mut gui = test_gui();
     let parent = node(&mut gui);
     let deleted = node(&mut gui);
-    let dropdown = DropdownButton::create(&mut gui, [(1, "One"), (2, "Two")], 0, |_, _| {});
+    let dropdown = DropdownButton::create(&mut gui, "Choice", [(1, "One"), (2, "Two")], 0, |_, _| {});
     assert_eq!(dropdown.value(&gui), Some(1));
     gui.delete(deleted);
     gui.delete(dropdown);
@@ -407,5 +410,5 @@ fn add_child_to_same_parent_moves_to_end() {
 #[should_panic(expected = "dropdown selected index 2 is out of range for 2 options")]
 fn dropdown_rejects_bad_index() {
     let mut gui = test_gui();
-    let _ = DropdownButton::create(&mut gui, [(1, "One"), (2, "Two")], 2, |_, _| {});
+    let _ = DropdownButton::create(&mut gui, "Choice", [(1, "One"), (2, "Two")], 2, |_, _| {});
 }

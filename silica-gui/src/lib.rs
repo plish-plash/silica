@@ -56,6 +56,8 @@
 
 #![warn(missing_docs)]
 
+/// Accessibility: the tree that assistive technology reads, built from the widget tree, and the actions it requests.
+pub mod accessibility;
 mod input;
 /// Drawing: the renderer passed to [`Widget::draw`], and the GPU resources it uses.
 pub mod render;
@@ -176,6 +178,16 @@ struct CurrentWidget {
     node: NodeId,
     type_id: TypeId,
     type_name: &'static str,
+}
+
+impl CurrentWidget {
+    fn of(node: NodeId, widget: &dyn Widget) -> Self {
+        CurrentWidget {
+            node,
+            type_id: widget.as_any().type_id(),
+            type_name: widget.type_name(),
+        }
+    }
 }
 
 /// The queue of events raised while routing one input event.
@@ -351,6 +363,30 @@ pub trait Widget: Upcast + 'static {
     /// Called after [`input`](Self::input), on the topmost widget that consumed the wheel event, then on its ancestors.
     /// The default returns `false`.
     fn wheel(&mut self, delta: WheelDelta, executor: &mut EventExecutor, area: &Area) -> bool {
+        false
+    }
+    /// Describes the widget to assistive technology, by filling in `node`: its role, its name if it has one that
+    /// can't be inferred, its state and the actions it supports. `Gui` has already set the bounds, the children, the
+    /// [`Focus`](accessibility::accesskit::Action::Focus) action for focusable widgets, and the role
+    /// [`GenericContainer`](accessibility::accesskit::Role::GenericContainer).
+    ///
+    /// A widget without a name of its own, such as a button with a text label inside it, is named after the text of
+    /// the labels inside it if its role is one that is named by its content (see [`accessibility`]).
+    ///
+    /// The default leaves `node` as it is.
+    fn accessibility(&self, node: &mut accessibility::accesskit::Node) {}
+    /// Performs an action that assistive technology requested, such as
+    /// [`Click`](accessibility::accesskit::Action::Click) for a button. Queue events and request redraws on `executor`,
+    /// as in [`input`](Self::input). Returns whether the widget handled it.
+    ///
+    /// Only actions the widget declared in [`accessibility`](Self::accessibility) are requested.
+    /// [`Focus`](accessibility::accesskit::Action::Focus) is handled by `Gui`. The default handles nothing.
+    fn accessibility_action(
+        &mut self,
+        request: &accessibility::accesskit::ActionRequest,
+        executor: &mut EventExecutor,
+        area: &Area,
+    ) -> bool {
         false
     }
     /// Whether the widget can take keyboard focus, through Tab or a click. A focusable widget must be operable from the

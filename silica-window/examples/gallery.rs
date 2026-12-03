@@ -78,6 +78,7 @@ fn build_gui(gui: &mut Gui) -> NodeId {
         // Each option comes with its label, so the app's own type doesn't need to be displayable.
         .child(DropdownButton::create(
             gui,
+            "Number",
             [
                 (DropdownOptions::One, "One"),
                 (DropdownOptions::Two, "Two"),
@@ -104,14 +105,19 @@ fn build_gui(gui: &mut Gui) -> NodeId {
                             style.padding = SideOffsets::new_all_same(8);
                             style.gap = 8;
                         })
-                        .child(Button::create_checkbox(gui, false, move |mut context, toggled| {
-                            label.set_text(
-                                context.gui(),
-                                &format!("Checkbox {}", if toggled { "On" } else { "Off" }),
-                            );
-                        }))
+                        .child(Button::create_checkbox(
+                            gui,
+                            "Checkbox",
+                            false,
+                            move |mut context, toggled| {
+                                label.set_text(
+                                    context.gui(),
+                                    &format!("Checkbox {}", if toggled { "On" } else { "Off" }),
+                                );
+                            },
+                        ))
                         .child({
-                            let slider = Slider::create(gui, false, move |mut context, value| {
+                            let slider = Slider::create(gui, "Slider", false, move |mut context, value| {
                                 label.set_text(context.gui(), &format!("Moved Slider {}", value));
                             });
                             gui.modify_style(slider, |style| style.grow = true);

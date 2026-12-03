@@ -70,6 +70,8 @@ Every interactive widget can be focused and operated without a pointer. Tab orde
 ### 8. Accessible by default
 Every widget exposes its role, name, state and actions to assistive technology (through AccessKit). Where a widget would otherwise have no accessible name (an icon-only button, for example), the builder requires one.
 
+> **Current state:** as described. Buttons are named by the labels inside them, and `ButtonBuilder` can only build once it has a label or an accessible label, which the compiler checks. Check boxes, sliders and dropdowns take a name when they are created. The whole accessibility tree is rebuilt after each frame.
+
 ### 9. Platform conventions win
 Silica follows established desktop behavior rather than inventing its own:
 

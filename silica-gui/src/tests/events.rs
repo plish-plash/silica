@@ -105,7 +105,7 @@ fn toggle_and_slider_parameters() {
     let checked = Rc::new(Cell::new(None));
     let checkbox = {
         let checked = checked.clone();
-        Button::create_checkbox(&mut gui, true, move |_, on| checked.set(Some(on)))
+        Button::create_checkbox(&mut gui, "Check", true, move |_, on| checked.set(Some(on)))
     };
     gui.set_root(checkbox);
     gui.layout();
@@ -387,9 +387,15 @@ fn dropdown_selects_an_option() {
     let selected = Rc::new(Cell::new(None));
     let dropdown = {
         let selected = selected.clone();
-        DropdownButton::create(&mut gui, [(1, "One"), (2, "Two")], 0, move |context, value| {
-            selected.set(Some((context.widget(), value)));
-        })
+        DropdownButton::create(
+            &mut gui,
+            "Choice",
+            [(1, "One"), (2, "Two")],
+            0,
+            move |context, value| {
+                selected.set(Some((context.widget(), value)));
+            },
+        )
     };
     let root = NodeBuilder::new()
         .modify_style(|style| style.cross_align = Align::Start)
@@ -409,7 +415,7 @@ fn dropdown_selects_an_option() {
 #[test]
 fn click_outside_dropdown_menu_closes_it() {
     let mut gui = test_gui();
-    let dropdown = DropdownButton::create(&mut gui, [(1, "One"), (2, "Two")], 0, |_, _| {});
+    let dropdown = DropdownButton::create(&mut gui, "Choice", [(1, "One"), (2, "Two")], 0, |_, _| {});
     let clicks = Rc::new(Cell::new(0));
     let button = {
         let clicks = clicks.clone();

@@ -36,6 +36,8 @@ impl ScrollState {
 /// Down by large ones, and Home and End to either end. The handler is called with the new value whenever it changes.
 /// Scroll areas use sliders as scrollbars, which aren't focusable: the scroll area handles the keys.
 pub struct Slider {
+    /// The accessible name. Scrollbars have none.
+    name: Option<String>,
     vertical: bool,
     value: f32,
     scroll: Option<Rc<ScrollState>>,
@@ -56,12 +58,13 @@ impl Slider {
             ..Default::default()
         }
     }
-    /// A slider widget, for use with [`NodeBuilder::build_widget`]. Prefer [`create`](Self::create).
-    pub fn new<F>(vertical: bool, on_changed: F) -> Self
+    /// A slider widget named `name`, for use with [`NodeBuilder::build_widget`]. Prefer [`create`](Self::create).
+    pub fn new<F>(name: &str, vertical: bool, on_changed: F) -> Self
     where
         F: Fn(EventContext<Slider>, f32) + 'static,
     {
         Slider {
+            name: Some(name.to_string()),
             vertical,
             value: 0.0,
             scroll: None,
@@ -73,6 +76,7 @@ impl Slider {
     /// its handle shows how much of the content is visible. Prefer [`ScrollAreaBuilder`].
     pub fn new_scrollbar(vertical: bool, scroll: Rc<ScrollState>) -> Self {
         Slider {
+            name: None,
             vertical,
             value: 0.0,
             scroll: Some(scroll),
@@ -80,12 +84,13 @@ impl Slider {
             on_changed: None,
         }
     }
-    /// Creates a detached slider at 0, horizontal unless `vertical` is true.
-    pub fn create<F>(gui: &mut Gui, vertical: bool, on_changed: F) -> WidgetId<Self>
+    /// Creates a detached slider at 0, horizontal unless `vertical` is true. A slider has no text of its own, so
+    /// `name` is what assistive technology reads for it, usually the same as the text next to it.
+    pub fn create<F>(gui: &mut Gui, name: &str, vertical: bool, on_changed: F) -> WidgetId<Self>
     where
         F: Fn(EventContext<Slider>, f32) + 'static,
     {
-        let slider = Self::new(vertical, on_changed);
+        let slider = Self::new(name, vertical, on_changed);
         gui.create_widget(Self::style(), slider)
     }
 
@@ -151,14 +156,7 @@ impl Widget for Slider {
             } else {
                 return state_input.action;
             };
-            let new_value = new_value.clamp(0.0, 1.0);
-            if new_value != value {
-                self.set_value(new_value);
-                if let Some(on_changed) = &self.on_changed {
-                    executor.queue(on_changed, new_value);
-                }
-                executor.request_redraw();
-            }
+            self.change_value(new_value, executor);
             return InputAction::Block;
         }
         let dragging = (input.captured && !input.event.is_primary_up())
@@ -177,13 +175,7 @@ impl Widget for Slider {
             } else {
                 0.0
             };
-            if value != self.value() {
-                self.set_value(value);
-                if let Some(on_changed) = &self.on_changed {
-                    executor.queue(on_changed, value);
-                }
-                executor.request_redraw();
-            }
+            self.change_value(value, executor);
         }
         state_input.action
     }
@@ -211,6 +203,64 @@ impl Widget for Slider {
     }
     fn focusable(&self) -> bool {
         self.scroll.is_none() && self.state != ButtonState::Disable
+    }
+    fn accessibility(&self, node: &mut accessibility::accesskit::Node) {
+        use accessibility::accesskit::{Action, Orientation, Role};
+        node.set_role(if self.scroll.is_some() {
+            Role::ScrollBar
+        } else {
+            Role::Slider
+        });
+        if let Some(name) = &self.name {
+            node.set_label(name.as_str());
+        }
+        node.set_orientation(if self.vertical {
+            Orientation::Vertical
+        } else {
+            Orientation::Horizontal
+        });
+        node.set_numeric_value(self.value() as f64);
+        node.set_min_numeric_value(0.0);
+        node.set_max_numeric_value(1.0);
+        node.set_numeric_value_step(Self::KEY_STEP as f64);
+        if self.focusable() {
+            node.add_action(Action::Increment);
+            node.add_action(Action::Decrement);
+            node.add_action(Action::SetValue);
+        }
+    }
+    fn accessibility_action(
+        &mut self,
+        request: &accessibility::accesskit::ActionRequest,
+        executor: &mut EventExecutor,
+        _area: &Area,
+    ) -> bool {
+        use accessibility::accesskit::{Action, ActionData};
+        if !self.focusable() {
+            return false;
+        }
+        let value = self.value();
+        let new_value = match (request.action, &request.data) {
+            (Action::Increment, _) => value + Self::KEY_STEP,
+            (Action::Decrement, _) => value - Self::KEY_STEP,
+            (Action::SetValue, Some(ActionData::NumericValue(new_value))) => *new_value as f32,
+            _ => return false,
+        };
+        self.change_value(new_value, executor);
+        true
+    }
+}
+impl Slider {
+    /// Moves the handle to `value`, clamped to 0 to 1, and calls the handler if the value changed.
+    fn change_value(&mut self, value: f32, executor: &mut EventExecutor) {
+        let value = value.clamp(0.0, 1.0);
+        if value != self.value() {
+            self.set_value(value);
+            if let Some(on_changed) = &self.on_changed {
+                executor.queue(on_changed, value);
+            }
+            executor.request_redraw();
+        }
     }
 }
 impl WidgetId<Slider> {
@@ -287,6 +337,56 @@ impl Widget for ScrollArea {
     fn focusable(&self) -> bool {
         let (view, content) = (self.scroll.view.get(), self.scroll.content.get());
         content.width > view.width || content.height > view.height
+    }
+    fn accessibility(&self, node: &mut accessibility::accesskit::Node) {
+        use accessibility::accesskit::{Action, Role};
+        node.set_role(Role::ScrollView);
+        let range = (self.scroll.content.get() - self.scroll.view.get()).max(PhysicalSize::zero());
+        let position = self.scroll.position();
+        if range.height > 0 {
+            node.set_scroll_y(position.y as f64 * range.height as f64);
+            node.set_scroll_y_min(0.0);
+            node.set_scroll_y_max(range.height as f64);
+            node.add_action(Action::ScrollUp);
+            node.add_action(Action::ScrollDown);
+        }
+        if range.width > 0 {
+            node.set_scroll_x(position.x as f64 * range.width as f64);
+            node.set_scroll_x_min(0.0);
+            node.set_scroll_x_max(range.width as f64);
+            node.add_action(Action::ScrollLeft);
+            node.add_action(Action::ScrollRight);
+        }
+    }
+    fn accessibility_action(
+        &mut self,
+        request: &accessibility::accesskit::ActionRequest,
+        executor: &mut EventExecutor,
+        area: &Area,
+    ) -> bool {
+        use accessibility::accesskit::{Action, ActionData, ScrollUnit};
+        let page = matches!(request.data, Some(ActionData::ScrollUnit(ScrollUnit::Page)));
+        // The same as the keys that scroll that way.
+        let key = match (request.action, page) {
+            (Action::ScrollUp, false) => Key::ArrowUp,
+            (Action::ScrollUp, true) => Key::PageUp,
+            (Action::ScrollDown, false) => Key::ArrowDown,
+            (Action::ScrollDown, true) => Key::PageDown,
+            (Action::ScrollLeft, _) => Key::ArrowLeft,
+            (Action::ScrollRight, _) => Key::ArrowRight,
+            _ => return false,
+        };
+        let key = KeyInput {
+            key,
+            modifiers: Modifiers::NONE,
+            pressed: true,
+            repeat: false,
+        };
+        let scrolled = self.scroll_by_key(&key, area);
+        if scrolled {
+            executor.request_redraw();
+        }
+        scrolled
     }
     fn scroll_offset(&self, area: &Area) -> Option<PhysicalVector> {
         // How far the content can move: zero on an axis where it fits.

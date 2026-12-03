@@ -13,7 +13,8 @@
 //! - switch tab pages by detaching one page and attaching another (detached nodes stay allocated);
 //! - change a label from a handler, and request layout when its size may change;
 //! - use the `Confirm` style for the main action and the `Delete` style for a destructive one;
-//! - give the main action a keyboard shortcut (Ctrl+S, or Command+S on macOS).
+//! - give the main action a keyboard shortcut (Ctrl+S, or Command+S on macOS);
+//! - name the controls that have no text of their own, for assistive technology.
 //!
 //! Everything works from the keyboard too: Tab moves between the controls, the arrow keys switch tabs and move the
 //! slider, and Space or Enter opens the dropdown and presses buttons.
@@ -109,8 +110,10 @@ fn build_gui(gui: &mut Gui) -> NodeId {
     };
 
     // General page.
+    // Controls without text of their own get a name for assistive technology, the same as the text of their row.
     let language = DropdownButton::create(
         gui,
+        "Language",
         [
             (Language::English, "English"),
             (Language::German, "Deutsch"),
@@ -124,11 +127,12 @@ fn build_gui(gui: &mut Gui) -> NodeId {
     );
     let check_for_updates = Button::create_checkbox(
         gui,
+        "Check for updates",
         initial.check_for_updates,
         update(|settings, value| settings.check_for_updates = value),
     );
     let autosave_value = Label::create(gui, &minutes_text(initial.autosave_minutes));
-    let autosave_slider = Slider::create(gui, false, move |mut context, value| {
+    let autosave_slider = Slider::create(gui, "Autosave every", false, move |mut context, value| {
         let minutes = slider_to_minutes(value);
         context.app::<Settings>().autosave_minutes = minutes;
         let gui = context.gui();
@@ -162,11 +166,13 @@ fn build_gui(gui: &mut Gui) -> NodeId {
     // Appearance page.
     let show_toolbar = Button::create_checkbox(
         gui,
+        "Show toolbar",
         initial.show_toolbar,
         update(|settings, value| settings.show_toolbar = value),
     );
     let compact_layout = Button::create_checkbox(
         gui,
+        "Compact layout",
         initial.compact_layout,
         update(|settings, value| settings.compact_layout = value),
     );

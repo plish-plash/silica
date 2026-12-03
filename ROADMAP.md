@@ -205,8 +205,10 @@ These change callback signatures everywhere, so they come first.
   `KeyboardEvent` reports the key, modifiers, press or release and repeat, and `InputEvent::Text` is a separate event that goes only to the focused widget. `silica-window` passes repeats on, and sends the text a key types (not for Ctrl, Alt or logo combinations, and without control characters). Widgets see `InputKind::Key(KeyInput)` and `InputKind::Text`. Key events no longer depend on where the pointer is: they used to be blocked until the pointer first entered the window.
 
 ### 4.5 Accessibility
-- [ ] Integrate AccessKit. Each widget reports its role, label, state and actions, and `silica-window` connects AccessKit to winit.
-- [ ] Make accessible names mandatory where they can't be inferred. For example, an icon-only button must have a label.
+- [x] Integrate AccessKit. Each widget reports its role, label, state and actions, and `silica-window` connects AccessKit to winit.
+  `Gui::accessibility_tree` builds an AccessKit tree from the widget tree (generic containers for nodes without a widget, under a window node that also holds the popups), and `Gui::handle_accessibility_action` performs requested actions through the new `Widget::accessibility` and `Widget::accessibility_action`. Buttons are buttons, toggle buttons, check boxes, radio buttons, tabs (in a tab list) or menu items; dropdowns are combo boxes with the selected option as value; sliders and scrollbars report their value; scroll areas their scroll position. Actions: click, focus, expand, increment, decrement, set value and scroll. `silica-window` creates the `accesskit_winit` adapter before showing the window, and sends the tree after each frame; `App` has `accessibility_tree` and `accessibility_action`. The whole tree is sent each time; sending only what changed can come with the dirty-subtree work in Phase 6. `tools/headless/atspi.sh` checks the tree that screen readers see on Linux, with a private AT-SPI bus.
+- [x] Make accessible names mandatory where they can't be inferred. For example, an icon-only button must have a label.
+  A button is named by the text of the labels inside it. `ButtonBuilder` is `ButtonBuilder<Unnamed>` until `label` or `accessible_label` makes it `ButtonBuilder<Named>`, and only that has `build`, so a button without a name doesn't compile (a `compile_fail` doctest checks this). `Button::create_checkbox`, `Slider::create` and `DropdownButton::create` take a name.
 
 ### 4.6 Text input
 - [ ] A single-line text field: caret, selection, clipboard, IME, undo.
