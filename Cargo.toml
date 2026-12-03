@@ -1,5 +1,5 @@
 [workspace]
-members = ["silica-asset", "silica-color", "silica-gui", "silica-layout", "silica-theme", "silica-wgpu", "silica-window"]
+members = ["silica-asset", "silica-color", "silica-gui", "silica-layout", "silica-theme", "silica-wgpu", "silica-app"]
 resolver = "3"
 
 [workspace.package]

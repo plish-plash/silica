@@ -95,7 +95,7 @@ pub type SurfaceSize = euclid::Size2D<u32, Surface>;
 ///
 /// The surface format is always an sRGB format, so shaders output linear colors.
 ///
-/// DESIGN.md plans to move the surface out (into `silica-window`), so that silica can render with a device that a
+/// DESIGN.md plans to move the surface out (into `silica-app`), so that silica can render with a device that a
 /// host such as a game engine owns (ROADMAP Phase 4.7).
 pub struct Context {
     instance: wgpu::Instance,

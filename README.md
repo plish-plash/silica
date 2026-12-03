@@ -10,9 +10,9 @@ Silica is a small retained-mode GUI library in Rust for native desktop apps, bui
 Run the examples from the workspace root, because they load `theme/light_theme` by a relative path:
 
 ```sh
-cargo run -p silica-window --example gallery   # widget showcase
-cargo run -p silica-window --example text      # scroll area with long text
-cargo run -p silica-window --example settings  # a small preferences window
+cargo run -p silica-app --example gallery   # widget showcase
+cargo run -p silica-app --example text      # scroll area with long text
+cargo run -p silica-app --example settings  # a small preferences window
 ```
 
 The API documentation is generated with `cargo doc --workspace --no-deps --open`. The theme file format is described in the docs of `silica_theme::StandardTheme` ([source](silica-theme/src/format.md)).

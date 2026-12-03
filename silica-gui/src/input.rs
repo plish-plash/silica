@@ -11,7 +11,7 @@ use crate::{render::ScrollRegion, *};
 /// A host keyboard event, as seen by silica: a key going down, repeating while held, or going up. The text a key
 /// types is a separate event, [`InputEvent::Text`].
 ///
-/// Hosts implement this for their own event type (`silica-window` implements it for winit's).
+/// Hosts implement this for their own event type (`silica-app` implements it for winit's).
 pub trait KeyboardEvent {
     /// The key, or `None` for a key silica doesn't know. Events for unknown keys aren't routed to widgets, and are
     /// returned to the host.
@@ -26,7 +26,7 @@ pub trait KeyboardEvent {
 
 /// A host mouse button event, as seen by silica.
 ///
-/// Hosts implement this for their own event type (`silica-window` implements it for winit's).
+/// Hosts implement this for their own event type (`silica-app` implements it for winit's).
 pub trait MouseButtonEvent {
     /// Which button changed.
     fn button(&self) -> PointerButton;

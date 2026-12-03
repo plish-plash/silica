@@ -13,7 +13,7 @@ and its dependencies are the versions already in silica's `Cargo.lock`, so it bu
 From the workspace root:
 
 ```sh
-cargo build -p silica-window --examples
+cargo build -p silica-app --examples
 tools/headless/start.sh
 . "$XDG_RUNTIME_DIR/silica-headless/env"    # sets WAYLAND_DISPLAY, SWAYSOCK and POINTER
 

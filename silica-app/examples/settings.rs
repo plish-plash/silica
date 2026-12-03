@@ -3,13 +3,12 @@
 //! Run it from the workspace root, because it loads the theme by a relative path:
 //!
 //! ```sh
-//! cargo run -p silica-window --example settings
+//! cargo run -p silica-app --example settings
 //! ```
 //!
 //! It shows how to:
 //! - lay out a form with nested boxes, using `grow` to push controls to the right and buttons to the end;
-//! - keep application state outside the GUI, passed to `run_gui_app`, and update it from event handlers with
-//!   `context.app()`;
+//! - keep application state outside the GUI, passed to `run`, and update it from event handlers with `context.app()`;
 //! - switch tab pages by detaching one page and attaching another (detached nodes stay allocated);
 //! - change a label from a handler, and request layout when its size may change;
 //! - use the `Confirm` style for the main action and the `Delete` style for a destructive one;
@@ -20,8 +19,8 @@
 //! Everything works from the keyboard too: Tab moves between the controls, the arrow keys switch tabs and move the
 //! slider, and Space or Enter opens the dropdown and presses buttons.
 
+use silica_app::{Window, run};
 use silica_gui::*;
-use silica_window::{Window, run_gui_app};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Language {
@@ -30,7 +29,7 @@ enum Language {
     French,
 }
 
-/// The application's state, passed to `run_gui_app`. The GUI only displays it; handlers keep it up to date.
+/// The application's state, passed to `run`. The GUI only displays it; handlers keep it up to date.
 #[derive(Debug)]
 struct Settings {
     display_name: String,
@@ -258,5 +257,5 @@ fn build_gui(gui: &mut Gui) -> NodeId {
 
 fn main() {
     let window_attributes = Window::default_attributes().with_title("Preferences");
-    run_gui_app(window_attributes, "theme/light_theme", Settings::default(), build_gui);
+    run(window_attributes, "theme/light_theme", Settings::default(), build_gui);
 }

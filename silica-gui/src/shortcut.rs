@@ -3,7 +3,7 @@
 /// A key that a [`Shortcut`] can use.
 ///
 /// Keys are named, not characters, so a shortcut doesn't depend on the text a key produces: Shift or Ctrl don't change
-/// it. Hosts choose how to map their keys. `silica-window` maps letters and digits by the keyboard layout where it can,
+/// it. Hosts choose how to map their keys. `silica-app` maps letters and digits by the keyboard layout where it can,
 /// so Ctrl+Z is the key labeled Z, and everything else by its position.
 #[allow(missing_docs)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

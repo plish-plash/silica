@@ -1,5 +1,5 @@
 [package]
-name = "silica-window"
+name = "silica-app"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

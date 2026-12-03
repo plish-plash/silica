@@ -3,11 +3,11 @@
 //! Run it from the workspace root, because it loads the theme by a relative path:
 //!
 //! ```sh
-//! cargo run -p silica-window --example text
+//! cargo run -p silica-app --example text
 //! ```
 
+use silica_app::{Window, run};
 use silica_gui::*;
-use silica_window::{Window, run_gui_app};
 
 fn build_gui(gui: &mut Gui) -> NodeId {
     // Vertically, the scroll area measures its content unbounded, so the label can be as tall as its text. The text
@@ -26,5 +26,5 @@ fn build_gui(gui: &mut Gui) -> NodeId {
 
 fn main() {
     let window_attributes = Window::default_attributes().with_title("Text Example");
-    run_gui_app(window_attributes, "theme/light_theme", (), build_gui);
+    run(window_attributes, "theme/light_theme", (), build_gui);
 }

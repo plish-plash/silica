@@ -4,13 +4,13 @@
 //! Run it from the workspace root, because it loads the theme by a relative path:
 //!
 //! ```sh
-//! cargo run -p silica-window --example gallery
+//! cargo run -p silica-app --example gallery
 //! ```
 //!
 //! For a more realistic app, see the `settings` example.
 
+use silica_app::{Window, run};
 use silica_gui::*;
-use silica_window::{Window, run_gui_app};
 
 /// The dropdown's options. A dropdown can hold any `Clone` type, and its handler receives the selected value.
 #[derive(Clone)]
@@ -158,5 +158,5 @@ fn build_gui(gui: &mut Gui) -> NodeId {
 
 fn main() {
     let window_attributes = Window::default_attributes().with_title("Gallery Example");
-    run_gui_app(window_attributes, "theme/light_theme", (), build_gui);
+    run(window_attributes, "theme/light_theme", (), build_gui);
 }

@@ -2,7 +2,7 @@
 //! theming and rendering.
 //!
 //! `silica-gui` doesn't depend on a windowing library. The host converts its input events into [`InputEvent`]s,
-//! runs the events that widgets queue, and calls [`Gui::render`] inside a wgpu render pass. `silica-window` is a
+//! runs the events that widgets queue, and calls [`Gui::render`] inside a wgpu render pass. `silica-app` is a
 //! ready-made host for desktop apps, and a game engine can be a host too. This crate re-exports `silica-color` and
 //! `silica-layout`, so `use silica_gui::*` is all an app usually needs. See DESIGN.md in the repository for the
 //! principles behind the API.
@@ -28,7 +28,7 @@
 //!
 //! # Example
 //!
-//! A function that builds a small UI. With `silica-window`, pass it to `run_gui_app`.
+//! A function that builds a small UI. With `silica-app`, pass it to `silica_app::run`.
 //!
 //! ```no_run
 //! use silica_gui::*;
@@ -644,7 +644,7 @@ impl Gui {
     pub fn clipboard(&mut self) -> &mut dyn Clipboard {
         self.clipboard.as_mut()
     }
-    /// Replaces the clipboard. The default is a [`MemoryClipboard`], which is private to the GUI; `silica-window`
+    /// Replaces the clipboard. The default is a [`MemoryClipboard`], which is private to the GUI; `silica-app`
     /// installs the system clipboard.
     pub fn set_clipboard(&mut self, clipboard: Box<dyn Clipboard>) {
         self.clipboard = clipboard;

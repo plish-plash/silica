@@ -95,7 +95,7 @@ Tests are concise and each checks one piece of functionality or one regression. 
 
 **Goal:** fix the bugs that are known now. Each fix comes with a test from Phase 2's harness.
 
-- [x] **Redraw requests from callbacks are lost.** `GuiApp::input` reads `needs_redraw()` before `execute()` ([silica-window/src/gui.rs](silica-window/src/gui.rs)). Have `execute` return or keep the flag, and check it afterwards.
+- [x] **Redraw requests from callbacks are lost.** `GuiApp::input` reads `needs_redraw()` before `execute()` ([silica-app/src/app.rs](silica-app/src/app.rs)). Have `execute` return or keep the flag, and check it afterwards.
   `execute` now returns whether a redraw was requested during input or by a handler.
 - [x] **`Label::set_text` doesn't invalidate layout**, so its measured size goes stale. A short-term fix is for the `WidgetId<Label>` setters to call `request_layout`. The long-term fix is the invalidation model in Phase 4.
 - [x] **Label wrapping is inconsistent.** `measure` wraps to the available width, but `layout` clears the width when `align` is `None`, so the text is drawn unwrapped.
@@ -108,7 +108,7 @@ Tests are concise and each checks one piece of functionality or one regression. 
 - [x] **Popups:** dispatch input to popups that don't grab, re-lay-out popups when the window resizes, and keep them inside the window bounds.
 - [x] **Blank window if winit sends no initial `Resized`.** `GuiApp` only sets the layout area in `resize_window`, so if the platform doesn't report the initial size (as under Xvfb with no window manager), nothing but the background is drawn. Call `resize_window` with the initial size in `resumed`.
 - [x] **`CursorLeft` isn't handled**, so hover gets stuck when the cursor leaves the window.
-  `silica-window` sends the new `InputEvent::MouseOut`, after which the pointer is over no widget until it moves again.
+  `silica-app` sends the new `InputEvent::MouseOut`, after which the pointer is over no widget until it moves again.
 - [x] **Ctrl hotkeys:** build `Hotkey` from the logical key, not from `event.text`.
 - [x] **The glyph atlas is never trimmed.** Call `atlas.trim()` once per frame.
 - [x] **Slider can divide by zero** when the track length equals the handle size.
@@ -157,6 +157,8 @@ These change `Style`, so they come before Phase 6 adds widgets that depend on it
 
 **Goal:** settle the core models now, while there are only six widgets to update. These are listed in dependency order. DESIGN.md describes the target for each.
 
+Before 4.7, `silica-window` became `silica-app`, the desktop app layer: its generic `App` trait, meant for the game, was dropped, since the game will have its own windowing and embed `silica-gui` directly (DESIGN.md, Decision log). `silica_app::run` replaces `run_gui_app`.
+
 ### 4.0 Compile-time checking
 These change callback signatures everywhere, so they come first.
 - [x] Make event handlers typed (`EventFn<P>`), binding the handler and its parameter together when the event is queued. Remove the `Box<dyn Any>` parameters.
@@ -166,7 +168,7 @@ These change callback signatures everywhere, so they come first.
 - [x] Replace the `EventContainer` type map with a single application state value passed to the event queue and reached with `ctx.app::<A>()`.
   `execute(&mut gui, &mut app)`, and `run_gui_app` takes the app state. The `settings` example keeps its settings there.
 - [x] Use a typed key plus modifiers for shortcuts instead of `Hotkey { key: char }`.
-  `Shortcut { modifiers, key }`, with `Modifiers::COMMAND` for the platform's command key. `silica-window` maps letters and digits by the keyboard layout, falling back to the physical key on non-Latin layouts.
+  `Shortcut { modifiers, key }`, with `Modifiers::COMMAND` for the platform's command key. `silica-app` maps letters and digits by the keyboard layout, falling back to the physical key on non-Latin layouts.
 
 ### 4.1 Invalidation model
 - [x] Give widgets a way to request redraw and layout for themselves, from inside and outside input handling. For example, `Gui` keeps dirty flags, and the `WidgetId` setters set them.
@@ -179,18 +181,18 @@ These change callback signatures everywhere, so they come first.
 ### 4.2 Pointer model
 - [x] Activate buttons on **release** inside the widget, so dragging off cancels the click. This is a desktop convention silica should enforce.
   A widget that consumes a press of the primary button captures the pointer until release: it sees every pointer event first, with `GuiInput::captured` set, and everyone else sees them blocked. This replaces `InputAction::Grab`. Popup menus are now *modal* popups (`add_popup(…, modal)`): they see every event first while open, and the tree below sees it blocked.
-- [x] Mouse wheel: have `silica-window` produce `MouseWheel` events, and make `ScrollArea` handle them.
+- [x] Mouse wheel: have `silica-app` produce `MouseWheel` events, and make `ScrollArea` handle them.
   `WheelDelta` is in lines or pixels. The topmost widget under the pointer gets the event first, then its ancestors, through the new `Widget::wheel`, until a scroll area that can scroll takes it. The scroll area and its scrollbars share a `ScrollState`, so the scrollbar follows the wheel and `set_scroll`. One line is `ScrollArea::LINE_HEIGHT` (48) logical pixels.
 - [x] Double-click detection (`double_clicked` exists but is never set).
   `InputKind::PointerDown { clicks }` counts presses of the same button within `Gui::set_double_click_time` (500 ms by default) and 4 pixels. `Gui` reads the time with `web-time`, which works on the web too.
 - [x] Cursor icons (text beam, resize, pointer), requested by widgets and applied by the host.
-  `Widget::cursor` names a `CursorIcon`. `Gui::cursor` is the one chosen by the captor or the topmost widget under the pointer. `GuiApp` applies it, and `silica_window::winit_cursor` converts it for other hosts. No built-in widget changes the cursor yet. Buttons keep the arrow, as is usual on the desktop; the text field (4.6) will be the first widget to use the text beam.
+  `Widget::cursor` names a `CursorIcon`. `Gui::cursor` is the one chosen by the captor or the topmost widget under the pointer. `silica-app` applies it, and `silica_app::winit_cursor` converts it for other hosts. No built-in widget changes the cursor yet. Buttons keep the arrow, as is usual on the desktop; the text field (4.6) will be the first widget to use the text beam.
 - [x] Use a better input representation than the single `GuiInput` snapshot, which mixes persistent state with per-event flags.
   `GuiInput` now has the event (`InputKind`: key, pointer move, leave, down, up or wheel), the pointer position in the widget's coordinates, `blocked` and `captured`. `Gui` keeps the persistent state (pointer position, capture, previous press). `MouseButtonEvent::button` returns a `PointerButton` instead of `is_primary_button`.
 
 ### 4.3 HiDPI
 - [x] Handle the scale factor by laying out in integer physical pixels (see DESIGN.md, Units and scaling). Convert each logical style value to `round(value × scale)` physical pixels (at least 1 for a non-zero value) before measuring, and convert again, then lay out, on `ScaleFactorChanged`.
-  `measure` converts each node's style with `ToPhysical` when it measures the node, and caches the result for `layout`. `Gui::set_scale_factor` requests layout when the scale changes; `silica-window` passes the window's scale at start and on `ScaleFactorChanged` (the new `App::scale_factor_changed`). `Area::scale` and `GuiRenderer::scale` give widgets and themes the scale for their own sizes, and `Area::border` is the physical border.
+  `measure` converts each node's style with `ToPhysical` when it measures the node, and caches the result for `layout`. `Gui::set_scale_factor` requests layout when the scale changes; `silica-app` passes the window's scale at start and on `ScaleFactorChanged` (the new `App::scale_factor_changed`). `Area::scale` and `GuiRenderer::scale` give widgets and themes the scale for their own sizes, and `Area::border` is the physical border.
 - [x] Give logical and physical sizes separate euclid unit types: logical in `Style` and theme metrics, physical in `Area`, hit-testing and drawing.
   The units are `Logical` and `Physical`. The aliases without a prefix (`Size`, `SideOffsets`, `Rect`, ...) are logical, since apps write styles, and the physical ones have a prefix (`PhysicalSize`, `PhysicalRect`, ...). `SizeLimit` is generic over its unit and logical by default, and `PhysicalSizeLimit` is the space offered while measuring. `Style::gap` is a plain `i32` in logical pixels. The split caught one real mix-up while it was being made: borders were drawn with the style's widths.
 - [x] Specify font sizes and theme metrics in logical units, and shape text at its physical size. Scale nine-slice insets, and load or rasterize nine-slice textures at an appropriate scale.
@@ -202,17 +204,17 @@ These change callback signatures everywhere, so they come first.
 - [x] Every interactive widget usable from the keyboard: Space/Enter for buttons, arrow keys for sliders and tabs, Escape to close popups.
   Space presses a button and activates it on release, and Enter activates it. Sliders take the arrow keys, Page Up and Page Down, Home and End. An exclusive group (tabs) is a single Tab stop, and the arrow keys select the previous or next button. A scroll area whose content doesn't fit is focusable, and scrolls with the arrow keys, Page Up and Page Down, Home and End while it or a widget in it has the focus. A dropdown opens with Space or Enter with the focus on the selected option; Up and Down move through the options, and Escape closes the menu. Testing in headless sway found that Space's own text reset a pressed button, and that the tab bar came after its content in Tab order.
 - [x] Separate key events (with repeat) from text input events.
-  `KeyboardEvent` reports the key, modifiers, press or release and repeat, and `InputEvent::Text` is a separate event that goes only to the focused widget. `silica-window` passes repeats on, and sends the text a key types (not for Ctrl, Alt or logo combinations, and without control characters). Widgets see `InputKind::Key(KeyInput)` and `InputKind::Text`. Key events no longer depend on where the pointer is: they used to be blocked until the pointer first entered the window.
+  `KeyboardEvent` reports the key, modifiers, press or release and repeat, and `InputEvent::Text` is a separate event that goes only to the focused widget. `silica-app` passes repeats on, and sends the text a key types (not for Ctrl, Alt or logo combinations, and without control characters). Widgets see `InputKind::Key(KeyInput)` and `InputKind::Text`. Key events no longer depend on where the pointer is: they used to be blocked until the pointer first entered the window.
 
 ### 4.5 Accessibility
-- [x] Integrate AccessKit. Each widget reports its role, label, state and actions, and `silica-window` connects AccessKit to winit.
-  `Gui::accessibility_tree` builds an AccessKit tree from the widget tree (generic containers for nodes without a widget, under a window node that also holds the popups), and `Gui::handle_accessibility_action` performs requested actions through the new `Widget::accessibility` and `Widget::accessibility_action`. Buttons are buttons, toggle buttons, check boxes, radio buttons, tabs (in a tab list) or menu items; dropdowns are combo boxes with the selected option as value; sliders and scrollbars report their value; scroll areas their scroll position. Actions: click, focus, expand, increment, decrement, set value and scroll. `silica-window` creates the `accesskit_winit` adapter before showing the window, and sends the tree after each frame; `App` has `accessibility_tree` and `accessibility_action`. The whole tree is sent each time; sending only what changed can come with the dirty-subtree work in Phase 6. `tools/headless/atspi.sh` checks the tree that screen readers see on Linux, with a private AT-SPI bus.
+- [x] Integrate AccessKit. Each widget reports its role, label, state and actions, and `silica-app` connects AccessKit to winit.
+  `Gui::accessibility_tree` builds an AccessKit tree from the widget tree (generic containers for nodes without a widget, under a window node that also holds the popups), and `Gui::handle_accessibility_action` performs requested actions through the new `Widget::accessibility` and `Widget::accessibility_action`. Buttons are buttons, toggle buttons, check boxes, radio buttons, tabs (in a tab list) or menu items; dropdowns are combo boxes with the selected option as value; sliders and scrollbars report their value; scroll areas their scroll position. Actions: click, focus, expand, increment, decrement, set value and scroll. `silica-app` creates the `accesskit_winit` adapter before showing the window, and sends the tree after each frame; `App` has `accessibility_tree` and `accessibility_action`. The whole tree is sent each time; sending only what changed can come with the dirty-subtree work in Phase 6. `tools/headless/atspi.sh` checks the tree that screen readers see on Linux, with a private AT-SPI bus.
 - [x] Make accessible names mandatory where they can't be inferred. For example, an icon-only button must have a label.
   A button is named by the text of the labels inside it. `ButtonBuilder` is `ButtonBuilder<Unnamed>` until `label` or `accessible_label` makes it `ButtonBuilder<Named>`, and only that has `build`, so a button without a name doesn't compile (a `compile_fail` doctest checks this). `Button::create_checkbox`, `Slider::create` and `DropdownButton::create` take a name.
 
 ### 4.6 Text input
 - [x] A single-line text field: caret, selection, clipboard, IME, undo.
-  `TextField`, built with `TextFieldBuilder::new(name)` (the accessible name is required) and `build(gui, on_changed)`, on cosmic-text's `Editor`. Caret movement by characters and words (`Modifiers::WORD`: Ctrl, or Option on macOS), Home and End, deletion by characters and words, Shift to select, select all, click, Shift+click, drag, and double- and triple-click selection. Copy, cut and paste go through `Gui::clipboard`: a `Clipboard` trait that hosts implement, defaulting to a `MemoryClipboard`; `silica-window` installs `SystemClipboard` (`arboard`, with Wayland data control). Undo and redo keep snapshots, with typing grouped by words. IME: `InputEvent::Preedit` shows the composition at the caret, underlined, and commits arrive as text; `Gui::text_input_area` tells the host when to enable the input method and where the caret is, and `silica-window` does this. While a text field has the focus, keys without Ctrl, Alt or the logo key don't reach shortcuts. A single-line field scrolls to follow the caret, and `on_submit` handles Enter. The theme draws the field, the selection and the caret (`draw_text_field`, `draw_text_selection`, `draw_caret`), for now with palette colors.
+  `TextField`, built with `TextFieldBuilder::new(name)` (the accessible name is required) and `build(gui, on_changed)`, on cosmic-text's `Editor`. Caret movement by characters and words (`Modifiers::WORD`: Ctrl, or Option on macOS), Home and End, deletion by characters and words, Shift to select, select all, click, Shift+click, drag, and double- and triple-click selection. Copy, cut and paste go through `Gui::clipboard`: a `Clipboard` trait that hosts implement, defaulting to a `MemoryClipboard`; `silica-app` installs `SystemClipboard` (`arboard`, with Wayland data control). Undo and redo keep snapshots, with typing grouped by words. IME: `InputEvent::Preedit` shows the composition at the caret, underlined, and commits arrive as text; `Gui::text_input_area` tells the host when to enable the input method and where the caret is, and `silica-app` does this. While a text field has the focus, keys without Ctrl, Alt or the logo key don't reach shortcuts. A single-line field scrolls to follow the caret, and `on_submit` handles Enter. The theme draws the field, the selection and the caret (`draw_text_field`, `draw_text_selection`, `draw_caret`), for now with palette colors.
   Screen readers get a text run for each line as shown (characters, their positions and widths, word starts), and the caret and selection as a text selection, so they can read by character, word and line and follow the caret; they can also move the caret and select (`SetTextSelection`). Widgets add nodes of their own like the runs through the new `AccessibilityContext` that `Widget::accessibility` receives.
   Not done: the caret doesn't blink (hosts have no timers yet).
 - [x] A multi-line text field, built on the same foundation.
@@ -220,7 +222,7 @@ These change callback signatures everywhere, so they come first.
 
 ### 4.7 Embedding API
 - [ ] Let `Gui` render with a borrowed device, queue and target format, instead of a `silica_wgpu::Context` that owns the window surface. Split rendering into a prepare step (outside the render pass) and a render step (inside it).
-- [ ] Move `Context` (which owns the surface) out of `silica-wgpu` and into `silica-window`, and remove the blocking `pollster` start-up from the core crates.
+- [ ] Move `Context` (which owns the surface) out of `silica-wgpu` and into `silica-app`, and remove the blocking `pollster` start-up from the core crates.
 - [ ] Add a memory asset source to `silica-asset`, so apps can load themes and fonts from embedded or prefetched bytes. This also removes the last obstacle to building for the web.
 - [ ] Built-in themes: embed the light and dark themes in `silica-theme` with `include_bytes!`, so apps (and the examples) need no theme files. The examples then no longer have to run from the workspace root.
 - [ ] Document the embedding contract: who owns the render pass, how unhandled input is returned, how the game asks for redraws, and how to stay self-contained (a built-in or embedded theme, bundled fonts, and `silica-theme` without the `system` feature).
@@ -240,7 +242,7 @@ See DESIGN.md, Theming, for the target design.
 - [ ] Fall back along the role name (`button.publish` → `button`).
 - [ ] Give each theme a variant (`light` or `dark`), and let a theme come as a light and dark pair.
 - [ ] Switch themes at runtime with `Gui::set_theme`: validate the new theme against the app's role set (keeping the old theme on failure), then reshape all text and lay out again. Widgets hold roles, never values resolved from the theme.
-- [ ] Follow the system's light or dark preference in `silica-window` (winit's `Window::theme` and `ThemeChanged`), switching at runtime.
+- [ ] Follow the system's light or dark preference in `silica-app` (winit's `Window::theme` and `ThemeChanged`), switching at runtime.
 - [ ] Fonts: a theme lists bundled font files, system font families, or both. Add the `system` cargo feature to `silica-theme`, and only with it (and when the host enables it) load system fonts and fall back to them for missing characters. Without it, loading a theme that names a system font fails with an error naming the font.
 - [ ] Theme extensions: apps load extension files on top of the base theme. A value can be a literal, a reference to another role, or a map of values for each variant.
 - [ ] Role sets: apps declare the roles they use, and theme loading fails with an error naming each missing role.

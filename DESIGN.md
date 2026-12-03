@@ -10,7 +10,7 @@ Silica's distinguishing trait is that it **enforces good UI practice**. Where th
 
 ## Scope
 
-**Targets:** Windows, macOS and Linux desktops, either as standalone applications (through `silica-window`) or embedded in a host that already owns a window and a wgpu device.
+**Targets:** Windows, macOS and Linux desktops, either as standalone applications (through `silica-app`) or embedded in a host that already owns a window and a wgpu device.
 
 **Non-goals:**
 
@@ -84,7 +84,7 @@ Silica follows established desktop behavior rather than inventing its own:
 All sizes that apps and themes write (styles, metrics, font sizes) are in logical units. Silica applies the display scale factor, and lays out and draws in whole physical pixels, so edges stay sharp at every scale. See [Units and scaling](#units-and-scaling).
 
 ### 11. Platform-agnostic core
-`silica-gui` doesn't depend on a windowing library. Input arrives through small traits, rendering uses wgpu, and `silica-window` is just one possible host.
+`silica-gui` doesn't depend on a windowing library. Input arrives through small traits, rendering uses wgpu, and `silica-app` is just one possible host.
 
 *Why:* silica can be embedded in a host that owns the window, such as a game engine. This also keeps the core crates usable on the web.
 
@@ -103,7 +103,7 @@ It's better to have fewer widgets that are complete (keyboard, accessibility, di
 | `silica-asset` | Loading assets that apps bundle: sources (directory, memory, subdirectory, and zip archives behind a cargo feature) and decoding (YAML, and PNG into CPU images). No GPU types. | color | yes |
 | `silica-theme` | Theme data: typed roles, the theme file format, loading, extensions, variants, validation and fonts. The built-in themes. System theme discovery behind the `system` cargo feature. No GPU types. | color, asset | yes, without `system` |
 | `silica-gui` | Widget tree, input routing, focus, events, the renderer (which draws theme roles and uploads theme images), built-in widgets. | color, layout, wgpu, theme | yes |
-| `silica-window` | Desktop host built on winit: event loop, windows, `run_gui_app`. Enables system themes. | gui, wgpu, theme | no |
+| `silica-app` | The desktop app layer, built on winit: the window, the event loop and `run`, and the platform integration (input and input methods, cursor, clipboard, accessibility). Later also multiple windows, menus and dialogs (Phase 7). Its conversions from winit events are public, for other winit hosts. Enables system themes. | gui, wgpu, theme | no |
 
 > **Current state:** `silica-theme` holds the current theme format (`StandardTheme`) and the font system, but none of the role-based design below yet (Phase 5); the `Theme` trait that draws widgets is still in `silica-gui`. `silica-asset` has no memory source yet (Phase 4.7). `silica-layout` depends on `silica-color` because the semantic `Color` enum and the visual fields (`background_color`, `border_color`) live in its `Style`; these move to `silica-theme` in Phase 5. CI checks that the core crates build for wasm.
 
@@ -311,7 +311,7 @@ Silica can run inside a host that owns the window, such as a game engine. The re
 
 **Self-contained.** An embedded app takes nothing from the system. It uses a built-in theme or one it embeds, with bundled fonts, and builds `silica-theme` without the `system` feature, so silica can't read system theme directories, settings or fonts.
 
-`silica-window` is itself a host that follows this contract. Silica keeps one embedding example (a wgpu scene with a GUI overlay), so the contract is tested without the game.
+`silica-app` is itself a host that follows this contract. Silica keeps one embedding example (a wgpu scene with a GUI overlay), so the contract is tested without the game.
 
 > **Current state:** input and unhandled events work as described. Rendering needs a `Context` that owns the surface, and there is no prepare step (Phase 4.7).
 
@@ -356,5 +356,6 @@ A step-by-step guide will be written once the `Widget` trait and theme API are s
 | Themes can be switched at runtime, so widgets never keep values resolved from the theme. | Following the system's light or dark preference, and letting users change theme without restarting apps. Designing for it now costs little; retrofitting it would touch every widget. |
 | On Linux, apps can use the system theme, including themes users install, instead of bundling one. | Silica aims to be usable as a Linux desktop toolkit, where apps should look consistent and follow the user's choice. |
 | Access to the system (theme directories, settings, fonts) is behind a cargo feature and is never required. Built-in and embedded themes need nothing from the system. | Embedded apps such as games must be self-contained, and loading system fonts has caused games built with silica to be flagged by antivirus software on Windows. A cargo feature makes this a compile-time guarantee. |
+| The desktop host is an app layer (`silica-app`), not a generic winit wrapper. It has no trait for apps that take over the render loop: hosts that own the loop embed `silica-gui` directly. | The game engine has its own windowing, so a generic winit layer would have had no other user, and the app layer's features (multiple windows, menus, dialogs, accessibility, input methods) all need winit anyway. Its winit event conversions stay public for other winit hosts, and can become their own crate if one needs them without the app layer. |
 | Rendering borrows the host's device and is split into prepare and render. | Hosts (games especially) own the device and the frame. This is the usual wgpu integration pattern. |
 | The web isn't a supported target, but the core crates stay wasm-compatible. | The core crates already build for `wasm32-unknown-unknown`, and CI checks that they keep doing so. Keeping them that way should cost only that check and a memory asset source. Supporting the web would also need a web host (canvas, async startup) and fetch-based asset loading, which are out of scope for now. |
