@@ -243,6 +243,12 @@ impl Label {
     }
 }
 impl Widget for Label {
+    fn theme_changed(&mut self, theme: &Theme) {
+        // Shape the text again, with the new theme's fonts and font sizes.
+        self.font_system = theme.font_system().clone();
+        self.shaped = None;
+        self.apply_content();
+    }
     fn measure(&mut self, available_space: PhysicalSizeLimit, context: &mut MeasureContext) -> PhysicalSize {
         let scale = context.scale();
         let font = crate::theme::font(context.theme(), self.font);

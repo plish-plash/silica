@@ -20,6 +20,7 @@ All keys are required.
 
 | Key | Type | Used for |
 |---|---|---|
+| `variant` | `light` or `dark` | Whether the theme is light (dark text on a light background) or dark. A light and dark pair of themes (`Themes`) lets an app follow the system's preference. |
 | `font_files` | list of paths | Font files (TTF or OTF) to load. System fonts are not loaded, so this must include every font the app uses. The family of the first is the default family, which text is drawn in; list its weights together. |
 | `texture` | path | The atlas PNG. Every `rect` in the visuals is a rectangle in this image. |
 | `texture_scale` | number | How many atlas pixels make a logical pixel. Images are drawn at their size in the atlas divided by this, times the display scale. An atlas made at twice the logical size (a scale of 2) is sharp on high-resolution screens, and looks the same as one made at 1 on others. |

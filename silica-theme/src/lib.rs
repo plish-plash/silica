@@ -34,6 +34,7 @@ mod roles;
 use std::{
     cell::RefCell,
     collections::HashMap,
+    fmt,
     io::{Error as IoError, ErrorKind},
     rc::Rc,
 };
@@ -215,6 +216,7 @@ struct MetricConfig(#[serde(deserialize_with = "side_offsets")] SideOffsets2D<f3
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ThemeConfig {
+    variant: Variant,
     font_files: Vec<String>,
     fonts: HashMap<String, Font>,
     texture: String,
@@ -233,6 +235,7 @@ struct ThemeConfig {
 /// The format of a theme follows.
 #[doc = include_str!("format.md")]
 pub struct Theme {
+    variant: Variant,
     font_system: FontSystem,
     atlas: Image,
     texture_scale: f32,
@@ -321,6 +324,7 @@ impl Theme {
         let font_system = FontSystem::with_font_assets(asset_source, config.font_files.iter().map(String::as_str))?;
         let atlas = silica_asset::load_image(asset_source, &config.texture)?;
         let theme = Theme {
+            variant: config.variant,
             font_system,
             atlas,
             texture_scale: config.texture_scale,
@@ -428,6 +432,10 @@ impl Theme {
         Ok(())
     }
 
+    /// Whether the theme is light or dark.
+    pub fn variant(&self) -> Variant {
+        self.variant
+    }
     /// The fonts that labels are measured and drawn with.
     pub fn font_system(&self) -> &FontSystem {
         &self.font_system
@@ -493,6 +501,96 @@ impl Theme {
     /// defined.
     pub fn look(&self, role: VisualRole, state: VisualState) -> Option<(Look, Tint)> {
         self.visual(role).map(|visual| visual.look(state, &self.states))
+    }
+}
+
+/// Whether a theme is light (dark text on a light background) or dark.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "lowercase")]
+pub enum Variant {
+    /// Dark text on a light background.
+    Light,
+    /// Light text on a dark background.
+    Dark,
+}
+
+/// The theme an app is drawn with: one theme, or a light and a dark one, to follow the system's preference.
+///
+/// `silica_app::run` takes this, and switches between a pair's themes when the system's preference changes. A single
+/// theme is used whatever the preference.
+#[derive(Clone)]
+pub enum Themes {
+    /// One theme, always used.
+    One(Rc<Theme>),
+    /// A light and a dark theme.
+    Pair {
+        /// The theme for [`Variant::Light`].
+        light: Rc<Theme>,
+        /// The theme for [`Variant::Dark`].
+        dark: Rc<Theme>,
+    },
+}
+
+/// The error from [`Themes::pair`]: a theme of the wrong variant.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct VariantMismatch {
+    /// The variant the theme should have had.
+    pub expected: Variant,
+    /// The variant it had.
+    pub found: Variant,
+}
+
+impl fmt::Display for VariantMismatch {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "expected a {:?} theme, found a {:?} one", self.expected, self.found)
+    }
+}
+impl std::error::Error for VariantMismatch {}
+
+impl Themes {
+    /// A light and a dark theme.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `light` isn't [`Variant::Light`] or `dark` isn't [`Variant::Dark`].
+    pub fn pair(light: Theme, dark: Theme) -> Result<Self, VariantMismatch> {
+        for (theme, expected) in [(&light, Variant::Light), (&dark, Variant::Dark)] {
+            if theme.variant() != expected {
+                return Err(VariantMismatch {
+                    expected,
+                    found: theme.variant(),
+                });
+            }
+        }
+        Ok(Themes::Pair {
+            light: Rc::new(light),
+            dark: Rc::new(dark),
+        })
+    }
+    /// The built-in light and dark themes ([`Theme::light`], [`Theme::dark`]).
+    pub fn built_in() -> Self {
+        Themes::Pair {
+            light: Rc::new(Theme::light()),
+            dark: Rc::new(Theme::dark()),
+        }
+    }
+    /// The theme to use when the system prefers `variant`: the pair's theme of that variant, or the one theme.
+    pub fn get(&self, variant: Variant) -> &Rc<Theme> {
+        match (self, variant) {
+            (Themes::One(theme), _) => theme,
+            (Themes::Pair { light, .. }, Variant::Light) => light,
+            (Themes::Pair { dark, .. }, Variant::Dark) => dark,
+        }
+    }
+}
+impl From<Theme> for Themes {
+    fn from(theme: Theme) -> Self {
+        Themes::One(Rc::new(theme))
+    }
+}
+impl From<Rc<Theme>> for Themes {
+    fn from(theme: Rc<Theme>) -> Self {
+        Themes::One(theme)
     }
 }
 
@@ -695,6 +793,25 @@ mod tests {
             text(field.fill, "a field");
             stands_out(field, "a field");
         }
+    }
+
+    #[test]
+    fn themes_come_in_pairs() {
+        assert_eq!(Theme::light().variant(), Variant::Light);
+        assert_eq!(Theme::dark().variant(), Variant::Dark);
+        let themes = Themes::built_in();
+        assert_eq!(themes.get(Variant::Dark).variant(), Variant::Dark);
+        let error = Themes::pair(Theme::dark(), Theme::light()).err().unwrap();
+        assert_eq!(
+            error,
+            VariantMismatch {
+                expected: Variant::Light,
+                found: Variant::Dark
+            }
+        );
+        // One theme is used whatever the preference.
+        let one = Themes::from(Theme::light());
+        assert_eq!(one.get(Variant::Dark).variant(), Variant::Light);
     }
 
     #[test]

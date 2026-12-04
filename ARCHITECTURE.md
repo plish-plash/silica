@@ -14,7 +14,7 @@ This document describes how silica's parts work: the crates, the core concepts, 
 | `silica-gui` | Widget tree, input routing, focus, events, the renderer (which draws theme roles and uploads theme images), built-in widgets. | color, layout, wgpu, theme | yes |
 | `silica-app` | The desktop app layer, built on winit: the window, the event loop and `run`, and the platform integration (input and input methods, cursor, clipboard, accessibility). Later also multiple windows, menus and dialogs (Phase 7). Its conversions from winit events are public, for other winit hosts. Enables system themes. | gui, wgpu, theme | no |
 
-> **Current state:** `silica-theme` has color, metric, surface and visual roles, but not yet extensions, variants or validation against an app's role set (Phase 5).
+> **Current state:** `silica-theme` has color, font, metric, surface and visual roles, and variants, but not yet extensions or validation against an app's role set (Phase 5).
 
 ---
 
@@ -168,7 +168,7 @@ A theme is data: a configuration file, a texture atlas of templates and fonts, l
 
 **Fallback along the role name.** A role whose name extends a built-in role falls back to it. For example, an app can use `button.publish`, which looks like `button` until a theme or extension defines it.
 
-**Variants.** Every theme declares its variant (`light` or `dark`, with high contrast possible later). A theme can come as a light and dark pair, so that an app can follow the system's preference.
+**Variants.** Every theme declares its variant (`light` or `dark`, with high contrast possible later). A theme can come as a light and dark pair (`Themes`), so that an app can follow the system's preference: `silica_app::run` takes either one theme or a pair, and with a pair it starts with the system's preference and switches when it changes.
 
 **Theme extensions.** An app adds its own roles with an extension file loaded on top of the base theme. A value may be:
 
@@ -198,11 +198,11 @@ visuals:
 - **Bundled with the app.** An app can ship its own theme, loaded from any asset source, including bytes embedded with `include_bytes!`. Embedded hosts such as games do this (or use a built-in theme) to stay self-contained.
 - **From the system** (Linux). Themes installed on the system or by the user, in standard data directories, so users can install custom themes. The user chooses a theme in a setting shared by all silica apps, and desktop preferences (light or dark, accent color, contrast) apply on top. Apps don't need to bundle a theme. This is only available with the `system` cargo feature of `silica-theme`.
 
-**Switching at runtime.** `Gui::set_theme` replaces the theme while the app runs, for example when the user picks another theme or the desktop switches between light and dark. The new theme is validated against the app's role set first, and if that fails, the old theme stays and the error is returned. After switching, all text is reshaped and the whole tree is laid out again. To make this possible, widgets hold roles and resolve them when measuring and drawing; they never keep values resolved from the theme.
+**Switching at runtime.** `Gui::set_theme` replaces the theme while the app runs, for example when the user picks another theme or the desktop switches between light and dark. The new theme is validated against the app's role set first, and if that fails, the old theme stays and the error is returned. After switching, all text is reshaped and the whole tree is laid out again. To make this possible, widgets hold roles and resolve them when measuring and drawing; they never keep values resolved from the theme. The one thing widgets do keep is the theme's font system, for shaping their text, and `Widget::theme_changed` tells them to take the new one.
 
 **Fonts.** A theme lists font files that it bundles, system font families, or both. A theme that bundles its fonts never touches system fonts, so a bundled or built-in theme works the same everywhere. System fonts, including fallback to them for characters the theme's fonts don't cover, are loaded only with the `system` feature and only when the host enables them. Loading a theme that names a system font without them fails, naming the font. System fonts are never required: some antivirus software flags games that load them on Windows.
 
-> **Current state:** color, font, metric, surface and visual roles, with fallback along the name and derived states; the theme file format is documented in the docs of `silica_theme::Theme` ([source](silica-theme/src/format.md)). Focus is drawn by the `focus` visuals over the focused widget, rather than as a state of each visual. Not yet: extensions, role sets, variants, runtime switching and system themes; fonts are always bundled (Phases 5 and 8). Built-in roles are checked when a theme loads; an app's own role that a theme lacks draws nothing and logs a warning, until role sets are checked.
+> **Current state:** color, font, metric, surface and visual roles, with fallback along the name and derived states; the theme file format is documented in the docs of `silica_theme::Theme` ([source](silica-theme/src/format.md)). Focus is drawn by the `focus` visuals over the focused widget, rather than as a state of each visual. `Gui::set_theme` doesn't check the new theme yet, since there are no role sets to check it against. Not yet: extensions, role sets and system themes; fonts are always bundled (Phases 5 and 8). Built-in roles are checked when a theme loads; an app's own role that a theme lacks draws nothing and logs a warning, until role sets are checked.
 
 ### Embedding
 Silica can run inside a host that owns the window, such as a game engine. The responsibilities are split as follows.

@@ -123,8 +123,8 @@ pub use silica_layout::*;
 /// Theme data, re-exported for its value types, such as [`Look`](silica_theme::Look).
 pub use silica_theme;
 pub use silica_theme::{
-    ColorRole, Font, FontRole, FontSystem, Interaction, Metric, MetricRole, PartColors, SurfaceRole, Theme, VisualRole,
-    VisualState,
+    ColorRole, Font, FontRole, FontSystem, Interaction, Metric, MetricRole, PartColors, SurfaceRole, Theme, Themes,
+    Variant, VariantMismatch, VisualRole, VisualState,
 };
 use silica_wgpu::{Gpu, Texture, wgpu};
 use slotmap::{SecondaryMap, SlotMap, new_key_type};
@@ -302,6 +302,31 @@ impl Gui {
     /// The theme the GUI is drawn with.
     pub fn theme(&self) -> &Rc<Theme> {
         &self.theme
+    }
+    /// Replaces the theme, for example when the user picks another one or the system switches between light and dark.
+    /// Does nothing if `theme` is the current theme.
+    ///
+    /// Every widget is told ([`Widget::theme_changed`]), so that text is shaped again with the new theme's fonts,
+    /// surfaces get the new theme's borders, the new atlas is uploaded at the next frame, and the whole tree is laid
+    /// out again. Widgets hold roles rather than values resolved from the theme, so nothing else needs to change.
+    /// Checking the theme against the roles the app uses comes with role sets (ROADMAP Phase 5).
+    pub fn set_theme(&mut self, theme: Rc<Theme>) {
+        if Rc::ptr_eq(&theme, &self.theme) {
+            return;
+        }
+        self.theme = theme;
+        self.theme_texture = None;
+        for node in self.nodes.values_mut() {
+            if let Some(widget) = node.widget.as_mut() {
+                widget.theme_changed(&self.theme);
+            }
+        }
+        let surfaces: Vec<_> = self.surfaces.iter().map(|(node, role)| (node, *role)).collect();
+        for (node, role) in surfaces {
+            self.set_surface(node, Some(role));
+        }
+        self.needs_layout = true;
+        self.needs_redraw = true;
     }
     /// The theme's font system, for creating labels.
     pub fn font_system(&self) -> &FontSystem {

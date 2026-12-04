@@ -1,8 +1,10 @@
 //! The app that [`run`](crate::run) runs: a window that shows a GUI, and the event loop that drives it.
 
-use std::{rc::Rc, sync::Arc};
+use std::sync::Arc;
 
-use silica_gui::{CursorIcon, EventExecutor, Gui, NodeId, PhysicalPoint, PhysicalRect, Theme, render::GuiResources};
+use silica_gui::{
+    CursorIcon, EventExecutor, Gui, NodeId, PhysicalPoint, PhysicalRect, Themes, Variant, render::GuiResources,
+};
 use silica_wgpu::{TargetSize, wgpu};
 use winit::{
     application::ApplicationHandler,
@@ -15,6 +17,19 @@ use winit::{
 
 use crate::{SystemClipboard, input_events, surface::Surface, winit_cursor};
 
+/// The variant of a winit theme.
+fn variant(theme: winit::window::Theme) -> Variant {
+    match theme {
+        winit::window::Theme::Light => Variant::Light,
+        winit::window::Theme::Dark => Variant::Dark,
+    }
+}
+
+/// The system's light or dark preference for `window`, or light if the platform doesn't say.
+fn system_variant(window: &Window) -> Variant {
+    window.theme().map_or(Variant::Light, variant)
+}
+
 /// What to do after handling an event. Later variants take precedence when combining requests.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Request {
@@ -25,7 +40,7 @@ enum Request {
 
 /// What [`run`](crate::run) needs to start the app once the event loop has started.
 pub(crate) struct Start<A> {
-    pub theme: Rc<Theme>,
+    pub themes: Themes,
     pub state: A,
     pub build: Box<dyn FnOnce(&mut Gui) -> NodeId>,
 }
@@ -36,6 +51,8 @@ pub(crate) struct Start<A> {
 /// The fields are in drop order: the program may crash on exit if the window is dropped before its surface.
 struct App<A> {
     gui: Gui,
+    /// The theme or themes the app is drawn with. With a pair, the GUI follows the system's light or dark preference.
+    themes: Themes,
     resources: GuiResources,
     state: A,
     surface: Surface,
@@ -64,13 +81,14 @@ impl<A: 'static> App<A> {
         let surface = Surface::init(Box::new(event_loop.owned_display_handle()), window.clone(), size);
 
         let resources = GuiResources::new(surface.gpu(), surface.surface_format());
-        let mut gui = Gui::new(start.theme);
+        let mut gui = Gui::new(start.themes.get(system_variant(&window)).clone());
         gui.set_scale_factor(window.scale_factor() as f32);
         gui.set_clipboard(Box::new(SystemClipboard::new()));
         let root = (start.build)(&mut gui);
         gui.set_root(root);
         let mut app = App {
             gui,
+            themes: start.themes,
             resources,
             state: start.state,
             surface,
@@ -245,6 +263,11 @@ impl<A: 'static> ApplicationHandler<accesskit_winit::Event> for Runner<A> {
             }
             WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
                 app.gui.set_scale_factor(*scale_factor as f32);
+                app.window.request_redraw();
+            }
+            WindowEvent::ThemeChanged(theme) => {
+                let theme = app.themes.get(variant(*theme)).clone();
+                app.gui.set_theme(theme);
                 app.window.request_redraw();
             }
             WindowEvent::RedrawRequested => request = app.render(),

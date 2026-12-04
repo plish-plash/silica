@@ -755,6 +755,15 @@ fn typing_key(key: Key) -> bool {
 }
 
 impl Widget for TextField {
+    fn theme_changed(&mut self, theme: &Theme) {
+        // Shape the text again, with the new theme's fonts and font sizes, keeping the caret and selection.
+        self.font_system = theme.font_system().clone();
+        self.shaped = None;
+        let (cursor, selection) = (self.editor.cursor(), self.editor.selection());
+        self.set_buffer_text(&self.text());
+        self.editor.set_cursor(cursor);
+        self.editor.set_selection(selection);
+    }
     fn measure(&mut self, available_space: PhysicalSizeLimit, context: &mut MeasureContext) -> PhysicalSize {
         let scale = context.scale();
         let theme = context.theme();

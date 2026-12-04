@@ -308,9 +308,12 @@ The tasks are grouped in the order they will be done, about one commit per group
 
 ### 7. Variants and switching
 
-- [ ] Give each theme a variant (`light` or `dark`), and let a theme come as a light and dark pair.
-- [ ] Switch themes at runtime with `Gui::set_theme`: validate the new theme against the app's role set (keeping the old theme on failure), then reshape all text and lay out again. Widgets hold roles, never values resolved from the theme.
-- [ ] Follow the system's light or dark preference in `silica-app` (winit's `Window::theme` and `ThemeChanged`), switching at runtime.
+- [x] Give each theme a variant (`light` or `dark`), and let a theme come as a light and dark pair.
+  A required `variant` key in the theme file, `Theme::variant`, and `Themes`: one theme, or a pair checked by `Themes::pair` to have the right variants. `Themes::built_in()` is the built-in pair.
+- [x] Switch themes at runtime with `Gui::set_theme`: validate the new theme against the app's role set (keeping the old theme on failure), then reshape all text and lay out again. Widgets hold roles, never values resolved from the theme.
+  `Gui::set_theme` tells every widget (`Widget::theme_changed`; labels and text fields take the new font system and reshape), recomputes surface borders, re-uploads the atlas at the next frame and lays out again. Validating against a role set, and returning an error, comes with role sets in group 8.
+- [x] Follow the system's light or dark preference in `silica-app` (winit's `Window::theme` and `ThemeChanged`), switching at runtime.
+  `silica_app::run` takes `impl Into<Themes>`; with a pair it starts with `Window::theme` (light if the platform doesn't say) and switches on `ThemeChanged`. The gallery, settings and text examples use the built-in pair.
 
 ### 8. Extensions and role sets
 

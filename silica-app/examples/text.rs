@@ -26,5 +26,5 @@ fn build_gui(gui: &mut Gui) -> NodeId {
 
 fn main() {
     let window_attributes = Window::default_attributes().with_title("Text Example");
-    run(window_attributes, Theme::light(), (), build_gui);
+    run(window_attributes, Themes::built_in(), (), build_gui);
 }

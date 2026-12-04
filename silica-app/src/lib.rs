@@ -16,7 +16,7 @@
 //!
 //! fn main() {
 //!     let window_attributes = Window::default_attributes().with_title("Hello");
-//!     run(window_attributes, Theme::light(), (), |gui| {
+//!     run(window_attributes, Themes::built_in(), (), |gui| {
 //!         let label = Label::create(gui, "Hello, world!");
 //!         NodeBuilder::new()
 //!             .modify_style(|style| style.padding = SideOffsets::new_all_same(16))
@@ -33,9 +33,7 @@ mod clipboard;
 mod input;
 mod surface;
 
-use std::rc::Rc;
-
-use silica_gui::{Gui, NodeId, Theme};
+use silica_gui::{Gui, NodeId, Themes};
 pub use winit::{
     keyboard,
     window::{Icon, Window, WindowAttributes},
@@ -46,8 +44,10 @@ pub use crate::{clipboard::*, input::*};
 /// Opens a window with `window_attributes` that shows a GUI, and runs until the window is closed or a handler calls
 /// [`Gui::request_exit`].
 ///
-/// The GUI is drawn with `theme`, usually a built-in one such as [`Theme::light`](silica_gui::Theme::light). `state` is
-/// the app state, which event handlers reach with [`EventContext::app`](silica_gui::EventContext::app); pass `()` if the app has none. `build` builds the
+/// The GUI is drawn with `themes`: one theme, such as [`Theme::light`](silica_gui::Theme::light), or a light and a dark
+/// one, such as [`Themes::built_in`](silica_gui::Themes::built_in), which follow the system's preference and switch
+/// when it changes (where the platform reports it; light otherwise). `state` is the app state, which event handlers
+/// reach with [`EventContext::app`](silica_gui::EventContext::app); pass `()` if the app has none. `build` builds the
 /// tree and returns the root node.
 ///
 /// Frames are drawn only when something changed, not continuously.
@@ -55,14 +55,14 @@ pub use crate::{clipboard::*, input::*};
 /// # Panics
 ///
 /// Panics if the event loop, the window or the GPU device can't be created.
-pub fn run<A, F>(window_attributes: WindowAttributes, theme: Theme, state: A, build: F)
+pub fn run<A, F>(window_attributes: WindowAttributes, themes: impl Into<Themes>, state: A, build: F)
 where
     A: 'static,
     F: FnOnce(&mut Gui) -> NodeId + 'static,
 {
     let event_loop = winit::event_loop::EventLoop::with_user_event().build().unwrap();
     let start = app::Start {
-        theme: Rc::new(theme),
+        themes: themes.into(),
         state,
         build: Box::new(build),
     };

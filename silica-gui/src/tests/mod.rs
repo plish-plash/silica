@@ -350,3 +350,32 @@ fn widgets_scale_with_the_gui() {
 fn zero_scale_factor_panics() {
     test_gui().set_scale_factor(0.0);
 }
+
+#[test]
+fn set_theme_lays_out_again() {
+    let mut gui = test_gui();
+    let label = Label::create(&mut gui, "Hello");
+    let field = TextFieldBuilder::new("Name").text("Ada").build(&mut gui, |_, _| {});
+    let root = NodeBuilder::new()
+        .modify_style(|style| {
+            style.direction = Direction::Column;
+            style.cross_align = Align::Start;
+        })
+        .child(label)
+        .child(field)
+        .build(&mut gui);
+    gui.set_root(root);
+    gui.layout();
+    let size = |gui: &Gui, node: NodeId| gui.get_area(node).unwrap().measured_size;
+    let (label_size, field_size) = (size(&gui, label.into()), size(&gui, field.into()));
+    let light_background = gui.background_color();
+
+    gui.set_theme(Rc::new(Theme::dark()));
+    assert_ne!(gui.background_color(), light_background);
+    assert!(gui.needs_layout && gui.needs_redraw());
+    gui.layout();
+    // The built-in themes share their fonts and sizes, so the text is shaped and laid out the same.
+    assert_eq!(size(&gui, label.into()), label_size);
+    assert_eq!(size(&gui, field.into()), field_size);
+    assert_eq!(field.text(&gui), "Ada");
+}

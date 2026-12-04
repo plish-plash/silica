@@ -256,5 +256,6 @@ fn build_gui(gui: &mut Gui) -> NodeId {
 
 fn main() {
     let window_attributes = Window::default_attributes().with_title("Preferences");
-    run(window_attributes, Theme::light(), Settings::default(), build_gui);
+    // The built-in light and dark themes, following the system's preference.
+    run(window_attributes, Themes::built_in(), Settings::default(), build_gui);
 }

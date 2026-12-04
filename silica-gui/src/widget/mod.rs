@@ -137,6 +137,10 @@ pub trait Widget: Upcast + 'static {
     fn focusable(&self) -> bool {
         false
     }
+    /// Called when the [`Gui`]'s theme is replaced ([`Gui::set_theme`]), before the tree is laid out again. A widget
+    /// that keeps something from the theme, such as a label's font system, takes the new theme's here. Roles need
+    /// nothing: they are resolved when the widget measures and draws. The default does nothing.
+    fn theme_changed(&mut self, theme: &Theme) {}
     /// The visual the theme draws over the widget's border box while it has keyboard focus, matching its shape:
     /// [`VisualRole::FOCUS`] for rounded corners (the default), or [`VisualRole::FOCUS_SQUARE`] for square ones.
     fn focus_role(&self) -> VisualRole {

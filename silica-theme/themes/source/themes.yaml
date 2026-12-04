@@ -55,6 +55,7 @@ themes:
   light:
     output: ../light/config.yaml
     config:
+      variant: light
       font_files: [Inter-Regular.ttf, Inter-SemiBold.ttf]
       texture: atlas.png
       colors:
@@ -178,6 +179,7 @@ themes:
   dark:
     output: ../dark/config.yaml
     config:
+      variant: dark
       font_files: [Inter-Regular.ttf, Inter-SemiBold.ttf]
       texture: atlas.png
       colors:
