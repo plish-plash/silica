@@ -1,0 +1,4 @@
+<svg width="16" height="16" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg">
+  <!-- The check mark of a check box. A single shape, drawn in the theme's color for it. -->
+  <polyline points="1,10 3.4,13.4 15,1" fill="none" stroke="#000" stroke-width="3"/>
+</svg>

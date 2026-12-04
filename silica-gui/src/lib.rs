@@ -498,7 +498,7 @@ impl Gui {
         self.layout();
         let theme_texture = self
             .theme_texture
-            .get_or_insert_with(|| resources.upload_image(gpu, self.theme.atlas()))
+            .get_or_insert_with(|| resources.upload_atlas(gpu, self.theme.atlas()))
             .bind_group()
             .clone();
         let focus = self

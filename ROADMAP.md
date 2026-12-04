@@ -253,9 +253,12 @@ The tasks are grouped in the order they will be done, about one commit per group
 
 ### 2. Templates and the atlas tool
 
-- [ ] Draw theme images as templates, coloring each part (highlight, fill, border, shadow) when drawing (DESIGN.md, Theme images). Until typed roles exist, the part colors are in the palette; they become color roles in group 3.
-- [ ] Write the atlas tool: it rasterizes a few SVG sources into a template atlas and its part of the theme file, and computes the part colors from a few base colors stepped in Oklch (as `button_colors.txt` describes, starting from the colors in `palette.png`, which can then go). Document it as optional. The light theme's button art already has an SVG source. The first version reproduces the current look.
-- [ ] Make nine-slices sharp on HiDPI screens (moved from Phase 4.3). First check whether one atlas for high scales, scaled down when drawing, looks good enough at 100%; if not, let themes ship an atlas for each scale and draw with the closest one.
+- [x] Draw theme images as templates, coloring each part (highlight, fill, border, shadow) when drawing (DESIGN.md, Theme images). Until typed roles exist, each image's part colors are written next to it in the theme file; they become color roles in group 3.
+  The atlas's red, green, blue and alpha channels hold the coverage of the fill, border, highlight and shadow, and the quad shader paints each in its color. The atlas is uploaded without sRGB decoding, since it holds coverage.
+- [x] Write the atlas tool: it rasterizes a few SVG sources into a template atlas and its part of the theme file, and computes the part colors from a few base colors stepped in Oklch (as `button_colors.txt` described, starting from the colors in `palette.png`, which are gone). Document it as optional. The first version reproduces the current look.
+  `tools/atlas` (`cargo run -p silica-atlas -- silica-theme/themes/source/themes.yaml`) reads the sources in `silica-theme/themes/source`, and writes the atlas the two built-in themes share and both `config.yaml` files. Colors are written as a hue and an Oklch lightness (`blue 0.47`), with a chroma proportional to the lightness and the same for every hue, and a button's parts are lightness offsets from a base color. Hex colors still work. The built-in themes' colors are close to the old ones, but no longer match `palette.png` exactly.
+- [x] Make nine-slices sharp on HiDPI screens (moved from Phase 4.3). First check whether one atlas for high scales, scaled down when drawing, looks good enough at 100%; if not, let themes ship an atlas for each scale and draw with the closest one.
+  One atlas is enough. Themes give their atlas's `texture_scale`, and the built-in atlas is made at 2: in headless sway, it matches the old 100% art at 100%, and is sharper at 150% and 200%.
 
 ### 3. Typed roles
 

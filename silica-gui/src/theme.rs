@@ -1,12 +1,12 @@
 use euclid::{Box2D, SideOffsets2D};
 use silica_asset::Image;
 pub use silica_theme::StandardTheme;
-use silica_theme::{AtlasRect, ButtonVisual, NineSliceRect, Palette};
+use silica_theme::{AtlasImage, ButtonVisual, NineSliceRect, Palette, PartColors};
 use silica_wgpu::{Uv, draw::*};
 
 use crate::{
-    Color, FontSystem, Physical, PhysicalRect, Rgba, ScaleFactor, Size, ToPhysical,
-    render::{GuiRenderer, Quad},
+    Color, FontSystem, Physical, PhysicalRect, Rgba, ToPhysical,
+    render::{GuiRenderer, Quad, TemplateQuad},
     widget::{ButtonState, ButtonStyle},
 };
 
@@ -18,8 +18,8 @@ use crate::{
 pub trait Theme {
     /// The fonts that labels are measured and drawn with.
     fn font_system(&self) -> &FontSystem;
-    /// The atlas image that [`GuiRenderer::draw_theme_quad`] draws from. The renderer uploads it to a texture the
-    /// first time the [`Gui`](crate::Gui) renders, so a theme needs no GPU device.
+    /// The atlas of template images that [`GuiRenderer::draw_template`] draws from. The renderer uploads it to a
+    /// texture the first time the [`Gui`](crate::Gui) renders, so a theme needs no GPU device.
     fn atlas(&self) -> &Image;
     /// The color for a semantic color. [`Color::Custom`] returns its own value.
     fn color(&self, color: Color) -> Rgba;
@@ -48,14 +48,24 @@ pub trait Theme {
     );
 }
 
-/// A nine-slice from the atlas, whose corners are drawn at `scale`.
-///
-/// The atlas is drawn magnified at scales above 1, so it is less sharp than at 1. Loading atlases made for other scales
-/// is part of the new theme format (ROADMAP Phase 5).
-fn nine_slice(atlas: &Image, rect: &NineSliceRect, scale: ScaleFactor) -> NineSlice<Physical> {
-    let insets = rect.insets;
+/// How many times larger than in the atlas the theme's images are drawn: the renderer's scale divided by the atlas's.
+fn image_scale(theme: &StandardTheme, renderer: &GuiRenderer) -> f32 {
+    renderer.scale().get() / theme.texture_scale()
+}
+
+/// Draws a nine-slice from the atlas over `rect`, with its parts in `colors`.
+fn draw_nine_slice(
+    theme: &StandardTheme,
+    renderer: &mut GuiRenderer,
+    nine_slice: &NineSliceRect,
+    rect: Box2D<i32, Physical>,
+    colors: PartColors,
+) {
+    let insets = nine_slice.insets;
     let insets = SideOffsets2D::new(insets.top, insets.right, insets.bottom, insets.left);
-    NineSlice::new(atlas.size().cast_unit(), rect.rect.cast_unit(), insets).scaled(scale.get())
+    NineSlice::new(theme.atlas().size().cast_unit(), nine_slice.rect.cast_unit(), insets)
+        .scaled(image_scale(theme, renderer))
+        .draw(renderer, rect, colors);
 }
 
 fn state_color(palette: &Palette, color: Rgba, state: ButtonState) -> Rgba {
@@ -71,20 +81,20 @@ fn state_color(palette: &Palette, color: Rgba, state: ButtonState) -> Rgba {
 fn draw_centered_image(
     theme: &StandardTheme,
     renderer: &mut GuiRenderer,
-    image: AtlasRect,
+    image: &AtlasImage,
     rect: Box2D<i32, Physical>,
 ) {
-    let scale = renderer.scale();
-    let size = Size::new(image.width() as i32, image.height() as i32).to_physical(scale);
+    let image_scale = image_scale(theme, renderer);
+    let size = (image.rect.size().to_f32() * image_scale).round().to_i32().cast_unit();
     let atlas_size = theme.atlas().size().cast_unit();
-    let mut uv = Uv::normalize(image.cast_unit(), atlas_size);
-    if scale.get() != 1.0 {
+    let mut uv = Uv::normalize(image.rect.cast_unit(), atlas_size);
+    if image_scale > 1.0 {
         uv = half_texel_inside(uv, atlas_size);
     }
-    renderer.draw_theme_quad(Quad {
+    renderer.draw_template(TemplateQuad {
         rect: Box2D::from_origin_and_size(rect.center() - (size / 2), size),
         uv,
-        color: Rgba::WHITE,
+        colors: image.colors,
     });
 }
 
@@ -95,17 +105,19 @@ fn draw_button_visual(
     rect: Box2D<i32, Physical>,
     state: ButtonState,
 ) {
-    let atlas = theme.atlas();
     let draw_with_fallback = |renderer: &mut GuiRenderer, ns: Option<&NineSliceRect>| {
         if let Some(ns) = ns {
-            nine_slice(atlas, ns, renderer.scale()).draw(renderer, rect, Rgba::WHITE);
+            draw_nine_slice(theme, renderer, ns, rect, ns.colors);
         } else {
-            let color = state_color(theme.palette(), Rgba::WHITE, state);
-            nine_slice(atlas, &visual.normal, renderer.scale()).draw(renderer, rect, color);
+            let colors = visual
+                .normal
+                .colors
+                .map(|color| state_color(theme.palette(), color, state));
+            draw_nine_slice(theme, renderer, &visual.normal, rect, colors);
         }
     };
     match state {
-        ButtonState::Normal => nine_slice(atlas, &visual.normal, renderer.scale()).draw(renderer, rect, Rgba::WHITE),
+        ButtonState::Normal => draw_nine_slice(theme, renderer, &visual.normal, rect, visual.normal.colors),
         ButtonState::Hover => draw_with_fallback(renderer, visual.hover.as_ref()),
         ButtonState::Press => draw_with_fallback(renderer, visual.press.as_ref()),
         ButtonState::Disable => draw_with_fallback(renderer, visual.disable.as_ref()),
@@ -179,10 +191,11 @@ impl Theme for StandardTheme {
         );
     }
     fn draw_dropdown_arrow(&self, renderer: &mut GuiRenderer, rect: PhysicalRect) {
-        draw_centered_image(self, renderer, *self.dropdown_arrow(), rect.to_box2d());
+        draw_centered_image(self, renderer, self.dropdown_arrow(), rect.to_box2d());
     }
     fn draw_gutter(&self, renderer: &mut GuiRenderer, rect: PhysicalRect) {
-        nine_slice(self.atlas(), self.gutter(), renderer.scale()).draw(renderer, rect.to_box2d(), Rgba::WHITE);
+        let gutter = self.gutter();
+        draw_nine_slice(self, renderer, gutter, rect.to_box2d(), gutter.colors);
     }
     fn draw_button(
         &self,
@@ -218,7 +231,8 @@ impl Theme for StandardTheme {
             }
             ButtonStyle::Tab => {
                 if toggled {
-                    nine_slice(self.atlas(), self.tab_active(), renderer.scale()).draw(renderer, rect, Rgba::WHITE);
+                    let tab = self.tab_active();
+                    draw_nine_slice(self, renderer, tab, rect, tab.colors);
                 } else {
                     draw_button_visual(self, self.tab(), renderer, rect, state);
                 }
@@ -226,7 +240,7 @@ impl Theme for StandardTheme {
             ButtonStyle::Checkbox => {
                 if toggled {
                     draw_button_visual(self, self.button_toggled(), renderer, rect, state);
-                    draw_centered_image(self, renderer, *self.checkmark(), rect);
+                    draw_centered_image(self, renderer, self.checkmark(), rect);
                 } else {
                     draw_button_visual(self, self.button(), renderer, rect, state);
                 }

@@ -79,7 +79,7 @@ Layout runs in **integer physical pixels**.
 - Logical and physical sizes have different types (euclid unit parameters), so mixing them up is a compile-time error. The types apps use for styles have no prefix (`Size`, `SideOffsets`), and physical ones do (`PhysicalSize`, `PhysicalRect`).
 - A change of scale factor converts every value again and lays out the whole tree, including reshaping text.
 
-> **Current state:** nine-slice images are drawn with their corners scaled, but from an atlas made for 100%, so they are magnified and slightly soft at higher scales. Themes will be able to provide images for other scales in the new theme format (Phase 5).
+- Theme images are drawn at their size in the atlas divided by the atlas's scale (atlas pixels per logical pixel), times the display scale. The built-in atlas has a scale of 2, so it is reduced at 100% and drawn at its own size at 200%.
 
 ### Invalidation
 There are two kinds of invalidation:
@@ -143,7 +143,7 @@ Widgets don't call application code directly. They queue an event, and the host 
   - **render**, inside a render pass that the host provides: replay the commands as draw calls.
 - `Gui` borrows the host's wgpu device and queue. It owns only its own resources: pipelines, the glyph atlas, theme textures and a pool of text renderers (widgets don't own any).
 - The tree is drawn in order (root, then popups). Each node draws its surface, then its widget, then its children.
-- Quads are batched into one instanced pipeline, with a new draw call each time the texture changes. Text is drawn by glyphon.
+- Quads are batched into one instanced pipeline, with a new draw call each time the texture changes. A quad is a texture multiplied by a color (or a solid color), or a template from the theme's atlas whose four channels are painted in four colors. Text is drawn by glyphon.
 - Scroll areas clip and offset their subtree. Clip regions nest: each one is intersected with its parent's and with the render target.
 - The target format may be sRGB or not: on a target that isn't, the quad shader encodes sRGB and glyphon uses its matching color mode.
 
@@ -199,7 +199,7 @@ visuals:
 
 **Fonts.** A theme lists font files that it bundles, system font families, or both. A theme that bundles its fonts never touches system fonts, so a bundled or built-in theme works the same everywhere. System fonts, including fallback to them for characters the theme's fonts don't cover, are loaded only with the `system` feature and only when the host enables them. Loading a theme that names a system font without them fails, naming the font. System fonts are never required: some antivirus software flags games that load them on Windows.
 
-> **Current state:** a `Theme` trait with methods for specific widgets (`draw_button`); a fixed palette of five colors plus `Color::Custom` for anything else; metrics hard-coded in widgets; no extensions, validation, variants, runtime switching or system themes; fonts are always bundled (Phases 5 and 8). The light and dark themes are built in (`StandardTheme::light` and `dark`). Images are finished art rather than templates. The current `config.yaml` format will be replaced; until then it is documented in the docs of `silica_theme::StandardTheme` ([source](silica-theme/src/format.md)).
+> **Current state:** a `Theme` trait with methods for specific widgets (`draw_button`); a fixed palette of five colors plus `Color::Custom` for anything else; metrics hard-coded in widgets; no extensions, validation, variants, runtime switching or system themes; fonts are always bundled (Phases 5 and 8). The light and dark themes are built in (`StandardTheme::light` and `dark`). Images are templates, but each image's part colors are written next to it rather than coming from color roles. The current `config.yaml` format will be replaced; until then it is documented in the docs of `silica_theme::StandardTheme` ([source](silica-theme/src/format.md)).
 
 ### Embedding
 Silica can run inside a host that owns the window, such as a game engine. The responsibilities are split as follows.
@@ -271,6 +271,7 @@ A step-by-step guide will be written once the `Widget` trait and theme API are s
 | The web isn't a supported target, but the core crates stay wasm-compatible. | The core crates already build for `wasm32-unknown-unknown`, and CI checks that they keep doing so. Keeping them that way should cost only that check and a memory asset source. Supporting the web would also need a web host (canvas, async startup) and fetch-based asset loading, which are out of scope for now. |
 | Theme images are templates, colored from color roles when drawn. | Extensions can add visual roles with only colors, a system accent color applies without new images, and every visual from one template has the same shape. |
 | Theme images are pre-baked into atlases. An atlas tool rasterizes SVG sources, but themes don't have to use it. | Rasterizing ahead of time keeps a vector renderer out of the drawing path. The tool makes the stepped style easy to follow, but a theme made another way is still valid. |
+| A theme has one atlas, with a scale (atlas pixels per logical pixel). The built-in themes' atlas is made at 2. | Halving an image with linear filtering averages pairs of texels, so at 100% a 2× atlas looks the same as one made for 100%, and at 150% and 200% it is sharper than magnified 100% art. One atlas keeps themes simple. |
 | `Style` has no border. Borders come from surfaces, whose layout border is their nine-slice's, and from separator widgets. | In the visual design language, a border shows depth and meaning, so it shouldn't be set freely in UI code. |
 | Panels are raised, with square corners and the window's background color. | A tab view's active tab joins its panel. The corners and the color keep panels from looking like controls, which are raised too. |
 | No drop shadows. | Shadows are left to the compositor, to show which window is on top. Drawing them would also mean drawing outside a node's layout box. |

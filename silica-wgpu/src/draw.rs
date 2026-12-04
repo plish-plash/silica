@@ -37,10 +37,13 @@ where
     }
 }
 
-/// Something that can draw a textured, tinted rectangle.
-pub trait DrawQuad<T, U> {
-    /// Draws `rect`, sampling the texture at `uv` and multiplying the result by `color`.
-    fn draw_quad(&mut self, rect: Box2D<T, U>, uv: UvRect, color: Rgba);
+/// Something that can draw a textured rectangle.
+///
+/// `P` is what the texture is painted with: by default a color that the texture is multiplied by, but a renderer can
+/// accept other paints, such as a color for each channel of a template image.
+pub trait DrawQuad<T, U, P = Rgba> {
+    /// Draws `rect`, sampling the texture at `uv` and painting it with `paint`.
+    fn draw_quad(&mut self, rect: Box2D<T, U>, uv: UvRect, paint: P);
 }
 
 /// Draws a border of the given widths just **outside** `rect`, as up to four quads.
@@ -114,11 +117,11 @@ impl<U> NineSlice<U> {
             texture_size,
         }
     }
-    /// The nine-slice drawn `scale` times larger: its corners are `round(inset × scale)` pixels (at least 1 for a
-    /// non-zero inset), and the texture is magnified to fit.
+    /// The nine-slice drawn `scale` times larger (or smaller, below 1): its corners are `round(inset × scale)` pixels
+    /// (at least 1 for a non-zero inset), and the texture is magnified or reduced to fit.
     ///
-    /// At any scale but 1, the outer edge samples half a texel inside the image, so that filtering doesn't blend in the
-    /// texels next to it in the texture.
+    /// Above 1, the outer edge samples half a texel inside the image, so that filtering doesn't blend in the texels
+    /// next to it in the texture. Below 1, filtering never reaches past the edge.
     pub fn scaled(mut self, scale: f32) -> Self {
         if scale == 1.0 {
             return self;
@@ -133,11 +136,13 @@ impl<U> NineSlice<U> {
             side(self.insets.bottom),
             side(self.insets.left),
         );
-        self.uv_outer = half_texel_inside(self.uv_outer, self.texture_size);
+        if scale > 1.0 {
+            self.uv_outer = half_texel_inside(self.uv_outer, self.texture_size);
+        }
         self
     }
-    /// Draws the nine-slice stretched over `rect`, tinted with `color`.
-    pub fn draw(&self, drawer: &mut impl DrawQuad<i32, U>, rect: Box2D<i32, U>, color: Rgba) {
+    /// Draws the nine-slice stretched over `rect`, painted with `color` (see [`DrawQuad`]).
+    pub fn draw<P: Copy>(&self, drawer: &mut impl DrawQuad<i32, U, P>, rect: Box2D<i32, U>, color: P) {
         let rect_center = rect.inner_box(self.insets);
         drawer.draw_quad(
             Box2D::new(rect.min, rect_center.min),
@@ -212,7 +217,7 @@ impl<U> NineSlice<U> {
     /// Draws only the top and middle rows of the nine-slice, with the middle row stretched to the bottom of `rect`.
     ///
     /// This is for shapes that are open at the bottom, such as an active tab joining the panel below it.
-    pub fn draw_top(&self, drawer: &mut impl DrawQuad<i32, U>, rect: Box2D<i32, U>, color: Rgba) {
+    pub fn draw_top<P: Copy>(&self, drawer: &mut impl DrawQuad<i32, U, P>, rect: Box2D<i32, U>, color: P) {
         let rect_center = rect.inner_box(self.insets);
         drawer.draw_quad(
             Box2D::new(rect.min, rect_center.min),

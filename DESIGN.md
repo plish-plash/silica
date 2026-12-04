@@ -160,9 +160,10 @@ A theme defines a short type scale. The built-in themes start from this one, to 
 ### Theme images
 - **Theme images are templates.** A template holds the shape of each part of an image (for example the highlight, fill, border and shadow of a button) without its colors. Silica colors each part from color roles when drawing. So a theme extension can define `button.publish` with only a color, a system accent color applies without new images, and every visual built from the same template has the same shape.
 - **Images are pre-baked.** Themes ship rasterized atlases, so silica draws them without rendering vector images at run time.
-- **An atlas tool** builds template atlases from a few SVG sources. Silica's built-in themes use it, and any theme may, but it isn't required: a theme can ship an atlas made any other way.
+- **One atlas, made for high-resolution screens.** A theme's atlas says how many of its pixels make a logical pixel, and the built-in themes use 2. At 100% the images are drawn at half size, which looks the same as art made for 100%; at 150% and 200% they stay sharp.
+- **An atlas tool** (`tools/atlas`) builds template atlases from a few SVG sources, and recolors them for every visual and theme from a palette that is perceptually even (Oklch). Silica's built-in themes use it, and any theme may, but it isn't required: a theme can ship an atlas made any other way.
 
-> **Current state:** the built-in themes draw buttons, check boxes, slider handles and tabs as raised, rounded images. A toggled button stays pressed, hover brightens the whole image, the focus indicator is a ring around the widget, disabled buttons don't dim their labels, and there is no default button. Nodes still take any border from `Style::border`. Images are finished art, colored when the atlas was made (most of them by recoloring `light_button.svg` with colors from `palette.png`, following `button_colors.txt` loosely), and the atlas is made by hand. Metrics are hard-coded in widgets (buttons are at least 32 pixels tall), and the font is Rubik Light at 18 and 20. All of this changes in Phase 5.
+> **Current state:** the built-in themes draw buttons, check boxes, slider handles and tabs as raised, rounded images. A toggled button stays pressed, hover brightens the whole image, the focus indicator is a ring around the widget, disabled buttons don't dim their labels, and there is no default button. Nodes still take any border from `Style::border`. Each image's part colors are written next to it in the theme file, rather than coming from color roles. Metrics are hard-coded in widgets (buttons are at least 32 pixels tall), and the font is Rubik Light at 18 and 20. All of this changes in Phase 5.
 
 ### Open questions
 To be settled during Phase 5:
@@ -171,6 +172,5 @@ To be settled during Phase 5:
 - The standard control height and the type scale, after a visual check.
 - The pip's shape: a dot, or a check mark in check boxes.
 - Icons: sizes, stroke style, and whether they are templates in the theme's atlas.
-- Whether one atlas for high scales, scaled down when drawing, looks good enough at 100%, or themes need one atlas for each scale.
 
 High contrast themes are left for later.

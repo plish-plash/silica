@@ -103,13 +103,71 @@ pub struct Palette {
     pub highlight_modifier: f32,
 }
 
-/// An image in the atlas that stretches to any size without stretching its corners.
+fn transparent() -> Rgba {
+    Rgba::NONE
+}
+
+/// The colors of the parts of a template image.
+///
+/// Every image in a theme's atlas is a template: each of its channels holds how much of one part covers each pixel,
+/// without the part's color. Red is the fill, green the border, blue the highlight and alpha the shadow, and the parts
+/// don't overlap, so together they add up to the image's coverage. The image is drawn by painting each part with its
+/// color. A part without a color isn't drawn.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+pub struct PartColors {
+    /// The red channel: the body of a button, or the whole of a single-color image such as an icon.
+    #[serde(default = "transparent")]
+    pub fill: Rgba,
+    /// The green channel: the outline.
+    #[serde(default = "transparent")]
+    pub border: Rgba,
+    /// The blue channel: the light edge.
+    #[serde(default = "transparent")]
+    pub highlight: Rgba,
+    /// The alpha channel: the dark edge.
+    #[serde(default = "transparent")]
+    pub shadow: Rgba,
+}
+
+impl PartColors {
+    /// Every part in `color`.
+    pub const fn splat(color: Rgba) -> Self {
+        PartColors {
+            fill: color,
+            border: color,
+            highlight: color,
+            shadow: color,
+        }
+    }
+    /// The colors with `f` applied to each.
+    pub fn map(self, f: impl Fn(Rgba) -> Rgba) -> Self {
+        PartColors {
+            fill: f(self.fill),
+            border: f(self.border),
+            highlight: f(self.highlight),
+            shadow: f(self.shadow),
+        }
+    }
+}
+
+/// An image in the atlas, drawn at its own size, and the colors of its parts.
+#[derive(Clone, Copy, Debug, Deserialize)]
+pub struct AtlasImage {
+    /// Where the image is in the atlas.
+    pub rect: AtlasRect,
+    /// The colors its parts are drawn in.
+    pub colors: PartColors,
+}
+
+/// An image in the atlas that stretches to any size without stretching its corners, and the colors of its parts.
 #[derive(Clone, Copy, Debug, Deserialize)]
 pub struct NineSliceRect {
     /// The whole image.
     pub rect: AtlasRect,
     /// The size of the corners on each side.
     pub insets: AtlasInsets,
+    /// The colors its parts are drawn in.
+    pub colors: PartColors,
 }
 
 /// A nine-slice for each state of a button-like widget. A missing state is drawn by tinting `normal` (see the format
@@ -139,16 +197,12 @@ impl ButtonVisual {
     }
 }
 
-#[derive(Deserialize)]
-struct ImageConfig {
-    rect: AtlasRect,
-}
-
 /// The contents of `config.yaml`. format.md documents this format: keep it in sync.
 #[derive(Deserialize)]
 struct StandardThemeConfig {
     fonts: Vec<String>,
     texture: String,
+    texture_scale: f32,
     palette: Palette,
     gutter: NineSliceRect,
     button: ButtonVisual,
@@ -157,8 +211,8 @@ struct StandardThemeConfig {
     button_delete: Option<ButtonVisual>,
     tab: ButtonVisual,
     tab_active: NineSliceRect,
-    checkmark: ImageConfig,
-    dropdown_arrow: ImageConfig,
+    checkmark: AtlasImage,
+    dropdown_arrow: AtlasImage,
 }
 
 /// The theme silica provides: a palette, nine-slice images from an atlas, and fonts, loaded from a theme directory
@@ -171,6 +225,7 @@ struct StandardThemeConfig {
 pub struct StandardTheme {
     font_system: FontSystem,
     atlas: Image,
+    texture_scale: f32,
     palette: Palette,
     gutter: NineSliceRect,
     button: ButtonVisual,
@@ -179,35 +234,29 @@ pub struct StandardTheme {
     button_delete: ButtonVisual,
     tab: ButtonVisual,
     tab_active: NineSliceRect,
-    checkmark: AtlasRect,
-    dropdown_arrow: AtlasRect,
+    checkmark: AtlasImage,
+    dropdown_arrow: AtlasImage,
 }
 
 /// The font of the built-in themes, embedded once for both.
 const BUILT_IN_FONT: &[u8] = include_bytes!("../themes/Rubik-Light.ttf");
+/// The atlas of the built-in themes. It holds templates, which have no colors, so both themes share it.
+const BUILT_IN_ATLAS: &[u8] = include_bytes!("../themes/atlas.png");
 
 impl StandardTheme {
     /// The built-in light theme. It is embedded in the program, so it needs no files and reads nothing from the
     /// system.
     pub fn light() -> Self {
-        Self::built_in(
-            "built-in light theme",
-            include_bytes!("../themes/light/config.yaml"),
-            include_bytes!("../themes/light/theme.png"),
-        )
+        Self::built_in("built-in light theme", include_bytes!("../themes/light/config.yaml"))
     }
     /// The built-in dark theme. Like [`light`](Self::light), it needs no files.
     pub fn dark() -> Self {
-        Self::built_in(
-            "built-in dark theme",
-            include_bytes!("../themes/dark/config.yaml"),
-            include_bytes!("../themes/dark/theme.png"),
-        )
+        Self::built_in("built-in dark theme", include_bytes!("../themes/dark/config.yaml"))
     }
-    fn built_in(name: &str, config: &'static [u8], atlas: &'static [u8]) -> Self {
+    fn built_in(name: &str, config: &'static [u8]) -> Self {
         let mut source = MemorySource::new(name)
             .with("config.yaml", config)
-            .with("theme.png", atlas)
+            .with("atlas.png", BUILT_IN_ATLAS)
             .with("Rubik-Light.ttf", BUILT_IN_FONT);
         Self::load(&mut source).unwrap_or_else(|error| panic!("the {name} is invalid: {error}"))
     }
@@ -224,6 +273,7 @@ impl StandardTheme {
         let theme = StandardTheme {
             font_system,
             atlas,
+            texture_scale: config.texture_scale,
             palette: config.palette,
             gutter: config.gutter,
             button: config.button,
@@ -232,8 +282,8 @@ impl StandardTheme {
             button_delete: config.button_delete.unwrap_or(config.button),
             tab: config.tab,
             tab_active: config.tab_active,
-            checkmark: config.checkmark.rect,
-            dropdown_arrow: config.dropdown_arrow.rect,
+            checkmark: config.checkmark,
+            dropdown_arrow: config.dropdown_arrow,
         };
         theme.check_rects().map_err(|message| {
             AssetError::with_path(
@@ -245,6 +295,12 @@ impl StandardTheme {
         Ok(theme)
     }
     fn check_rects(&self) -> Result<(), String> {
+        if !(self.texture_scale > 0.0 && self.texture_scale.is_finite()) {
+            return Err(format!(
+                "texture_scale: {} is not a positive number",
+                self.texture_scale
+            ));
+        }
         let bounds = AtlasRect::from_size(self.atlas.size());
         let check = |name: &str, rect: &AtlasRect| {
             if rect.is_empty() || !bounds.contains_box(rect) {
@@ -279,17 +335,23 @@ impl StandardTheme {
         }
         check_nine_slice("gutter", &self.gutter)?;
         check_nine_slice("tab_active", &self.tab_active)?;
-        check("checkmark", &self.checkmark)?;
-        check("dropdown_arrow", &self.dropdown_arrow)
+        check("checkmark", &self.checkmark.rect)?;
+        check("dropdown_arrow", &self.dropdown_arrow.rect)
     }
 
     /// The fonts that labels are measured and drawn with.
     pub fn font_system(&self) -> &FontSystem {
         &self.font_system
     }
-    /// The atlas image, which every rectangle in the theme refers to.
+    /// The atlas image, which every rectangle in the theme refers to. Each image in it is a template (see
+    /// [`PartColors`]).
     pub fn atlas(&self) -> &Image {
         &self.atlas
+    }
+    /// How many atlas pixels make one logical pixel: images are drawn at their size in the atlas divided by this. An
+    /// atlas made for high-resolution screens has a scale of 2, for example.
+    pub fn texture_scale(&self) -> f32 {
+        self.texture_scale
     }
     /// The colors.
     pub fn palette(&self) -> &Palette {
@@ -324,11 +386,11 @@ impl StandardTheme {
         &self.tab_active
     }
     /// The check mark, drawn at its size in the atlas.
-    pub fn checkmark(&self) -> &AtlasRect {
+    pub fn checkmark(&self) -> &AtlasImage {
         &self.checkmark
     }
     /// The arrow on a dropdown button, drawn at its size in the atlas.
-    pub fn dropdown_arrow(&self) -> &AtlasRect {
+    pub fn dropdown_arrow(&self) -> &AtlasImage {
         &self.dropdown_arrow
     }
 }

@@ -2,13 +2,23 @@ struct VertexInput {
     @builtin(vertex_index) vertex_idx: u32,
     @location(0) rect: vec4i,
     @location(1) uv: vec4f,
-    @location(2) color: vec4f,
+    // The color the texture is multiplied by, or for a template, the color of each channel (red to alpha).
+    @location(2) color0: vec4f,
+    @location(3) color1: vec4f,
+    @location(4) color2: vec4f,
+    @location(5) color3: vec4f,
+    // Non-zero for a template.
+    @location(6) is_template: u32,
 }
 
 struct VertexOutput {
     @invariant @builtin(position) position: vec4f,
     @location(0) uv: vec2f,
-    @location(1) color: vec4f,
+    @location(1) color0: vec4f,
+    @location(2) @interpolate(flat) color1: vec4f,
+    @location(3) @interpolate(flat) color2: vec4f,
+    @location(4) @interpolate(flat) color3: vec4f,
+    @location(5) @interpolate(flat) is_template: u32,
 }
 
 struct Params {
@@ -41,7 +51,11 @@ fn vs_main(in_vert: VertexInput) -> VertexOutput {
     out_vert.position = vec4f(2.0 * pos / vec2f(params.screen_resolution) - 1.0, 0.0, 1.0);
     out_vert.position.y *= -1.0;
     out_vert.uv = uv;
-    out_vert.color = in_vert.color;
+    out_vert.color0 = in_vert.color0;
+    out_vert.color1 = in_vert.color1;
+    out_vert.color2 = in_vert.color2;
+    out_vert.color3 = in_vert.color3;
+    out_vert.is_template = in_vert.is_template;
     return out_vert;
 }
 
@@ -53,8 +67,18 @@ fn linear_to_srgb(linear: vec3f) -> vec3f {
 
 @fragment
 fn fs_main(in_frag: VertexOutput) -> @location(0) vec4f {
-    var color = in_frag.color;
-    if in_frag.uv.x >= -1.0 {
+    var color = in_frag.color0;
+    if in_frag.is_template != 0u {
+        // Each channel is how much of one part covers the pixel. The parts don't overlap, so their colors, weighted by
+        // coverage and premultiplied by their alpha, add up.
+        let coverage = textureSampleLevel(tex, sam, in_frag.uv, 0.0);
+        let colors = mat4x4f(in_frag.color0, in_frag.color1, in_frag.color2, in_frag.color3);
+        let alphas = vec4f(in_frag.color0.a, in_frag.color1.a, in_frag.color2.a, in_frag.color3.a);
+        let weights = coverage * alphas;
+        let alpha = dot(weights, vec4f(1.0));
+        let premultiplied = (colors * weights).rgb;
+        color = vec4f(premultiplied / max(alpha, 1e-6), alpha);
+    } else if in_frag.uv.x >= -1.0 {
         color *= textureSampleLevel(tex, sam, in_frag.uv, 0.0);
     }
     if params.encode_srgb != 0u {

@@ -1,0 +1,152 @@
+# The source of the built-in themes, for the atlas tool. After changing this file or an SVG, regenerate the atlas and
+# both config.yaml files from the workspace root with:
+#
+#   cargo run -p silica-atlas -- silica-theme/themes/source/themes.yaml
+#
+# The format is described in the tool's docs (tools/atlas/src/main.rs).
+
+atlas:
+  output: ../atlas.png
+  # Atlas pixels per SVG unit.
+  scale: 2
+  images:
+    button: { svg: button.svg, insets: 7 }
+    # Pressed in: the button upside down, so the light edge is at the bottom.
+    button_inset: { svg: button.svg, insets: 7, flip: true }
+    tab: { svg: tab.svg, insets: [9, 7, 5, 7] }
+    tab_active: { svg: tab_active.svg, insets: [9, 7, 5, 7] }
+    checkmark: { svg: checkmark.svg }
+    dropdown_arrow: { svg: dropdown_arrow.svg }
+
+# Colors are written as a hue and an Oklch lightness from 0 (black) to 1 (white), such as `blue 0.47`. Oklch is
+# perceptually uniform, so colors of the same lightness look equally light in every hue, and no hue needs tuning.
+palette:
+  # The chroma of a color of lightness 1. Darker colors have proportionally less.
+  chroma: 0.1
+  hues:
+    teal: 185
+    blue: 238
+    indigo: 277
+    purple: 323
+    red: 11
+    orange: 48
+    yellow: 96
+    green: 142
+
+# How much lighter or darker than the base color each part of a button is, in lightness.
+offsets:
+  # In a light theme, the base color is the highlight, and the other parts are darker.
+  light: { highlight: 0, fill: -0.16, border: -0.42, shadow: -0.62 }
+  # In a dark theme, the base color is the shadow, and the other parts are lighter.
+  dark: { highlight: 0.32, fill: 0.15, border: 0.23, shadow: 0 }
+
+themes:
+  light:
+    output: ../light/config.yaml
+    config:
+      fonts: [Rubik-Light.ttf]
+      texture: atlas.png
+      palette:
+        background_color: gray 0.92
+        border_color: gray 0.58
+        gutter_color: gray 0.88
+        text_color: gray 0.15
+        accent_color: blue 0.47
+        accent_background_color: blue 0.84
+        highlight_modifier: 1.2
+      gutter:
+        image: button
+        colors: { base: gray 1.0, offsets: light }
+      button:
+        normal:
+          image: button
+          colors: { base: gray 1.0, offsets: light }
+        press:
+          image: button_inset
+          colors: { base: gray 1.0, offsets: light, shadow: none }
+      button_toggled:
+        normal:
+          image: button_inset
+          colors: { base: gray 0.87, offsets: light, shadow: none }
+      button_confirm:
+        normal:
+          image: button
+          colors: { base: green 1.0, offsets: light }
+        press:
+          image: button_inset
+          colors: { base: green 1.0, offsets: light, shadow: none }
+      button_delete:
+        normal:
+          image: button
+          colors: { base: red 1.0, offsets: light }
+        press:
+          image: button_inset
+          colors: { base: red 1.0, offsets: light, shadow: none }
+      tab:
+        normal:
+          image: tab
+          colors: { base: gray 1.0, offsets: light }
+      tab_active:
+        image: tab_active
+        colors: { base: gray 1.0, offsets: light, fill: gray 0.92 }
+      checkmark:
+        image: checkmark
+        colors: { fill: gray 0.15 }
+      dropdown_arrow:
+        image: dropdown_arrow
+        colors: { fill: gray 0.15 }
+
+  dark:
+    output: ../dark/config.yaml
+    config:
+      fonts: [Rubik-Light.ttf]
+      texture: atlas.png
+      palette:
+        background_color: gray 0.21
+        border_color: gray 0.38
+        gutter_color: gray 0.18
+        text_color: gray 0.92
+        accent_color: blue 0.47
+        accent_background_color: blue 0.3
+        highlight_modifier: 1.8
+      gutter:
+        image: button
+        colors: { base: gray 0.15, offsets: dark }
+      button:
+        normal:
+          image: button
+          colors: { base: gray 0.15, offsets: dark }
+        press:
+          image: button_inset
+          colors: { base: gray 0.15, offsets: dark, shadow: none }
+      button_toggled:
+        normal:
+          image: button_inset
+          colors: { base: gray 0.22, offsets: dark, shadow: none }
+      button_confirm:
+        normal:
+          image: button
+          colors: { base: green 0.15, offsets: dark }
+        press:
+          image: button_inset
+          colors: { base: green 0.15, offsets: dark, shadow: none }
+      button_delete:
+        normal:
+          image: button
+          colors: { base: red 0.15, offsets: dark }
+        press:
+          image: button_inset
+          colors: { base: red 0.15, offsets: dark, shadow: none }
+      tab:
+        normal:
+          image: tab
+          colors: { base: gray 0.15, offsets: dark }
+      tab_active:
+        image: tab_active
+        colors: { base: gray 0.15, offsets: dark, fill: gray 0.21 }
+      checkmark:
+        image: checkmark
+        colors: { fill: gray 0.92 }
+      dropdown_arrow:
+        image: dropdown_arrow
+        colors: { fill: gray 0.92 }

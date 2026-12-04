@@ -8,10 +8,7 @@
    version="1.1"
    id="svg1"
    inkscape:version="1.4.2 (f4327f4, 2025-05-13)"
-   sodipodi:docname="light_button.svg"
-   inkscape:export-filename="light_button.png"
-   inkscape:export-xdpi="96"
-   inkscape:export-ydpi="96"
+   sodipodi:docname="button.svg"
    xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
    xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
    xmlns="http://www.w3.org/2000/svg"
@@ -72,7 +69,7 @@
      id="layer1">
     <rect
        style="fill:#414141;fill-opacity:1;stroke-width:0.970142"
-       id="rect1-2"
+       id="shadow"
        width="16"
        height="15"
        x="0"
@@ -80,7 +77,7 @@
        ry="6" />
     <rect
        style="fill:#797979;fill-opacity:1;stroke-width:0.970142"
-       id="rect1"
+       id="border"
        width="16"
        height="15"
        x="0"
@@ -88,7 +85,7 @@
        ry="6" />
     <rect
        style="fill:#fffffe;fill-opacity:1"
-       id="rect2"
+       id="highlight"
        width="14"
        height="13"
        x="1"
@@ -96,7 +93,7 @@
        ry="5" />
     <rect
        style="fill:#cbcbcb;fill-opacity:1"
-       id="rect2-2"
+       id="fill"
        width="14"
        height="12"
        x="1"

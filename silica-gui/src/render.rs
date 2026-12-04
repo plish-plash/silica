@@ -5,6 +5,7 @@ use euclid::{Box2D, point2, size2};
 use glyphon::TextRenderer;
 use silica_asset::Image;
 use silica_layout::{PhysicalPoint, PhysicalRect, PhysicalVector, ScaleFactor};
+use silica_theme::PartColors;
 use silica_wgpu::{Gpu, ResizableBuffer, TargetSize, Texture, TextureConfig, UvRect, draw::DrawQuad, wgpu};
 
 use crate::{Physical, Rgba, theme::Theme};
@@ -28,6 +29,53 @@ impl Quad {
     pub fn offset(mut self, offset: PhysicalVector) -> Self {
         self.rect = self.rect.translate(offset);
         self
+    }
+}
+
+/// A rectangle drawn from a template image in the theme's atlas: each part of the template painted in its color (see
+/// [`PartColors`]).
+#[derive(Clone, Copy)]
+pub struct TemplateQuad {
+    /// The rectangle to fill, in layout coordinates.
+    pub rect: Box2D<i32, Physical>,
+    /// The region of the theme's atlas to draw.
+    pub uv: UvRect,
+    /// The color of each part.
+    pub colors: PartColors,
+}
+
+/// A quad as the GPU sees it: either a texture multiplied by a color (or a solid color), or a template whose channels
+/// are painted in four colors.
+#[derive(Clone, Copy, Pod, Zeroable)]
+#[repr(C)]
+struct QuadInstance {
+    rect: Box2D<i32, Physical>,
+    uv: UvRect,
+    /// The color the texture is multiplied by, or for a template, the color of each channel.
+    colors: [Rgba; 4],
+    /// Non-zero for a template.
+    template: u32,
+}
+
+impl From<Quad> for QuadInstance {
+    fn from(quad: Quad) -> Self {
+        QuadInstance {
+            rect: quad.rect,
+            uv: quad.uv,
+            colors: [quad.color, Rgba::NONE, Rgba::NONE, Rgba::NONE],
+            template: 0,
+        }
+    }
+}
+impl From<TemplateQuad> for QuadInstance {
+    fn from(quad: TemplateQuad) -> Self {
+        let colors = quad.colors;
+        QuadInstance {
+            rect: quad.rect,
+            uv: quad.uv,
+            colors: [colors.fill, colors.border, colors.highlight, colors.shadow],
+            template: 1,
+        }
     }
 }
 
@@ -72,9 +120,17 @@ impl QuadPipeline {
         });
 
         let vertex_buffer_layout = VertexBufferLayout {
-            array_stride: std::mem::size_of::<Quad>() as u64,
+            array_stride: std::mem::size_of::<QuadInstance>() as u64,
             step_mode: VertexStepMode::Instance,
-            attributes: &vertex_attr_array![0 => Sint32x4, 1 => Float32x4, 2 => Float32x4],
+            attributes: &vertex_attr_array![
+                0 => Sint32x4,
+                1 => Float32x4,
+                2 => Float32x4,
+                3 => Float32x4,
+                4 => Float32x4,
+                5 => Float32x4,
+                6 => Uint32,
+            ],
         };
         let uniforms_layout = device.create_bind_group_layout(&BindGroupLayoutDescriptor {
             label: Some("silica uniforms bind group layout"),
@@ -259,6 +315,17 @@ impl GuiResources {
             image.data(),
         )
     }
+    /// Uploads a theme's atlas. Its channels are coverage, not colors, so they are stored as they are, without sRGB
+    /// decoding.
+    pub(crate) fn upload_atlas(&self, gpu: Gpu, image: &Image) -> Texture {
+        Texture::new_with_data(
+            gpu,
+            &self.texture_config,
+            image.size().cast_unit(),
+            wgpu::TextureFormat::Rgba8Unorm,
+            image.data(),
+        )
+    }
     /// Updates the resources for a new render target size, in physical pixels.
     pub fn resize(&mut self, gpu: Gpu, size: TargetSize) {
         self.size = size;
@@ -287,8 +354,8 @@ enum Command {
 /// What [`Gui::prepare`](crate::Gui::prepare) records and [`Gui::render`](crate::Gui::render) draws: the quads in one
 /// buffer, the text renderers, and the commands that draw them in order.
 pub(crate) struct Frame {
-    quads: Vec<Quad>,
-    buffer: ResizableBuffer<Quad>,
+    quads: Vec<QuadInstance>,
+    buffer: ResizableBuffer<QuadInstance>,
     text_renderers: Vec<TextRenderer>,
     text_renderers_used: usize,
     commands: Vec<Command>,
@@ -419,19 +486,26 @@ impl<'a> GuiRenderer<'a> {
     pub fn theme(&self) -> Rc<dyn Theme> {
         self.theme.clone()
     }
-    /// Draws a quad from the theme's texture, or a solid color.
+    /// Draws a solid color: `quad.uv` should be [`UV_WHITE`](Self::UV_WHITE). The theme's atlas holds templates, which
+    /// are drawn with [`draw_template`](Self::draw_template).
     pub fn draw_theme_quad(&mut self, quad: Quad) {
         let texture = self.theme_texture.clone();
-        self.push_quad(texture, quad);
+        self.push_quad(texture, quad.into());
+    }
+    /// Draws a template image from the theme's atlas, painting each of its parts in its color.
+    pub fn draw_template(&mut self, quad: TemplateQuad) {
+        let texture = self.theme_texture.clone();
+        self.push_quad(texture, quad.into());
     }
     /// Draws a quad from another texture, such as an image that is content. The texture must have been created with
     /// [`GuiResources::texture_config`], for example by [`GuiResources::upload_image`].
     pub fn draw_quad(&mut self, texture: &Texture, quad: Quad) {
-        self.push_quad(texture.bind_group().clone(), quad);
+        self.push_quad(texture.bind_group().clone(), quad.into());
     }
-    fn push_quad(&mut self, texture: wgpu::BindGroup, quad: Quad) {
+    fn push_quad(&mut self, texture: wgpu::BindGroup, mut quad: QuadInstance) {
         let index = self.frame.quads.len() as u32;
-        self.frame.quads.push(quad.offset(self.scroll_offset()));
+        quad.rect = quad.rect.translate(self.scroll_offset());
+        self.frame.quads.push(quad);
         if let Some(Command::Quads { texture: last, range }) = self.frame.commands.last_mut()
             && *last == texture
             && range.end == index
@@ -524,5 +598,10 @@ impl<'a> GuiRenderer<'a> {
 impl DrawQuad<i32, Physical> for GuiRenderer<'_> {
     fn draw_quad(&mut self, rect: Box2D<i32, Physical>, uv: UvRect, color: Rgba) {
         self.draw_theme_quad(Quad { rect, uv, color });
+    }
+}
+impl DrawQuad<i32, Physical, PartColors> for GuiRenderer<'_> {
+    fn draw_quad(&mut self, rect: Box2D<i32, Physical>, uv: UvRect, colors: PartColors) {
+        self.draw_template(TemplateQuad { rect, uv, colors });
     }
 }
