@@ -238,12 +238,12 @@ Custom widgets follow the same rules as the built-in ones:
 - **Appearance:** draw with theme roles only. App-specific roles come from the app's theme extension. Literal colors only for content.
 - **Size:** follow the `measure` contract. Take sizes from theme metrics rather than constants.
 - **Invalidation:** request layout when the measured size may change, and redraw when the appearance changes.
-- **Mutation:** expose changes as methods on `WidgetId<YourWidget>` that take `&mut Gui`, so invalidation and stale handles are handled consistently.
-- **Events:** expose callbacks as typed `EventFn<P>`.
+- **Mutation:** expose changes as methods on `WidgetId<YourWidget>` that take `&mut Gui`, so invalidation and stale handles are handled consistently. Outside `silica-gui`, Rust doesn't allow inherent methods on `WidgetId`, so put them in a trait implemented for `WidgetId<YourWidget>`.
+- **Events:** expose callbacks as typed `EventFn<P, YourWidget>`, queued from input rather than called.
 - **Keyboard and accessibility:** declare focusability, handle the keyboard equivalents of every pointer action, and report the role, name and state.
 - **Builders:** make every required input a parameter of `build` (for example, the click handler, or the accessible label of an icon-only button), so it can't be forgotten.
 
-A step-by-step guide will be written once the `Widget` trait and theme API are stable (after Phase 5).
+The step-by-step guide is the `custom_widget` example ([source](silica-app/examples/custom_widget.rs)), which builds a toggle switch: composing built-in widgets first, then the widget's state, `measure` from metrics, drawing with its own visual roles that fall back to built-in ones, input through `ButtonState`, accessibility, the methods on its `WidgetId`, and its builder. Read it from top to bottom; it runs with `cargo run -p silica-app --example custom_widget`.
 
 ---
 

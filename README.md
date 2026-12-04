@@ -15,6 +15,7 @@ cargo run -p silica-app --example gallery   # widget showcase
 cargo run -p silica-app --example text      # scroll area with long text
 cargo run -p silica-app --example settings  # a small preferences window
 cargo run -p silica-app --example embed     # a host with its own loop and scene, embedding the GUI
+cargo run -p silica-app --example custom_widget   # how to write a widget of your own, step by step
 ```
 
 The API documentation is generated with `cargo doc --workspace --no-deps --open`. The theme file format is described in the docs of `silica_theme::Theme` ([source](silica-theme/src/format.md)).

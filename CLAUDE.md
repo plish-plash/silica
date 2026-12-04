@@ -28,6 +28,7 @@ cargo run -p silica-app --example gallery   # widget showcase
 cargo run -p silica-app --example text      # scroll area with long text
 cargo run -p silica-app --example settings  # a small preferences window
 cargo run -p silica-app --example embed     # a host with its own loop and scene, embedding the GUI
+cargo run -p silica-app --example custom_widget   # the custom widget guide: a toggle switch, as commented code
 
 cargo run -p silica-atlas -- silica-theme/themes/source/themes.yaml   # regenerate the built-in themes' atlas and config.yaml files
 ```
@@ -65,6 +66,6 @@ Key ideas that span several files:
 - Every crate has `#![warn(missing_docs)]`, and CI denies warnings, so every new public item needs a doc comment. Doc comments say what an item means and its contract (panics, units, what `None` means), and point to the ROADMAP phase where behavior is known to be wrong or temporary.
 - The theme format is documented in `silica-theme/src/format.md`, which rustdoc includes in the docs of `Theme`. Update it whenever the config structs in `silica-theme/src/lib.rs` change.
 - Rust edition 2024, maximum line width 120. Imports are grouped as std, external, then crate, and merged per crate (enforced by `cargo +nightly fmt`).
-- Built-in widgets use only `Gui`'s public API (`children`, `reveal`, `set_focus_from_keyboard`, ...), never its private fields, so that anything they do, a custom widget in another crate can do too. Each widget, or closely related group, has its own file in `silica-gui/src/widget/`.
+- Built-in widgets use only `Gui`'s public API (`children`, `reveal`, `set_focus_from_keyboard`, ...), never its private fields, so that anything they do, a custom widget in another crate can do too. The custom widget guide is `silica-app/examples/custom_widget.rs`: keep it in step with the `Widget` trait and the rules in ARCHITECTURE.md, Custom widgets. Each widget, or closely related group, has its own file in `silica-gui/src/widget/`.
 - Widgets come with builders (`ButtonBuilder`, `LabelBuilder`, `NodeBuilder`) that repeat the `style` / `modify_style` / `parent` / `child` methods. Follow that pattern for new widgets.
 - Colors are linear `Rgba`. `silica-app` picks an sRGB surface format, so the GPU encodes and blends linearly; on a host's target that isn't sRGB, silica encodes in its shader and glyphon uses `ColorMode::Web` (`stores_gamma` in `silica-gui/src/render.rs`). Gamma-encoded `Rgba8Gamma` is used only for image and hex input (see the `silica-color` crate docs).

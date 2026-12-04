@@ -329,7 +329,8 @@ The tasks are grouped in the order they will be done, about one commit per group
 
 ### 10. The custom widget guide
 
-- [ ] Write the custom widget guide (see ARCHITECTURE.md, Custom widgets), now that the `Widget` trait and theme API are stable.
+- [x] Write the custom widget guide (see ARCHITECTURE.md, Custom widgets), now that the `Widget` trait and theme API are stable.
+  The `custom_widget` example is the guide, as commented code that CI compiles: a toggle switch, from its state to its builder. Writing it showed that a widget in another crate can't add inherent methods to `WidgetId<W>` (Rust's orphan rule), so the rule in ARCHITECTURE.md now says to use a trait there. No built-in widget has appearance constants: the remaining constants (the slider's key steps, the wheel's line height, the drag distance) are behavior.
 
 **Done when:** a new widget can be added and themed without touching the `Theme` trait, and no widget contains appearance constants.
 
