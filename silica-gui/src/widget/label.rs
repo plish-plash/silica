@@ -161,6 +161,7 @@ impl Label {
         // A placeholder size, replaced by the theme's when the label is first measured.
         let mut buffer = Buffer::new(&mut font_system.borrow_mut(), Metrics::new(1.0, 1.0));
         if !text.is_empty() {
+            font_system.load_fallbacks(text);
             buffer.set_text(text, &attrs, Shaping::Advanced, align);
         }
         Label {
@@ -229,16 +230,24 @@ impl Label {
         self.content = Content::Rich(spans);
         self.apply_content();
     }
-    /// Sets the buffer's text from `content`, with the label's attributes.
+    /// Sets the buffer's text from `content`, with the label's attributes, after loading fonts for its characters.
     fn apply_content(&mut self) {
         match &self.content {
-            Content::Plain(text) => self.buffer.set_text(text, &self.attrs, Shaping::Advanced, self.align),
-            Content::Rich(spans) => self.buffer.set_rich_text(
-                spans.iter().map(|(text, attrs)| (text.as_str(), attrs.as_attrs())),
-                &self.attrs,
-                Shaping::Advanced,
-                self.align,
-            ),
+            Content::Plain(text) => {
+                self.font_system.load_fallbacks(text);
+                self.buffer.set_text(text, &self.attrs, Shaping::Advanced, self.align);
+            }
+            Content::Rich(spans) => {
+                for (text, _) in spans {
+                    self.font_system.load_fallbacks(text);
+                }
+                self.buffer.set_rich_text(
+                    spans.iter().map(|(text, attrs)| (text.as_str(), attrs.as_attrs())),
+                    &self.attrs,
+                    Shaping::Advanced,
+                    self.align,
+                );
+            }
         }
     }
 }

@@ -324,7 +324,8 @@ The tasks are grouped in the order they will be done, about one commit per group
 
 ### 9. System fonts
 
-- [ ] Fonts: a theme lists bundled font files, system font families, or both. Add the `system` cargo feature to `silica-theme`, and only with it (and when the host enables it) load system fonts and fall back to them for missing characters. Without it, loading a theme that names a system font fails with an error naming the font.
+- [x] Fonts: a theme lists bundled font files, system font families, or both. Add the `system` cargo feature to `silica-theme`, and only with it (and when the host enables it) load system fonts and fall back to them for missing characters. Without it, loading a theme that names a system font fails with an error naming the font.
+  `font_files` and `system_fonts` in the theme file (generic names such as `sans-serif` work too). The host creates a `SystemFonts` and loads themes with it (`Theme::load_with`, `light_with`, `dark_with`, `Themes::built_in_with`); `silica-gui` and `silica-app` forward the `system` feature. Fonts are found with `fontique` (fontconfig, DirectWrite, Core Text) rather than fontdb's `load_system_fonts`, and only the needed faces are loaded: a named family's faces at the weights the font roles use, and a fallback font per script for characters no loaded font has, before text is shaped (`FontSystem::load_fallbacks`). The text example shows a line in several scripts, drawn with system fonts when run with `--features system`.
 
 ### 10. The custom widget guide
 
@@ -379,6 +380,12 @@ Everything here is behind the `system` feature of `silica-theme` (see ARCHITECTU
 - [ ] Theme authoring guide, and a tool that checks a theme defines every built-in role, so theme authors find mistakes before users do.
 
 ---
+
+## Future work
+
+Not scheduled into a phase; to be decided when it would help.
+
+- [ ] Evaluate replacing glyphon (cosmic-text) with parley for text layout and editing. parley uses fontique, which silica already uses for system fonts, so font fallback would need no glue; it has ICU4X line breaking and bidi, rich text spans and inline boxes (icons in text), and is actively developed. But it has no rasterizer or renderer: silica would rasterize glyphs itself (swash or skrifa) into its own atlas, including color emoji and subpixel positioning, and draw them with its quads, which would also replace glyphon's separate text renderers. The text field, labels and text rendering would be rewritten, the ICU data adds to the binary, and its API changes often.
 
 ## Non-goals
 

@@ -8,9 +8,19 @@ repository.workspace = true
 [dependencies]
 silica-asset.workspace = true
 silica-color.workspace = true
-# No `fontconfig`: silica-theme never loads system fonts (ARCHITECTURE.md, Theming).
+# No `fontconfig`: system fonts are found with fontique, and only with the `system` feature (ARCHITECTURE.md, Theming).
 cosmic-text = { workspace = true, default-features = false, features = ["std"] }
 euclid = { workspace = true, features = ["serde"] }
 log.workspace = true
 serde = { workspace = true, features = ["derive"] }
 sys-locale.workspace = true
+# The version cosmic-text uses: its `Fallback` trait takes its `Script`.
+unicode-script.workspace = true
+# `fontconfig-dlopen`: fontconfig is loaded when the program runs, so building needs no fontconfig headers, and the
+# program still runs (without system fonts) where it isn't installed.
+fontique = { workspace = true, optional = true, features = ["system", "fontconfig-dlopen"] }
+
+[features]
+# Lets the host load system fonts, for themes that name them and for characters the theme's fonts lack. Embedded apps
+# leave it off, so that silica can't touch system fonts.
+system = ["dep:fontique"]

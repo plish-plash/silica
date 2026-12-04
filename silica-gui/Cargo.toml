@@ -19,3 +19,7 @@ glyphon.workspace = true
 slotmap.workspace = true
 unicode-segmentation.workspace = true
 web-time.workspace = true
+
+[features]
+# Lets the host load system fonts (`SystemFonts`). See the `system` feature of silica-theme.
+system = ["silica-theme/system"]

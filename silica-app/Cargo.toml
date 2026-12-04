@@ -14,3 +14,7 @@ log.workspace = true
 arboard = { workspace = true, features = ["wayland-data-control"] }
 pollster.workspace = true
 winit.workspace = true
+
+[features]
+# Lets the app load system fonts (`SystemFonts`). See the `system` feature of silica-theme.
+system = ["silica-gui/system"]

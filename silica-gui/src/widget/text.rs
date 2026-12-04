@@ -279,6 +279,7 @@ impl TextField {
     fn set_buffer_text(&mut self, text: &str) {
         let weight = self.shaped.map_or(400, |font| font.weight);
         let attrs = Attrs::new().weight(glyphon::Weight(weight));
+        self.font_system.load_fallbacks(text);
         self.editor.with_buffer_mut(|buffer| {
             buffer.set_text(text, &attrs, Shaping::Advanced, None);
         });
@@ -340,6 +341,7 @@ impl TextField {
         };
         self.begin_edit(kind);
         self.editor.delete_selection();
+        self.font_system.load_fallbacks(&text);
         self.editor.insert_string(&text, None);
         Outcome {
             consumed: true,
@@ -393,6 +395,7 @@ impl TextField {
     /// Shows `text` from an input method at the caret, replacing the previous preedit, with the caret at `cursor`.
     fn set_preedit(&mut self, text: &str, cursor: Option<(usize, usize)>) {
         self.remove_preedit();
+        self.font_system.load_fallbacks(text);
         let text = text.replace(['\n', '\r'], " ");
         if text.is_empty() {
             return;

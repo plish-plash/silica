@@ -17,6 +17,10 @@
 //! [`Theme::dark`]): they are embedded in the program, so apps need no theme files and nothing is read from the system.
 //! Their files are in this crate's `themes` directory.
 //!
+//! With the `system` cargo feature, a host can create [`SystemFonts`] and load themes with it, so that they can name
+//! system font families and fall back to system fonts for characters their own fonts lack. Without it, nothing in this
+//! crate touches the system's fonts.
+//!
 //! # Example
 //!
 //! ```no_run
@@ -33,11 +37,11 @@
 #![warn(missing_docs)]
 
 mod extension;
+mod fonts;
 mod roles;
 
 use std::{
-    cell::RefCell,
-    collections::HashMap,
+    collections::{BTreeSet, HashMap},
     fmt,
     io::{Error as IoError, ErrorKind},
     rc::Rc,
@@ -52,6 +56,7 @@ use silica_color::Rgba;
 
 pub use crate::{
     extension::{Extension, ExtensionError},
+    fonts::{FontSystem, SystemFonts},
     roles::*,
 };
 
@@ -101,59 +106,6 @@ where
             Form::Sides(sides) => [sides.top, sides.right, sides.bottom, sides.left],
         };
     Ok(SideOffsets2D::new(top, right, bottom, left))
-}
-
-/// A shared handle to a font system: the loaded fonts and the shaping caches.
-///
-/// Cloning is cheap and shares the same fonts. The theme owns the font system, and every label keeps a handle.
-#[derive(Clone)]
-pub struct FontSystem(Rc<RefCell<cosmic_text::FontSystem>>);
-
-impl FontSystem {
-    /// The user's locale (for example `en-US`), used for text shaping. Falls back to `en-US`, with a warning, if it
-    /// can't be found.
-    pub fn get_system_locale() -> String {
-        sys_locale::get_locale().unwrap_or_else(|| {
-            log::warn!("failed to get system locale, falling back to en-US");
-            "en-US".to_string()
-        })
-    }
-    /// Creates a font system with the fonts in `db` and the user's locale. System fonts are not loaded.
-    pub fn new(db: cosmic_text::fontdb::Database) -> Self {
-        FontSystem(Rc::new(RefCell::new(cosmic_text::FontSystem::new_with_locale_and_db(
-            Self::get_system_locale(),
-            db,
-        ))))
-    }
-    /// Creates a font system with the fonts loaded from `paths` in `asset_source`. The family of the first font is
-    /// the default sans-serif family, which text is drawn in unless it names another, so that its weights are matched
-    /// within that family.
-    pub fn with_font_assets<'a, S: AssetSource>(
-        asset_source: &mut S,
-        paths: impl IntoIterator<Item = &'a str>,
-    ) -> Result<Self, AssetError> {
-        let mut db = cosmic_text::fontdb::Database::new();
-        for path in paths {
-            db.load_font_data(silica_asset::load_bytes(asset_source, path)?);
-        }
-        let family = db
-            .faces()
-            .next()
-            .and_then(|face| face.families.first())
-            .map(|(name, _)| name.clone());
-        if let Some(family) = family {
-            db.set_sans_serif_family(family);
-        }
-        Ok(Self::new(db))
-    }
-    /// Borrows the font system mutably.
-    ///
-    /// # Panics
-    ///
-    /// Panics if it is already borrowed.
-    pub fn borrow_mut(&self) -> std::cell::RefMut<'_, cosmic_text::FontSystem> {
-        self.0.borrow_mut()
-    }
 }
 
 /// The looks of a visual role in `config.yaml`. format.md documents this format: keep it in sync.
@@ -224,7 +176,10 @@ struct MetricConfig(#[serde(deserialize_with = "side_offsets")] SideOffsets2D<f3
 #[serde(deny_unknown_fields)]
 struct ThemeConfig {
     variant: Variant,
+    #[serde(default)]
     font_files: Vec<String>,
+    #[serde(default)]
+    system_fonts: Vec<String>,
     fonts: HashMap<String, Font>,
     texture: String,
     texture_scale: f32,
@@ -274,29 +229,62 @@ impl Theme {
     /// The built-in light theme. It is embedded in the program, so it needs no files and reads nothing from the
     /// system.
     pub fn light() -> Self {
-        Self::built_in("built-in light theme", include_bytes!("../themes/light/config.yaml"))
+        Self::light_with(None)
     }
     /// The built-in dark theme. Like [`light`](Self::light), it needs no files.
     pub fn dark() -> Self {
-        Self::built_in("built-in dark theme", include_bytes!("../themes/dark/config.yaml"))
+        Self::dark_with(None)
     }
-    fn built_in(name: &str, config: &'static [u8]) -> Self {
+    /// The built-in light theme, with fonts from `system_fonts` for characters its own fonts lack (see
+    /// [`SystemFonts`]). With `None`, the same as [`light`](Self::light).
+    pub fn light_with(system_fonts: Option<&SystemFonts>) -> Self {
+        Self::built_in(
+            "built-in light theme",
+            include_bytes!("../themes/light/config.yaml"),
+            system_fonts,
+        )
+    }
+    /// The built-in dark theme, with fonts from `system_fonts` for characters its own fonts lack (see
+    /// [`SystemFonts`]). With `None`, the same as [`dark`](Self::dark).
+    pub fn dark_with(system_fonts: Option<&SystemFonts>) -> Self {
+        Self::built_in(
+            "built-in dark theme",
+            include_bytes!("../themes/dark/config.yaml"),
+            system_fonts,
+        )
+    }
+    fn built_in(name: &str, config: &'static [u8], system_fonts: Option<&SystemFonts>) -> Self {
         let mut source = MemorySource::new(name)
             .with("config.yaml", config)
             .with("atlas.png", BUILT_IN_ATLAS);
         for (path, data) in BUILT_IN_FONTS {
             source = source.with(path, data);
         }
-        Self::load(&mut source).unwrap_or_else(|error| panic!("the {name} is invalid: {error}"))
+        Self::load_with(&mut source, system_fonts).unwrap_or_else(|error| panic!("the {name} is invalid: {error}"))
     }
-    /// Loads a theme from `asset_source`, whose root holds `config.yaml`.
+    /// Loads a theme from `asset_source`, whose root holds `config.yaml`. System fonts aren't loaded, so the theme
+    /// can't name any (see [`load_with`](Self::load_with)).
     ///
     /// # Errors
     ///
     /// Returns an error if a file is missing, `config.yaml` is invalid, a built-in role ([`ColorRole::BUILT_IN`],
-    /// [`VisualRole::BUILT_IN`]) is missing, or an image isn't inside the atlas. The error names the file and the
-    /// problem.
+    /// [`VisualRole::BUILT_IN`]) is missing, an image isn't inside the atlas, or the theme names a system font. The
+    /// error names the file and the problem.
     pub fn load<S: AssetSource>(asset_source: &mut S) -> Result<Self, AssetError> {
+        Self::load_with(asset_source, None)
+    }
+    /// Loads a theme from `asset_source`, whose root holds `config.yaml`, with fonts from `system_fonts`: the system
+    /// font families the theme names, and fonts for characters that the theme's fonts lack (see [`SystemFonts`]).
+    /// With `None`, the same as [`load`](Self::load).
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`load`](Self::load), except that with system fonts, a theme can name system font
+    /// families: it is an error if one isn't installed. The error names the font.
+    pub fn load_with<S: AssetSource>(
+        asset_source: &mut S,
+        system_fonts: Option<&SystemFonts>,
+    ) -> Result<Self, AssetError> {
         let config: ThemeConfig = silica_asset::load_yaml(asset_source, "config.yaml")?;
         let invalid = |asset_source: &S, message: String| {
             AssetError::with_path(
@@ -305,6 +293,8 @@ impl Theme {
                 IoError::new(ErrorKind::InvalidData, message),
             )
         };
+        let font_system = Self::load_fonts(&config, asset_source, system_fonts)
+            .map_err(|error| error.unwrap_or_else(|message| invalid(asset_source, message)))?;
         let mut visuals = HashMap::new();
         for (name, visual) in config.visuals {
             let looks = [
@@ -331,7 +321,6 @@ impl Theme {
                 .map_err(|message| invalid(asset_source, format!("surface {name}: {message}")))?;
             surfaces.insert(name, look);
         }
-        let font_system = FontSystem::with_font_assets(asset_source, config.font_files.iter().map(String::as_str))?;
         let atlas = silica_asset::load_image(asset_source, &config.texture)?;
         let theme = Theme {
             variant: config.variant,
@@ -354,6 +343,48 @@ impl Theme {
         };
         theme.check().map_err(|message| invalid(asset_source, message))?;
         Ok(theme)
+    }
+    /// Loads the theme's font files and system fonts into a font system. The error is an asset error, or the message
+    /// of an error in `config.yaml`.
+    fn load_fonts<S: AssetSource>(
+        config: &ThemeConfig,
+        asset_source: &mut S,
+        system_fonts: Option<&SystemFonts>,
+    ) -> Result<FontSystem, Result<AssetError, String>> {
+        if config.font_files.is_empty() && config.system_fonts.is_empty() {
+            return Err(Err(
+                "the theme has no fonts: it needs font_files, system_fonts or both".to_string()
+            ));
+        }
+        let mut loader = fonts::FontLoader::default();
+        loader
+            .load_assets(asset_source, config.font_files.iter().map(String::as_str))
+            .map_err(Ok)?;
+        // Each weight the font roles use, so that only those faces of a system family are loaded.
+        let weights: Vec<u16> = config
+            .fonts
+            .values()
+            .map(|font| font.weight)
+            .chain([400])
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        for name in &config.system_fonts {
+            let Some(system_fonts) = system_fonts else {
+                let reason = if cfg!(feature = "system") {
+                    "the theme wasn't loaded with system fonts"
+                } else {
+                    "silica-theme was built without its `system` feature"
+                };
+                return Err(Err(format!(
+                    "the theme names the system font {name}, but system fonts aren't available: {reason}"
+                )));
+            };
+            if !loader.load_system_family(system_fonts, name, &weights) {
+                return Err(Err(format!("the system font {name} isn't installed")));
+            }
+        }
+        Ok(loader.finish(system_fonts))
     }
     fn check(&self) -> Result<(), String> {
         if !(self.texture_scale > 0.0 && self.texture_scale.is_finite()) {
@@ -678,9 +709,14 @@ impl Themes {
     }
     /// The built-in light and dark themes ([`Theme::light`], [`Theme::dark`]).
     pub fn built_in() -> Self {
+        Self::built_in_with(None)
+    }
+    /// The built-in light and dark themes, with fonts from `system_fonts` for characters their own fonts lack
+    /// ([`Theme::light_with`], [`Theme::dark_with`]). With `None`, the same as [`built_in`](Self::built_in).
+    pub fn built_in_with(system_fonts: Option<&SystemFonts>) -> Self {
         Themes {
-            light: Rc::new(Theme::light()),
-            dark: Some(Rc::new(Theme::dark())),
+            light: Rc::new(Theme::light_with(system_fonts)),
+            dark: Some(Rc::new(Theme::dark_with(system_fonts))),
             roles: RoleSet::EMPTY,
         }
     }
@@ -1052,6 +1088,50 @@ surfaces:
             .unwrap();
         assert_eq!(themes.roles(), ROLES);
         assert!(themes.iter().all(|theme| theme.check_roles(&ROLES).is_ok()));
+    }
+
+    /// The built-in light theme's files, with `extra` added to its `config.yaml`.
+    fn light_source(extra: &str) -> MemorySource {
+        let config = format!("{}\n{extra}\n", include_str!("../themes/light/config.yaml"));
+        let mut source = MemorySource::new("test theme")
+            .with("config.yaml", config.leak().as_bytes())
+            .with("atlas.png", BUILT_IN_ATLAS);
+        for (path, data) in BUILT_IN_FONTS {
+            source = source.with(path, data);
+        }
+        source
+    }
+
+    #[test]
+    fn system_fonts_must_be_enabled() {
+        let error = Theme::load(&mut light_source("system_fonts: [Example Sans]"))
+            .err()
+            .unwrap();
+        assert!(error.to_string().contains("system font Example Sans"), "{error}");
+    }
+
+    #[test]
+    fn a_theme_needs_fonts() {
+        let config = include_str!("../themes/light/config.yaml")
+            .replace("font_files: [Inter-Regular.ttf, Inter-SemiBold.ttf]", "font_files: []");
+        assert!(config.contains("font_files: []"));
+        let mut source = MemorySource::new("test theme")
+            .with("config.yaml", config.leak().as_bytes())
+            .with("atlas.png", BUILT_IN_ATLAS);
+        let error = Theme::load(&mut source).err().unwrap();
+        assert!(error.to_string().contains("no fonts"), "{error}");
+    }
+
+    #[cfg(feature = "system")]
+    #[test]
+    fn missing_system_font_names_the_font() {
+        let system_fonts = SystemFonts::new();
+        let mut source = light_source("system_fonts: [No Such Font Family]");
+        let error = Theme::load_with(&mut source, Some(&system_fonts)).err().unwrap();
+        assert!(error.to_string().contains("No Such Font Family"), "{error}");
+        // Without system families, the theme loads, and looking for missing characters never fails.
+        let theme = Theme::light_with(Some(&system_fonts));
+        theme.font_system().load_fallbacks("こんにちは ✓ 🙂");
     }
 
     #[test]

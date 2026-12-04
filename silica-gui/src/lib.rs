@@ -94,7 +94,8 @@
 //! [`Gui::accessibility_tree`] to AccessKit.
 //!
 //! **Self-contained.** An embedded app takes nothing from the system: with a built-in or embedded theme and its
-//! bundled fonts, silica reads no files, settings or fonts of the system.
+//! bundled fonts, silica reads no files, settings or fonts of the system. Leave the `system` feature off, so that
+//! [`SystemFonts`] can't be created and nothing can load system fonts.
 
 #![warn(missing_docs)]
 
@@ -124,7 +125,7 @@ pub use silica_layout::*;
 pub use silica_theme;
 pub use silica_theme::{
     ColorRole, Extension, ExtensionError, Font, FontRole, FontSystem, Interaction, Metric, MetricRole, MissingRoles,
-    PartColors, RoleSet, SurfaceRole, Theme, Themes, Variant, VariantMismatch, VisualRole, VisualState,
+    PartColors, RoleSet, SurfaceRole, SystemFonts, Theme, Themes, Variant, VariantMismatch, VisualRole, VisualState,
 };
 use silica_wgpu::{Gpu, Texture, wgpu};
 use slotmap::{SecondaryMap, SlotMap, new_key_type};
