@@ -120,6 +120,7 @@ impl Gui {
         }
         self.delete_children(node);
         self.nodes.remove(node);
+        self.surfaces.remove(node);
         self.forget_hidden_nodes();
     }
     /// Destroys every child of `parent`, and their subtrees.
@@ -129,6 +130,7 @@ impl Gui {
                 self.delete_children(child);
                 self.parents.remove(child);
                 self.nodes.remove(child);
+                self.surfaces.remove(child);
             }
             self.needs_layout = true;
             self.forget_hidden_nodes();
@@ -248,6 +250,33 @@ impl Gui {
     /// The style of `node`, or `None` if it has been deleted.
     pub fn get_style(&self, node: impl Into<NodeId>) -> Option<&Style> {
         self.nodes.get(node.into()).map(|node| &node.style)
+    }
+    /// The surface `node` is drawn with, or `None` if it has none or has been deleted.
+    pub fn surface(&self, node: impl Into<NodeId>) -> Option<SurfaceRole> {
+        self.surfaces.get(node.into()).copied()
+    }
+    /// Sets the surface `node` is drawn with: the theme draws it behind the node's content, over its border and
+    /// padding, and its border becomes the node's border in layout. `None` removes it, leaving no border and drawing
+    /// nothing. Requests layout. Does nothing if the node has been deleted.
+    ///
+    /// A container with a surface and no widget blocks pointer input to whatever is behind it.
+    pub fn set_surface(&mut self, node: impl Into<NodeId>, surface: Option<SurfaceRole>) {
+        let node = node.into();
+        let Some(entry) = self.nodes.get_mut(node) else {
+            return;
+        };
+        entry.border = surface.map_or(SideOffsets::zero(), |role| {
+            let [top, right, bottom, left] = self.theme.surface_border(role).unwrap_or_else(|| {
+                log::warn!("the theme has no surface for {role:?}");
+                [0; 4]
+            });
+            SideOffsets::new(top, right, bottom, left)
+        });
+        match surface {
+            Some(role) => self.surfaces.insert(node, role),
+            None => self.surfaces.remove(node),
+        };
+        self.needs_layout = true;
     }
     /// Replaces the style of `node`, and requests layout. Does nothing if the node has been deleted.
     pub fn set_style(&mut self, node: impl Into<NodeId>, style: Style) {

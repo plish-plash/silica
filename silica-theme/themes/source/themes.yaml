@@ -17,6 +17,7 @@ atlas:
     tab_active: { svg: tab_active.svg, insets: [9, 7, 5, 7] }
     checkmark: { svg: checkmark.svg }
     dropdown_arrow: { svg: dropdown_arrow.svg }
+    frame: { svg: frame.svg, insets: 1 }
 
 # Colors are written as a hue and an Oklch lightness from 0 (black) to 1 (white), such as `blue 0.47`. Oklch is
 # perceptually uniform, so colors of the same lightness look equally light in every hue, and no hue needs tuning.
@@ -49,10 +50,20 @@ themes:
       colors:
         background: gray 0.92
         foreground: gray 0.15
-        border: gray 0.58
-        gutter: gray 0.88
         accent: blue 0.47
         selection: blue 0.84
+      # Containers: drawn behind their content, with their border in layout.
+      surfaces:
+        panel:
+          image: frame
+          colors: { fill: gray 0.92, border: gray 0.58 }
+        popup:
+          image: frame
+          colors: { fill: gray 0.92, border: gray 0.58 }
+        field:
+          image: frame
+          colors: { fill: gray 0.88, border: gray 0.58 }
+        track: { color: gray 0.88 }
       # How the looks of states that a visual doesn't define are derived from its normal (or toggled) look.
       states:
         hover: { multiply: 1.2 }
@@ -118,10 +129,20 @@ themes:
       colors:
         background: gray 0.21
         foreground: gray 0.92
-        border: gray 0.38
-        gutter: gray 0.18
         accent: blue 0.47
         selection: blue 0.3
+      # Containers: drawn behind their content, with their border in layout.
+      surfaces:
+        panel:
+          image: frame
+          colors: { fill: gray 0.21, border: gray 0.38 }
+        popup:
+          image: frame
+          colors: { fill: gray 0.21, border: gray 0.38 }
+        field:
+          image: frame
+          colors: { fill: gray 0.18, border: gray 0.38 }
+        track: { color: gray 0.18 }
       # How the looks of states that a visual doesn't define are derived from its normal (or toggled) look.
       states:
         hover: { multiply: 1.8 }

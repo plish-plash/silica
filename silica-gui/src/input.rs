@@ -272,6 +272,7 @@ struct Dispatch<'a> {
     nodes: &'a mut SlotMap<NodeId, Node>,
     theme: &'a Theme,
     children: &'a SecondaryMap<NodeId, Vec<NodeId>>,
+    surfaces: &'a SecondaryMap<NodeId, SurfaceRole>,
     input: GuiInput,
     executor: EventExecutor,
     /// The nodes that have already seen the event: the captured node, or the focused node and its ancestors.
@@ -320,8 +321,8 @@ impl Dispatch<'_> {
                 &self.input,
                 &mut InputContext::new(&node.area, &mut self.executor, self.theme),
             )
-        } else if self.input.pointer_over(node.area.background_rect)
-            && node.style.background_color.is_some()
+        } else if self.input.pointer_over(node.area.border_rect())
+            && self.surfaces.contains_key(id)
             && self.input.event.is_pointer()
         {
             InputAction::Block
@@ -486,6 +487,7 @@ impl Gui {
             nodes: &mut self.nodes,
             theme: &self.theme,
             children: &self.children,
+            surfaces: &self.surfaces,
             input: GuiInput {
                 event: kind.clone(),
                 pointer: self.pointer,

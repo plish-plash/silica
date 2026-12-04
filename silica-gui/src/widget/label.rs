@@ -35,6 +35,7 @@ pub struct LabelBuilder<'a> {
     font_size: f32,
     line_height: f32,
     attrs: Attrs<'static>,
+    color: Option<ColorRole>,
     align: Option<TextAlign>,
 }
 
@@ -47,6 +48,7 @@ impl<'a> LabelBuilder<'a> {
             font_size: Label::DEFAULT_FONT_SIZE,
             line_height: 1.0,
             attrs: Attrs::new(),
+            color: None,
             align: None,
         }
     }
@@ -78,11 +80,9 @@ impl<'a> LabelBuilder<'a> {
         self.line_height = line_height;
         self
     }
-    /// Sets a literal text color instead of the foreground color.
-    ///
-    /// Avoid this for interface text: it bypasses the theme, and is planned to be removed (ROADMAP Phase 5).
-    pub fn color(mut self, color: Rgba) -> Self {
-        self.attrs.color_opt = Some(glyphon::Color(color.into()));
+    /// Draws the text in the color the theme gives `role`, instead of the foreground color.
+    pub fn color(mut self, role: ColorRole) -> Self {
+        self.color = Some(role);
         self
     }
     /// Sets the font family.
@@ -112,13 +112,15 @@ impl<'a> LabelBuilder<'a> {
     }
     /// Creates the label widget without a node, for use inside another widget.
     pub fn build_label(self, gui: &Gui) -> Label {
-        Label::new(
+        let mut label = Label::new(
             gui.font_system(),
             Metrics::relative(self.font_size, self.line_height),
             self.attrs,
             self.align,
             self.text,
-        )
+        );
+        label.color = self.color;
+        label
     }
     /// Creates the label node.
     pub fn build(mut self, gui: &mut Gui) -> WidgetId<Label> {
@@ -128,8 +130,8 @@ impl<'a> LabelBuilder<'a> {
     }
 }
 
-/// Text, measured and drawn with the theme's fonts in the foreground color where it is drawn (unless a color is given):
-/// the theme's foreground, or what a widget around it set, such as a disabled button's dimmed color.
+/// Text, measured and drawn with the theme's fonts in the foreground color where it is drawn (unless it has a color
+/// role): the theme's foreground, or what a widget around it set, such as a disabled button's dimmed color.
 ///
 /// The text wraps to the width its node is given. The label's measured size is the size of its text.
 pub struct Label {
@@ -141,6 +143,8 @@ pub struct Label {
     /// Hidden from assistive technology, because the widget it is in reports its text another way.
     pub(crate) accessibility_hidden: bool,
     attrs: Attrs<'static>,
+    /// The color role the text is drawn in, instead of the foreground.
+    color: Option<ColorRole>,
     align: Option<TextAlign>,
 }
 
@@ -166,6 +170,7 @@ impl Label {
             scale: ScaleFactor::identity(),
             accessibility_hidden: false,
             attrs,
+            color: None,
             align,
         }
     }
@@ -210,8 +215,8 @@ impl Label {
         self.buffer.set_text(text, &self.attrs, Shaping::Advanced, self.align);
     }
     /// Replaces the text and its color. `None` uses the foreground color.
-    pub fn set_text_and_color(&mut self, text: &str, color: Option<Rgba>) {
-        self.attrs.color_opt = color.map(|color| glyphon::Color(color.into()));
+    pub fn set_text_and_color(&mut self, text: &str, color: Option<ColorRole>) {
+        self.color = color;
         self.buffer.set_text(text, &self.attrs, Shaping::Advanced, self.align);
     }
     /// Replaces the text with spans that each have their own attributes (font, weight, color, ...). Attributes a
@@ -267,7 +272,8 @@ impl Widget for Label {
         let area = context.area();
         let renderer = context.renderer();
         let point = area.content_rect.origin;
-        let default_color = glyphon::Color(renderer.foreground().into());
+        let color = self.color.map_or(renderer.foreground(), |role| renderer.color(role));
+        let default_color = glyphon::Color(color.into());
         self.buffer
             .shape_until_scroll(&mut self.font_system.borrow_mut(), false);
         renderer.draw_text([TextArea {
@@ -291,7 +297,7 @@ impl WidgetId<Label> {
         }
     }
     /// Replaces the text and its color. Does nothing if the label has been deleted. See [`set_text`](Self::set_text).
-    pub fn set_text_and_color(&self, gui: &mut Gui, text: &str, color: Option<Rgba>) {
+    pub fn set_text_and_color(&self, gui: &mut Gui, text: &str, color: Option<ColorRole>) {
         if let Some(label) = gui.get_widget_mut(*self) {
             label.set_text_and_color(text, color);
             gui.request_layout(*self);

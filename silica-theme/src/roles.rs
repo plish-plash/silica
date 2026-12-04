@@ -43,6 +43,11 @@ role_type! {
     ColorRole
 }
 role_type! {
+    /// What a container is, such as a panel or a text field. The theme gives each role a [`Look`] that is drawn behind
+    /// the container's content, and whose border is the container's border in layout.
+    SurfaceRole
+}
+role_type! {
     /// What something drawn from the theme's atlas is for, such as a button or a check mark. The theme gives each role a
     /// [`Look`] for each [`VisualState`].
     VisualRole
@@ -53,23 +58,25 @@ impl ColorRole {
     pub const BACKGROUND: ColorRole = ColorRole("background");
     /// Text and icons, and separators.
     pub const FOREGROUND: ColorRole = ColorRole("foreground");
-    /// Borders of nodes and text fields.
-    pub const BORDER: ColorRole = ColorRole("border");
-    /// The track behind sliders and scrollbars, and the inside of text fields.
-    pub const GUTTER: ColorRole = ColorRole("gutter");
     /// The theme's accent: the focus indicator.
     pub const ACCENT: ColorRole = ColorRole("accent");
     /// The background of selected text.
     pub const SELECTION: ColorRole = ColorRole("selection");
     /// The color roles every theme must define.
-    pub const BUILT_IN: &[ColorRole] = &[
-        Self::BACKGROUND,
-        Self::FOREGROUND,
-        Self::BORDER,
-        Self::GUTTER,
-        Self::ACCENT,
-        Self::SELECTION,
-    ];
+    pub const BUILT_IN: &[ColorRole] = &[Self::BACKGROUND, Self::FOREGROUND, Self::ACCENT, Self::SELECTION];
+}
+
+impl SurfaceRole {
+    /// A group of related controls, such as the page of a tab view or the frame of a scroll area.
+    pub const PANEL: SurfaceRole = SurfaceRole("panel");
+    /// Something shown above the rest of the window, such as a dropdown's menu.
+    pub const POPUP: SurfaceRole = SurfaceRole("popup");
+    /// Where the user enters a value, such as a text field.
+    pub const FIELD: SurfaceRole = SurfaceRole("field");
+    /// The track a slider or scrollbar handle moves along.
+    pub const TRACK: SurfaceRole = SurfaceRole("track");
+    /// The surface roles every theme must define.
+    pub const BUILT_IN: &[SurfaceRole] = &[Self::PANEL, Self::POPUP, Self::FIELD, Self::TRACK];
 }
 
 impl VisualRole {

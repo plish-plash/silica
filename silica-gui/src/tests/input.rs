@@ -541,13 +541,11 @@ fn unhandled_events_are_returned() {
 }
 
 #[test]
-fn container_with_background_blocks_pointer() {
+fn container_with_surface_blocks_pointer() {
     let mut gui = test_gui();
     let panel = NodeBuilder::new()
-        .modify_style(|style| {
-            style.background_color = Some(Color::Background);
-            style.min_size = Size::new(100, 100);
-        })
+        .surface(SurfaceRole::PANEL)
+        .modify_style(|style| style.min_size = Size::new(100, 100))
         .build(&mut gui);
     column_gui(&mut gui, &[panel]);
     let (_, unhandled) = send(&mut gui, motion(50, 50));

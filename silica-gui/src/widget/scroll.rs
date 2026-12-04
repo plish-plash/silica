@@ -269,8 +269,8 @@ impl WidgetId<ScrollArea> {
     }
 }
 
-/// Builds a [`ScrollArea`] with one or two scrollbars, inside a container with a 1-pixel border. The scroll area grows
-/// to fill the container.
+/// Builds a [`ScrollArea`] with one or two scrollbars, inside a container drawn as a [`SurfaceRole::PANEL`]. The scroll
+/// area grows to fill the container.
 ///
 /// ```no_run
 /// # use silica_gui::*;
@@ -324,13 +324,13 @@ impl ScrollAreaBuilder {
     /// Scrolls horizontally, with a scrollbar below the content.
     pub fn horizontal_scroll(mut self, gui: &mut Gui) -> Self {
         let scrollbar = Slider::new_scrollbar(false, self.scroll.clone());
-        self.horizontal_scrollbar = Some(gui.create_widget(Slider::style(), scrollbar));
+        self.horizontal_scrollbar = Some(Slider::create_node(gui, scrollbar));
         self
     }
     /// Scrolls vertically, with a scrollbar to the right of the content.
     pub fn vertical_scroll(mut self, gui: &mut Gui) -> Self {
         let scrollbar = Slider::new_scrollbar(true, self.scroll.clone());
-        self.vertical_scrollbar = Some(gui.create_widget(Slider::style(), scrollbar));
+        self.vertical_scrollbar = Some(Slider::create_node(gui, scrollbar));
         self
     }
     /// Creates the scroll area and its container, and returns the container.
@@ -374,7 +374,7 @@ impl ScrollAreaBuilder {
             (None, Some(vertical)) => line(gui, Direction::Row, self.area.into(), vertical.into()),
             (None, None) => unreachable!(),
         };
-        gui.modify_style(container, |style| style.border = SideOffsets::new_all_same(1));
+        gui.set_surface(container, Some(SurfaceRole::PANEL));
         gui.set_node_children(self.area, self.children);
         if let Some(parent) = self.parent {
             gui.add_child(parent, container);

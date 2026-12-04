@@ -91,10 +91,16 @@ pub fn half_texel_inside(uv: UvRect, texture_size: TextureSize) -> UvRect {
 /// The image is split by its insets into a 3x3 grid. When it is drawn, the corners keep their size, the edges stretch
 /// along one axis, and the center stretches along both. The target rectangle should be at least as large as the
 /// insets.
+///
+/// The stretched parts sample half a texel inside the middle of the image, so that filtering never blends the corners'
+/// edges into them, however far they stretch.
 #[derive(Clone, Copy)]
 pub struct NineSlice<U> {
     uv_outer: UvRect,
     uv_inner: UvRect,
+    /// `uv_inner` shrunk by half a texel on each side (or to its center, if it is a texel or less), for the parts that
+    /// stretch.
+    uv_middle: UvRect,
     insets: SideOffsets2D<i32, U>,
     texture_size: TextureSize,
 }
@@ -105,9 +111,21 @@ impl<U> NineSlice<U> {
     pub fn new(texture_size: TextureSize, rect: TextureRect, insets: SideOffsets2D<u32, Texture>) -> Self {
         let uv_outer = Uv::normalize(rect, texture_size);
         let uv_inner = Uv::normalize(rect.inner_box(insets), texture_size);
+        let (half_x, half_y) = (0.5 / texture_size.width as f32, 0.5 / texture_size.height as f32);
+        let shrink = |min: f32, max: f32, half: f32| {
+            if max - min > 2.0 * half {
+                (min + half, max - half)
+            } else {
+                let center = (min + max) / 2.0;
+                (center, center)
+            }
+        };
+        let (min_x, max_x) = shrink(uv_inner.min.x, uv_inner.max.x, half_x);
+        let (min_y, max_y) = shrink(uv_inner.min.y, uv_inner.max.y, half_y);
         NineSlice {
             uv_outer,
             uv_inner,
+            uv_middle: UvRect::new(point2(min_x, min_y), point2(max_x, max_y)),
             insets: SideOffsets2D::new(
                 insets.top as i32,
                 insets.right as i32,
@@ -141,131 +159,105 @@ impl<U> NineSlice<U> {
         }
         self
     }
+    /// The texture coordinates of column (or row) `index` of the grid along one axis: the corners exactly, and the
+    /// stretched middle half a texel inside.
+    fn uv_span(outer: (f32, f32), inner: (f32, f32), middle: (f32, f32), index: usize) -> (f32, f32) {
+        match index {
+            0 => (outer.0, inner.0),
+            1 => middle,
+            _ => (inner.1, outer.1),
+        }
+    }
+    /// Draws the cells of the grid in `rows` (0 for the top, 1 for the middle, 2 for the bottom) over `rect`. With
+    /// `open_bottom`, the middle row stretches to the bottom of `rect`.
+    fn draw_rows<P: Copy>(
+        &self,
+        drawer: &mut impl DrawQuad<i32, U, P>,
+        rect: Box2D<i32, U>,
+        color: P,
+        rows: usize,
+        open_bottom: bool,
+    ) {
+        let center = rect.inner_box(self.insets);
+        let xs = [rect.min.x, center.min.x, center.max.x, rect.max.x];
+        let mut ys = [rect.min.y, center.min.y, center.max.y, rect.max.y];
+        if open_bottom {
+            ys[2] = rect.max.y;
+        }
+        let (outer, inner, middle) = (self.uv_outer, self.uv_inner, self.uv_middle);
+        for row in 0..rows {
+            let v = Self::uv_span(
+                (outer.min.y, outer.max.y),
+                (inner.min.y, inner.max.y),
+                (middle.min.y, middle.max.y),
+                row,
+            );
+            for column in 0..3 {
+                let u = Self::uv_span(
+                    (outer.min.x, outer.max.x),
+                    (inner.min.x, inner.max.x),
+                    (middle.min.x, middle.max.x),
+                    column,
+                );
+                drawer.draw_quad(
+                    Box2D::new(point2(xs[column], ys[row]), point2(xs[column + 1], ys[row + 1])),
+                    UvRect::new(point2(u.0, v.0), point2(u.1, v.1)),
+                    color,
+                );
+            }
+        }
+    }
     /// Draws the nine-slice stretched over `rect`, painted with `color` (see [`DrawQuad`]).
     pub fn draw<P: Copy>(&self, drawer: &mut impl DrawQuad<i32, U, P>, rect: Box2D<i32, U>, color: P) {
-        let rect_center = rect.inner_box(self.insets);
-        drawer.draw_quad(
-            Box2D::new(rect.min, rect_center.min),
-            UvRect::new(self.uv_outer.min, self.uv_inner.min),
-            color,
-        );
-        drawer.draw_quad(
-            Box2D::new(point2(rect_center.min.x, rect.min.y), rect_center.top_right()),
-            UvRect::new(
-                point2(self.uv_inner.min.x, self.uv_outer.min.y),
-                self.uv_inner.top_right(),
-            ),
-            color,
-        );
-        drawer.draw_quad(
-            Box2D::new(
-                point2(rect_center.max.x, rect.min.y),
-                point2(rect.max.x, rect_center.min.y),
-            ),
-            UvRect::new(
-                point2(self.uv_inner.max.x, self.uv_outer.min.y),
-                point2(self.uv_outer.max.x, self.uv_inner.min.y),
-            ),
-            color,
-        );
-        drawer.draw_quad(
-            Box2D::new(point2(rect.min.x, rect_center.min.y), rect_center.bottom_left()),
-            UvRect::new(
-                point2(self.uv_outer.min.x, self.uv_inner.min.y),
-                self.uv_inner.bottom_left(),
-            ),
-            color,
-        );
-        drawer.draw_quad(
-            Box2D::new(rect_center.min, rect_center.max),
-            UvRect::new(self.uv_inner.min, self.uv_inner.max),
-            color,
-        );
-        drawer.draw_quad(
-            Box2D::new(rect_center.top_right(), point2(rect.max.x, rect_center.max.y)),
-            UvRect::new(
-                self.uv_inner.top_right(),
-                point2(self.uv_outer.max.x, self.uv_inner.max.y),
-            ),
-            color,
-        );
-        drawer.draw_quad(
-            Box2D::new(
-                point2(rect.min.x, rect_center.max.y),
-                point2(rect_center.min.x, rect.max.y),
-            ),
-            UvRect::new(
-                point2(self.uv_outer.min.x, self.uv_inner.max.y),
-                point2(self.uv_inner.min.x, self.uv_outer.max.y),
-            ),
-            color,
-        );
-        drawer.draw_quad(
-            Box2D::new(rect_center.bottom_left(), point2(rect_center.max.x, rect.max.y)),
-            UvRect::new(
-                self.uv_inner.bottom_left(),
-                point2(self.uv_inner.max.x, self.uv_outer.max.y),
-            ),
-            color,
-        );
-        drawer.draw_quad(
-            Box2D::new(rect_center.max, rect.max),
-            UvRect::new(self.uv_inner.max, self.uv_outer.max),
-            color,
-        );
+        self.draw_rows(drawer, rect, color, 3, false);
     }
     /// Draws only the top and middle rows of the nine-slice, with the middle row stretched to the bottom of `rect`.
     ///
     /// This is for shapes that are open at the bottom, such as an active tab joining the panel below it.
     pub fn draw_top<P: Copy>(&self, drawer: &mut impl DrawQuad<i32, U, P>, rect: Box2D<i32, U>, color: P) {
-        let rect_center = rect.inner_box(self.insets);
-        drawer.draw_quad(
-            Box2D::new(rect.min, rect_center.min),
-            UvRect::new(self.uv_outer.min, self.uv_inner.min),
-            color,
+        self.draw_rows(drawer, rect, color, 2, true);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use euclid::UnknownUnit;
+
+    use super::*;
+
+    #[derive(Default)]
+    struct Record(Vec<(Box2D<i32, UnknownUnit>, UvRect)>);
+    impl DrawQuad<i32, UnknownUnit> for Record {
+        fn draw_quad(&mut self, rect: Box2D<i32, UnknownUnit>, uv: UvRect, _color: Rgba) {
+            self.0.push((rect, uv));
+        }
+    }
+
+    #[test]
+    fn stretched_parts_sample_inside_the_middle() {
+        // An 8×8 image with 2-texel corners, in an 8×8 texture: the middle is texels 2 to 6.
+        let nine_slice = NineSlice::<UnknownUnit>::new(
+            TextureSize::new(8, 8),
+            TextureRect::new(point2(0, 0), point2(8, 8)),
+            SideOffsets2D::new_all_same(2),
         );
-        drawer.draw_quad(
-            Box2D::new(point2(rect_center.min.x, rect.min.y), rect_center.top_right()),
-            UvRect::new(
-                point2(self.uv_inner.min.x, self.uv_outer.min.y),
-                self.uv_inner.top_right(),
-            ),
-            color,
+        let mut record = Record::default();
+        nine_slice.draw(&mut record, Box2D::new(point2(0, 0), point2(100, 50)), Rgba::WHITE);
+        assert_eq!(record.0.len(), 9);
+        // The top-left corner samples its texels exactly.
+        assert_eq!(
+            record.0[0],
+            (
+                Box2D::new(point2(0, 0), point2(2, 2)),
+                UvRect::new(point2(0.0, 0.0), point2(0.25, 0.25))
+            )
         );
-        drawer.draw_quad(
-            Box2D::new(
-                point2(rect_center.max.x, rect.min.y),
-                point2(rect.max.x, rect_center.min.y),
-            ),
-            UvRect::new(
-                point2(self.uv_inner.max.x, self.uv_outer.min.y),
-                point2(self.uv_outer.max.x, self.uv_inner.min.y),
-            ),
-            color,
-        );
-        drawer.draw_quad(
-            Box2D::new(
-                point2(rect.min.x, rect_center.min.y),
-                point2(rect_center.min.x, rect.max.y),
-            ),
-            UvRect::new(
-                point2(self.uv_outer.min.x, self.uv_inner.min.y),
-                self.uv_inner.bottom_left(),
-            ),
-            color,
-        );
-        drawer.draw_quad(
-            Box2D::new(rect_center.min, point2(rect_center.max.x, rect.max.y)),
-            UvRect::new(self.uv_inner.min, self.uv_inner.max),
-            color,
-        );
-        drawer.draw_quad(
-            Box2D::new(rect_center.top_right(), rect.max),
-            UvRect::new(
-                self.uv_inner.top_right(),
-                point2(self.uv_outer.max.x, self.uv_inner.max.y),
-            ),
-            color,
+        // The center samples half a texel inside the middle, so the corners' edges never blend into it.
+        let (rect, uv) = record.0[4];
+        assert_eq!(rect, Box2D::new(point2(2, 2), point2(98, 48)));
+        assert_eq!(
+            uv,
+            UvRect::new(point2(2.5 / 8.0, 2.5 / 8.0), point2(5.5 / 8.0, 5.5 / 8.0))
         );
     }
 }

@@ -96,10 +96,9 @@ impl<T: Clone + 'static> DropdownButton<T> {
         label
     }
     fn create_menu(gui: &mut Gui, dropdown: WidgetId<Self>) -> Option<WidgetId<PopupMenu>> {
-        let mut builder = NodeBuilder::new().modify_style(|style| {
-            style.direction = Direction::Column;
-            style.border = SideOffsets::new_all_same(1);
-        });
+        let mut builder = NodeBuilder::new()
+            .surface(SurfaceRole::POPUP)
+            .modify_style(|style| style.direction = Direction::Column);
         let labels = gui.get_widget(dropdown)?.option_labels.clone();
         for (index, label) in labels.iter().enumerate() {
             builder = builder.child(ButtonBuilder::new().kind(ButtonKind::MenuItem).label(gui, label).build(

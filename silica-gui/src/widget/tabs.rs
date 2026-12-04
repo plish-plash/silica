@@ -129,7 +129,7 @@ impl TabsBuilder {
         }
         self
     }
-    /// Sets the node shown below the tabs. It is given a 1-pixel border.
+    /// Sets the node shown below the tabs. It is drawn as a [`SurfaceRole::PANEL`].
     pub fn content(mut self, content: impl Into<NodeId>) -> Self {
         self.content = Some(content.into());
         self
@@ -142,10 +142,7 @@ impl TabsBuilder {
             ..Default::default()
         });
         if let Some(content) = self.content {
-            gui.modify_style(content, |style| {
-                style.border = SideOffsets::new_all_same(1);
-                style.border_color = Some(Color::Border);
-            });
+            gui.set_surface(content, Some(SurfaceRole::PANEL));
             gui.add_child(container, content);
         }
         gui.add_child(container, self.tabs);

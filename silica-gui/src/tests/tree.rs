@@ -412,3 +412,22 @@ fn dropdown_rejects_bad_index() {
     let mut gui = test_gui();
     let _ = DropdownButton::create(&mut gui, "Choice", [(1, "One"), (2, "Two")], 2, |_, _| {});
 }
+
+#[test]
+fn surface_border_is_the_node_border() {
+    let mut gui = test_gui();
+    let panel = NodeBuilder::new()
+        .surface(SurfaceRole::PANEL)
+        .modify_style(|style| style.min_size = Size::new(10, 10))
+        .build(&mut gui);
+    gui.set_root(panel);
+    gui.layout();
+    assert_eq!(gui.surface(panel), Some(SurfaceRole::PANEL));
+    assert_eq!(
+        gui.get_area(panel).unwrap().border,
+        PhysicalSideOffsets::new_all_same(1)
+    );
+    gui.set_surface(panel, None);
+    gui.layout();
+    assert_eq!(gui.get_area(panel).unwrap().border, PhysicalSideOffsets::zero());
+}

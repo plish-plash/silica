@@ -400,12 +400,12 @@ fn margin_border_padding() {
     let root = tree.leaf_with(
         style(|s| {
             s.margin = SideOffsets::new_all_same(1);
-            s.border = SideOffsets::new_all_same(2);
             s.padding = SideOffsets::new_all_same(3);
         }),
         20,
         10,
     );
+    tree.nodes[root].border = SideOffsets::new_all_same(2);
     tree.layout(root, 100, 50);
     assert_eq!(tree.area(root).measured_size, PhysicalSize::new(32, 22));
     assert_eq!(tree.rect(root), rect(6, 6, 88, 38));
@@ -975,10 +975,10 @@ fn style_is_scaled_before_measuring() {
             s.cross_align = Align::Start;
             s.gap = 1;
             s.padding = SideOffsets::new_all_same(4);
-            s.border = SideOffsets::new_all_same(1);
         }),
         &[a, b],
     );
+    tree.nodes[root].border = SideOffsets::new_all_same(1);
     tree.layout_at(root, 200, 200, 1.5);
     // Border 2, padding 6, gap 2, and `a`'s minimum size 15 × 15.
     assert_eq!(tree.rect(a), rect(8, 8, 15, 30));

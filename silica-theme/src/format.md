@@ -10,7 +10,7 @@ A theme is a directory (or a zip archive, or a subdirectory of either) holding:
 
 A theme gives colors and visuals to **roles**, named by what they are for, such as `accent` or `button.delete`. Names are dot-separated, from general to specific. A role the theme doesn't define falls back to the role named without its last part: `button.publish`, an app's own role, looks like `button` until a theme defines it.
 
-Loading fails if a file is missing, a key is missing, unknown or has the wrong type, a [built-in role](#built-in-roles) is missing (after falling back), `texture_scale` isn't positive, an image's rectangle is empty or not inside the atlas, or a nine-slice's insets are larger than its rectangle.
+Loading fails if a file is missing, a key is missing, unknown or has the wrong type, a [built-in role](#built-in-roles) is missing (after falling back), `texture_scale` isn't positive, an image's rectangle is empty or not inside the atlas, a nine-slice's insets are larger than its rectangle, or a [surface](#surface) isn't a solid color or a nine-slice whose insets are whole logical pixels.
 
 Keep this file in sync with the config structs in `silica-theme/src/lib.rs`.
 
@@ -24,6 +24,7 @@ All keys are required.
 | `texture` | path | The atlas PNG. Every `rect` in the visuals is a rectangle in this image. |
 | `texture_scale` | number | How many atlas pixels make a logical pixel. Images are drawn at their size in the atlas divided by this, times the display scale. An atlas made at twice the logical size (a scale of 2) is sharp on high-resolution screens, and looks the same as one made at 1 on others. |
 | `colors` | map of role names to [colors](#color) | The color roles. |
+| `surfaces` | map of role names to [surfaces](#surface) | The surface roles. |
 | `states` | [state rules](#state-rules) | How the looks of states that visuals don't define are derived. |
 | `visuals` | map of role names to [visuals](#visual) | The visual roles. |
 
@@ -33,12 +34,17 @@ A theme must define these roles, or roles they fall back to. Apps can use roles 
 
 | Color role | Used for |
 |---|---|
-| `background` | The window background (hosts clear to it), and nodes whose style has `Color::Background`. |
-| `foreground` | Text, icons and separators, unless a widget sets another foreground for what it draws on, such as a visual's `foreground`. |
-| `border` | Node borders (the default `Style::border_color`) and the border of text fields. |
-| `gutter` | The track behind sliders and scrollbars, and the inside of text fields. |
+| `background` | The window background. Hosts clear to it. |
+| `foreground` | Text, icons and separators, unless a surface or widget sets another foreground for what it draws on, such as a visual's `foreground`. |
 | `accent` | The focus indicator. |
 | `selection` | The background of selected text. |
+
+| Surface role | Used for |
+|---|---|
+| `panel` | A group of related controls: the page of a tab view, the frame of a scroll area. |
+| `popup` | Something shown above the rest of the window: a dropdown's menu. |
+| `field` | Where the user enters a value: text fields. |
+| `track` | The track a slider or scrollbar handle moves along. |
 
 | Visual role | Used for |
 |---|---|
@@ -55,6 +61,21 @@ A theme must define these roles, or roles they fall back to. Apps can use roles 
 | `arrow.down` | The arrow at the right of a dropdown button, at its size in the atlas, centered. |
 
 Of these, `button`, `checkmark` and `arrow.down` must be defined; the others fall back to `button`.
+
+## Surface
+
+How a container looks: a [look](#look) without states, drawn behind the container's content over its border and padding. It is a nine-slice or a solid color, not an icon. A nine-slice's insets are the container's border in layout, in logical pixels after dividing by `texture_scale`, so they must be multiples of it; a solid color has no border. A surface's `foreground` applies to the container's content.
+
+```yaml
+surfaces:
+  panel:
+    rect: { min: [34, 34], max: [42, 42] }
+    insets: 2
+    colors: { fill: "#e4e4e4", border: "#7a7a7a" }
+  track: { color: "#d7d7d7" }
+```
+
+A container with a surface and no widget blocks pointer input to whatever is behind it.
 
 ## Visual
 
@@ -158,4 +179,4 @@ A size for each side of a rectangle. Any of:
 
 ## Things the theme doesn't control yet
 
-Sizes and spacing are still hard-coded in the widgets: the button minimum size (128 × 32) and label font size (20), the default label font size (18), the slider minimum size and handle length (32), tab gaps, and menu borders. Node backgrounds and borders, text fields and the focus indicator are drawn from color roles rather than visuals. ROADMAP Phase 5 moves all of these into the theme.
+Sizes and spacing are still hard-coded in the widgets: the button minimum size (128 × 32) and label font size (20), the default label font size (18), the slider minimum size and handle length (32), and tab gaps. The focus indicator is drawn as a ring in the accent color rather than from a visual. ROADMAP Phase 5 moves all of these into the theme.

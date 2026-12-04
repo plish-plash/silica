@@ -6,7 +6,6 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
-silica-color.workspace = true
 euclid.workspace = true
 log.workspace = true
 slotmap.workspace = true

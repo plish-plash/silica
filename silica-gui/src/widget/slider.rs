@@ -26,7 +26,6 @@ impl Slider {
     const PAGE_STEP: f32 = 0.2;
     pub(super) fn style() -> Style {
         Style {
-            background_color: Some(Color::Gutter),
             min_size: Self::MIN_SIZE,
             ..Default::default()
         }
@@ -64,7 +63,14 @@ impl Slider {
         F: Fn(EventContext<Slider>, f32) + 'static,
     {
         let slider = Self::new(name, vertical, on_changed);
-        gui.create_widget(Self::style(), slider)
+        Self::create_node(gui, slider)
+    }
+    /// Creates a detached node for `slider`, drawn on a [`SurfaceRole::TRACK`].
+    pub(super) fn create_node(gui: &mut Gui, slider: Slider) -> WidgetId<Self> {
+        NodeBuilder::new()
+            .style(Self::style())
+            .surface(SurfaceRole::TRACK)
+            .build_widget(gui, slider)
     }
 
     fn handle_size(&self, area: &Area) -> i32 {

@@ -34,9 +34,10 @@
 //!
 //! # Box model
 //!
-//! From the outside in: [`Style::margin`], then [`Style::border`], then [`Style::padding`], then the content.
-//! [`Area::background_rect`] is the padding box (inside the border), where the background is drawn, and
-//! [`Area::content_rect`] is the content box. The border is drawn just outside `background_rect`.
+//! From the outside in: [`Style::margin`], then the border ([`Node::border`]), then [`Style::padding`], then the
+//! content. [`Area::background_rect`] is the padding box (inside the border), and [`Area::content_rect`] is the content
+//! box. This crate draws nothing: the host decides what the border and background look like (`silica-gui` draws the
+//! node's surface over the border and padding boxes).
 //!
 //! # Example
 //!
@@ -88,7 +89,6 @@ mod tests;
 use std::marker::PhantomData;
 
 use euclid::{BoolVector2D, point2, size2};
-use silica_color::Rgba;
 use slotmap::{Key, SecondaryMap, SlotMap};
 
 use crate::layout::*;
@@ -322,29 +322,6 @@ impl<U> From<euclid::Size2D<i32, U>> for SizeLimit<U> {
     }
 }
 
-/// A semantic color, resolved to an actual color by the theme when drawing.
-///
-/// UI code should name what a color is for, not what it looks like, so that every theme works everywhere.
-///
-/// This type lives here only because [`Style`] has color fields. ARCHITECTURE.md plans to move it to `silica-gui` and
-/// replace it with typed color and surface roles (ROADMAP Phase 5).
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Color {
-    /// The window and panel background.
-    Background,
-    /// Borders and separators.
-    Border,
-    /// The recessed track behind sliders and scrollbars.
-    Gutter,
-    /// The theme's highlight color.
-    Accent,
-    /// Text and icons.
-    Foreground,
-    /// A literal color. Avoid this for interface chrome. It is meant only for content, where the color is the
-    /// data (DESIGN.md, principle 1), and is planned to be removed from UI-building APIs.
-    Custom(Rgba),
-}
-
 /// Whether a node is shown, and whether it takes up space.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum Visibility {
@@ -511,16 +488,6 @@ pub enum Align {
 pub struct Style {
     /// Whether the node is shown, and whether it takes up space.
     pub visibility: Visibility,
-    /// The color drawn behind the node, filling [`Area::background_rect`]. In `silica-gui`, a container without a
-    /// widget but with a background also blocks pointer input to whatever is behind it.
-    ///
-    /// Planned to be replaced by surface roles (ROADMAP Phase 5).
-    pub background_color: Option<Color>,
-    /// The color of the border. Defaults to [`Color::Border`], but nothing is drawn unless
-    /// [`border`](Self::border) is non-zero.
-    ///
-    /// Planned to be replaced by surface roles (ROADMAP Phase 5).
-    pub border_color: Option<Color>,
 
     /// The minimum size of the content box (excluding padding, border and margin).
     pub min_size: Size,
@@ -551,9 +518,6 @@ pub struct Style {
     pub gap: i32,
     /// Space outside the border. Nothing is drawn here.
     pub margin: SideOffsets,
-    /// The border width on each side. It is part of the node's size and is drawn in
-    /// [`border_color`](Self::border_color).
-    pub border: SideOffsets,
     /// Space between the border and the content.
     pub padding: SideOffsets,
 }
@@ -577,13 +541,13 @@ struct Metrics {
 }
 
 impl Metrics {
-    fn new(style: &Style, scale: ScaleFactor) -> Self {
+    fn new(style: &Style, border: SideOffsets, scale: ScaleFactor) -> Self {
         Metrics {
             min_size: style.min_size.to_physical(scale),
             max_size: style.max_size.to_physical(scale),
             gap: style.gap.to_physical(scale),
             margin: style.margin.to_physical(scale),
-            border: style.border.to_physical(scale),
+            border: border.to_physical(scale),
             padding: style.padding.to_physical(scale),
         }
     }
@@ -614,8 +578,6 @@ impl Default for Style {
     fn default() -> Self {
         Style {
             visibility: Visibility::default(),
-            background_color: None,
-            border_color: Some(Color::Border),
             min_size: Size::zero(),
             max_size: SizeLimit::UNBOUNDED,
             grow: false,
@@ -627,7 +589,6 @@ impl Default for Style {
             cross_align: Align::default(),
             gap: 0,
             margin: SideOffsets::zero(),
-            border: SideOffsets::zero(),
             padding: SideOffsets::zero(),
         }
     }
@@ -655,9 +616,9 @@ pub struct Area {
     pub overflowed: bool,
     /// The content box: where the widget draws and where children are placed.
     pub content_rect: PhysicalRect,
-    /// The padding box (the content box plus padding), where the background is drawn. The border surrounds it.
+    /// The padding box (the content box plus padding). The border surrounds it.
     pub background_rect: PhysicalRect,
-    /// The width of the border on each side, in physical pixels: [`Style::border`] converted at
+    /// The width of the border on each side, in physical pixels: [`Node::border`] converted at
     /// [`scale`](Self::scale).
     pub border: PhysicalSideOffsets,
     /// The scale factor the node was laid out at. Widgets use it to convert their own logical sizes, such as a
@@ -669,6 +630,10 @@ impl Area {
     /// Same as [`Area::default`].
     pub fn new() -> Self {
         Self::default()
+    }
+    /// The border box: [`background_rect`](Self::background_rect) with the border around it.
+    pub fn border_rect(&self) -> PhysicalRect {
+        self.background_rect.outer_rect(self.border)
     }
 }
 impl Default for Area {
@@ -711,6 +676,10 @@ pub trait LayoutWidget {
 pub struct Node<Id, Widget> {
     /// The layout inputs.
     pub style: Style,
+    /// The width of the border on each side, in logical pixels, between the margin and the padding. It isn't part of
+    /// [`Style`], because it comes from how the node is drawn: `silica-gui` sets it from the node's surface, which the
+    /// theme draws. Zero by default.
+    pub border: SideOffsets,
     /// The layout outputs.
     pub area: Area,
     /// The widget, if any. Its measured size is combined with the children's (see [`measure`]).
@@ -724,6 +693,7 @@ impl<Id, Widget> Node<Id, Widget> {
     pub fn new(style: Style, widget: Option<Widget>) -> Self {
         Node {
             style,
+            border: SideOffsets::zero(),
             area: Area::new(),
             widget,
             metrics: Metrics::default(),
@@ -735,6 +705,7 @@ impl<Id, Widget> Default for Node<Id, Widget> {
     fn default() -> Self {
         Self {
             style: Style::default(),
+            border: SideOffsets::zero(),
             area: Area::new(),
             widget: None,
             metrics: Metrics::default(),
@@ -759,7 +730,7 @@ pub fn measure<Id: Key, Widget: LayoutWidget>(
     context: &mut Widget::Context,
 ) -> PhysicalSize {
     let node = &mut nodes[id];
-    node.metrics = Metrics::new(&node.style, scale);
+    node.metrics = Metrics::new(&node.style, node.border, scale);
     node.area.scale = scale;
     if node.style.visibility == Visibility::Collapsed {
         node.area.measured_size = PhysicalSize::zero();

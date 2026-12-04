@@ -121,8 +121,8 @@ pub use silica_color::*;
 pub use silica_layout::*;
 /// Theme data, re-exported for its value types, such as [`Look`](silica_theme::Look).
 pub use silica_theme;
-pub use silica_theme::{ColorRole, FontSystem, Interaction, PartColors, Theme, VisualRole, VisualState};
-use silica_wgpu::{Gpu, Texture, draw::draw_border, wgpu};
+pub use silica_theme::{ColorRole, FontSystem, Interaction, PartColors, SurfaceRole, Theme, VisualRole, VisualState};
+use silica_wgpu::{Gpu, Texture, wgpu};
 use slotmap::{SecondaryMap, SlotMap, new_key_type};
 
 pub(crate) use crate::events::CurrentWidget;
@@ -217,6 +217,8 @@ pub struct Gui {
     nodes: SlotMap<NodeId, Node>,
     parents: SecondaryMap<NodeId, NodeId>,
     children: SecondaryMap<NodeId, Vec<NodeId>>,
+    /// The surface of each node that has one.
+    surfaces: SecondaryMap<NodeId, SurfaceRole>,
     root: NodeId,
     popups: Vec<Popup>,
     /// The last known pointer position.
@@ -257,6 +259,7 @@ impl Gui {
             nodes,
             parents: SecondaryMap::new(),
             children: SecondaryMap::new(),
+            surfaces: SecondaryMap::new(),
             root,
             popups: Vec::new(),
             pointer: PhysicalPoint::origin(),
@@ -442,6 +445,7 @@ impl Gui {
         id: NodeId,
         nodes: &mut SlotMap<NodeId, Node>,
         children: &SecondaryMap<NodeId, Vec<NodeId>>,
+        surfaces: &SecondaryMap<NodeId, SurfaceRole>,
         renderer: &mut GuiRenderer,
         focus: Option<NodeId>,
     ) {
@@ -449,27 +453,12 @@ impl Gui {
         if node.area.hidden {
             return;
         }
-        if let Some(background_color) = node.style.background_color {
-            let color = theme::semantic_color(renderer.theme(), background_color);
-            renderer.draw_theme_quad(render::Quad {
-                rect: node.area.background_rect.to_box2d(),
-                uv: GuiRenderer::UV_WHITE,
-                color,
-            });
-        }
-        if let Some(border_color) = node.style.border_color {
-            let color = theme::semantic_color(renderer.theme(), border_color);
-            draw_border(
-                renderer,
-                node.area.background_rect.to_box2d(),
-                node.area.border,
-                GuiRenderer::UV_WHITE,
-                color,
-            );
-        }
         let scroll_count = renderer.scroll.len();
-        // A widget's foreground applies to its children only.
+        // The foreground set by a surface or a widget applies to the node's content only.
         let foreground = renderer.foreground;
+        if let Some(surface) = surfaces.get(id) {
+            renderer.draw_surface(*surface, node.area.border_rect());
+        }
         if let Some(widget) = node.widget.as_mut() {
             widget.draw(&mut DrawContext::new(renderer, &node.area));
         }
@@ -478,7 +467,7 @@ impl Gui {
         }
         if let Some(node_children) = children.get(id) {
             for child in node_children.iter() {
-                Self::render_node(*child, nodes, children, renderer, focus);
+                Self::render_node(*child, nodes, children, surfaces, renderer, focus);
             }
         }
         while renderer.scroll.len() > scroll_count {
@@ -507,9 +496,23 @@ impl Gui {
             .filter(|id| self.focus_visible && self.is_focusable(*id) && self.is_shown(*id));
         let frame = self.frame.get_or_insert_with(|| render::Frame::new(gpu));
         let mut renderer = GuiRenderer::new(self.theme.clone(), theme_texture, gpu, resources, frame, self.scale);
-        Self::render_node(self.root, &mut self.nodes, &self.children, &mut renderer, focus);
+        Self::render_node(
+            self.root,
+            &mut self.nodes,
+            &self.children,
+            &self.surfaces,
+            &mut renderer,
+            focus,
+        );
         for popup in self.popups.iter() {
-            Self::render_node(popup.node, &mut self.nodes, &self.children, &mut renderer, focus);
+            Self::render_node(
+                popup.node,
+                &mut self.nodes,
+                &self.children,
+                &self.surfaces,
+                &mut renderer,
+                focus,
+            );
         }
         frame.upload(gpu);
         self.needs_redraw = false;

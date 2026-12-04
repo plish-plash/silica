@@ -33,9 +33,9 @@ impl TextFieldBuilder {
     /// usually the same as the text next to it.
     pub fn new(name: &str) -> Self {
         TextFieldBuilder {
-            node: NodeBuilder::new().style(Style {
+            node: NodeBuilder::new().surface(SurfaceRole::FIELD).style(Style {
                 min_size: Size::new(TextField::MIN_WIDTH, 0),
-                padding: SideOffsets::new(4, 6, 4, 6),
+                padding: SideOffsets::new(3, 5, 3, 5),
                 ..Default::default()
             }),
             name: name.to_string(),
@@ -745,27 +745,6 @@ fn typing_key(key: Key) -> bool {
     )
 }
 
-impl TextField {
-    /// Draws the frame and background of the field over `rect`: a flat fill in the gutter color inside a 1-pixel
-    /// border, so that it doesn't look like a button. Themes have no field surface yet (ROADMAP Phase 5).
-    fn draw_frame(renderer: &mut GuiRenderer, rect: PhysicalRect) {
-        let gutter = renderer.color(ColorRole::GUTTER);
-        let border = renderer.color(ColorRole::BORDER);
-        renderer.draw_theme_quad(render::Quad {
-            rect: rect.to_box2d(),
-            uv: GuiRenderer::UV_WHITE,
-            color: gutter,
-        });
-        let width = 1.to_physical(renderer.scale());
-        silica_wgpu::draw::draw_border(
-            renderer,
-            rect.to_box2d().inner_box(SideOffsets2D::new_all_same(width)),
-            SideOffsets2D::new_all_same(width),
-            GuiRenderer::UV_WHITE,
-            border,
-        );
-    }
-}
 impl Widget for TextField {
     fn measure(&mut self, available_space: PhysicalSizeLimit, context: &mut MeasureContext) -> PhysicalSize {
         let scale = context.scale();
@@ -876,7 +855,6 @@ impl Widget for TextField {
         let renderer = context.renderer();
         let foreground = renderer.foreground();
         let selection = renderer.color(ColorRole::SELECTION);
-        Self::draw_frame(renderer, area.background_rect);
         let content = area.content_rect;
         let caret = self.caret();
         let (left, top) = self.text_origin(content);
@@ -941,21 +919,19 @@ impl Widget for TextField {
     }
     fn reveal_rect(&self, area: &Area) -> PhysicalRect {
         if self.multi_line() {
-            // The caret's line, with as much of the field's padding as there is around it, so that the first and
-            // last lines are shown with the field's edge.
+            // The caret's line, with as much of the field's padding and border as there is around it, so that the
+            // first and last lines are shown with the field's edge.
             let caret = self.caret_rect(area);
-            let padding = SideOffsets2D::new(
-                area.content_rect.min_y() - area.background_rect.min_y(),
+            let frame = area.border_rect();
+            let edges = SideOffsets2D::new(
+                area.content_rect.min_y() - frame.min_y(),
                 0,
-                area.background_rect.max_y() - area.content_rect.max_y(),
+                frame.max_y() - area.content_rect.max_y(),
                 0,
             );
-            caret
-                .outer_rect(padding)
-                .intersection(&area.background_rect)
-                .unwrap_or(caret)
+            caret.outer_rect(edges).intersection(&frame).unwrap_or(caret)
         } else {
-            area.background_rect
+            area.border_rect()
         }
     }
     fn cursor(&self, _pointer: PhysicalPoint, _area: &Area) -> CursorIcon {

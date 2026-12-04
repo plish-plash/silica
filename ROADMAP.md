@@ -277,8 +277,10 @@ The tasks are grouped in the order they will be done, about one commit per group
 
 ### 4. Surfaces
 
-- [ ] Move the semantic color type out of `silica-layout` and into `silica-theme`. Replace `Style::background_color`, `border_color` and `border` with surface roles (`panel`, `popup`, `field`), drawn as nine-slices whose border is the node's border in layout. Make separators the only other source of borders. `silica-layout` then no longer depends on `silica-color`.
-- [ ] Remove the ways around the theme from UI-building APIs (`Color::Custom`, `LabelBuilder::color`). Keep literal colors only in APIs where the color is content (an image or swatch, for example).
+- [x] Move the semantic color type out of `silica-layout` and into `silica-theme`. Replace `Style::background_color`, `border_color` and `border` with surface roles (`panel`, `popup`, `field`), drawn as nine-slices whose border is the node's border in layout. Make separators the only other source of borders. `silica-layout` then no longer depends on `silica-color`.
+  The `Color` enum is gone, replaced by `ColorRole`. `SurfaceRole` has `panel` (tab pages, scroll area frames), `popup` (the dropdown menu), `field` (text fields) and `track` (slider and scrollbar tracks). A surface is a nine-slice, whose insets must be whole logical pixels, or a solid color without a border. Nodes get one with `NodeBuilder::surface` or `Gui::set_surface`, which sets `silica_layout::Node::border`. The built-in surfaces use a square `frame.svg`. Nine-slices now sample their stretched parts half a texel inside, so the frame's edge doesn't smear across a large panel.
+- [x] Remove the ways around the theme from UI-building APIs (`Color::Custom`, `LabelBuilder::color`). Keep literal colors only in APIs where the color is content (an image or swatch, for example).
+  `LabelBuilder::color` and `Label::set_text_and_color` take a `ColorRole`, and `Separator::new` too. Rich text spans (`set_rich_text`) still carry glyphon attributes, colors included, as content.
 
 ### 5. Metrics
 

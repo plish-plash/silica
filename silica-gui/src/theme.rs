@@ -8,7 +8,7 @@ use silica_theme::{AtlasRect, Look, Shape, Tint};
 use silica_wgpu::{Uv, draw::*};
 
 use crate::{
-    Color, ColorRole, PartColors, Physical, PhysicalRect, Rgba, Theme, ToPhysical, VisualRole, VisualState,
+    ColorRole, PartColors, Physical, PhysicalRect, Rgba, SurfaceRole, Theme, ToPhysical, VisualRole, VisualState,
     render::{GuiRenderer, TemplateQuad},
 };
 
@@ -20,19 +20,6 @@ pub(crate) fn role_color(theme: &Theme, role: ColorRole) -> Rgba {
         log::warn!("the theme has no color for {role:?}");
         Rgba::NONE
     })
-}
-
-/// The color of a semantic [`Color`] in `theme`.
-pub(crate) fn semantic_color(theme: &Theme, color: Color) -> Rgba {
-    let role = match color {
-        Color::Background => ColorRole::BACKGROUND,
-        Color::Foreground => ColorRole::FOREGROUND,
-        Color::Border => ColorRole::BORDER,
-        Color::Gutter => ColorRole::GUTTER,
-        Color::Accent => ColorRole::ACCENT,
-        Color::Custom(rgba) => return rgba,
-    };
-    role_color(theme, role)
 }
 
 impl GuiRenderer<'_> {
@@ -54,6 +41,18 @@ impl GuiRenderer<'_> {
         let foreground = tint.apply_opacity(look.foreground.unwrap_or(self.foreground));
         self.draw_look(&look, tint, rect.to_box2d());
         foreground
+    }
+    /// Draws `role` over `rect`, a node's border box, and sets the foreground for the node's content if the surface has
+    /// one. A role the theme doesn't define draws nothing, and logs a warning.
+    pub(crate) fn draw_surface(&mut self, role: SurfaceRole, rect: PhysicalRect) {
+        let Some(look) = self.theme.surface(role).copied() else {
+            log::warn!("the theme has no surface for {role:?}");
+            return;
+        };
+        self.draw_look(&look, Tint::NONE, rect.to_box2d());
+        if let Some(foreground) = look.foreground {
+            self.foreground = foreground;
+        }
     }
     fn draw_look(&mut self, look: &Look, tint: Tint, rect: Box2D<i32, Physical>) {
         let colors = look

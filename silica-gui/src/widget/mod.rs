@@ -60,7 +60,7 @@ pub trait Widget: Upcast + 'static {
         InputAction::Pass
     }
     /// Draws the widget within its [`area`](DrawContext::area). Called every frame for visible nodes, after the node's
-    /// background and border and before its children.
+    /// surface and before its children.
     fn draw(&mut self, context: &mut DrawContext);
     /// For a widget that scrolls its children, the offset to move them by. The children are then clipped to
     /// `area.content_rect`, both when drawing and for pointer input. Offsets and clips of nested scroll areas combine.
@@ -185,6 +185,7 @@ impl LayoutWidget for Box<dyn Widget> {
 #[derive(Default)]
 pub struct NodeBuilder {
     style: Style,
+    surface: Option<SurfaceRole>,
     parent: Option<NodeId>,
     children: Vec<NodeId>,
 }
@@ -205,6 +206,11 @@ impl NodeBuilder {
         F: FnOnce(&mut Style),
     {
         f(&mut self.style);
+        self
+    }
+    /// Draws the node with `surface`, such as a panel. See [`Gui::set_surface`].
+    pub fn surface(mut self, surface: SurfaceRole) -> Self {
+        self.surface = Some(surface);
         self
     }
     /// Appends the new node to `parent` when it is built.
@@ -229,6 +235,9 @@ impl NodeBuilder {
     /// Panics if a child already has a parent.
     pub fn build(self, gui: &mut Gui) -> NodeId {
         let node = gui.create_node(self.style);
+        if self.surface.is_some() {
+            gui.set_surface(node, self.surface);
+        }
         gui.set_node_children(node, self.children);
         if let Some(parent) = self.parent {
             gui.add_child(parent, node);
@@ -242,6 +251,9 @@ impl NodeBuilder {
     /// Panics if a child already has a parent.
     pub fn build_widget<W: Widget>(self, gui: &mut Gui, widget: W) -> WidgetId<W> {
         let widget = gui.create_widget(self.style, widget);
+        if self.surface.is_some() {
+            gui.set_surface(widget, self.surface);
+        }
         gui.set_node_children(widget, self.children);
         if let Some(parent) = self.parent {
             gui.add_child(parent, widget);
@@ -251,14 +263,14 @@ impl NodeBuilder {
 }
 
 /// A thin line between groups of widgets, drawn in a solid color over its whole content area.
-pub struct Separator(Color);
+pub struct Separator(ColorRole);
 
 impl Separator {
-    /// A separator in `color`.
-    pub fn new(color: Color) -> Self {
-        Separator(color)
+    /// A separator in the color the theme gives `role`.
+    pub fn new(role: ColorRole) -> Self {
+        Separator(role)
     }
-    /// Creates a detached separator in [`Color::Foreground`], at least 1 pixel in each direction. In a row it is
+    /// Creates a detached separator in [`ColorRole::FOREGROUND`], at least 1 pixel in each direction. In a row it is
     /// stretched to the row's height by the default cross alignment.
     pub fn create(gui: &mut Gui) -> WidgetId<Self> {
         gui.create_widget(
@@ -272,12 +284,12 @@ impl Separator {
 }
 impl Default for Separator {
     fn default() -> Self {
-        Separator(Color::Foreground)
+        Separator(ColorRole::FOREGROUND)
     }
 }
 impl Widget for Separator {
     fn draw(&mut self, context: &mut DrawContext) {
-        let color = crate::theme::semantic_color(context.theme(), self.0);
+        let color = context.color(self.0);
         let rect = context.area().content_rect.to_box2d();
         context.renderer().draw_theme_quad(render::Quad {
             rect,

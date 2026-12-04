@@ -96,14 +96,13 @@ fn build_gui(gui: &mut Gui) -> WidgetId<Label> {
         scene.changed = true;
         size.set_value(context.gui(), 0.5);
     });
+    // A panel, like any container with a surface, consumes clicks, so they don't reach the scene.
     let panel = NodeBuilder::new()
+        .surface(SurfaceRole::PANEL)
         .modify_style(|style| {
             style.direction = Direction::Column;
             style.gap = 8;
             style.padding = SideOffsets::new_all_same(12);
-            style.border = SideOffsets::new_all_same(1);
-            // A panel with a background consumes clicks, so they don't reach the scene.
-            style.background_color = Some(Color::Background);
         })
         .child(status)
         .child(size)

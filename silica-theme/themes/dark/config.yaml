@@ -3,13 +3,21 @@
 fonts: [Rubik-Light.ttf]
 texture: atlas.png
 texture_scale: 2.0
-colors:
-  background: "#181818"
-  foreground: "#e4e4e4"
-  border: "#424242"
-  gutter: "#121212"
-  accent: "#415f72"
-  selection: "#1f303b"
+colors: { background: "#181818", foreground: "#e4e4e4", accent: "#415f72", selection: "#1f303b" }
+surfaces:
+  panel:
+    rect: { min: [34, 34], max: [42, 42] }
+    insets: 2
+    colors: { fill: "#181818", border: "#424242" }
+  popup:
+    rect: { min: [34, 34], max: [42, 42] }
+    insets: 2
+    colors: { fill: "#181818", border: "#424242" }
+  field:
+    rect: { min: [34, 34], max: [42, 42] }
+    insets: 2
+    colors: { fill: "#121212", border: "#424242" }
+  track: { color: "#121212" }
 states:
   hover: { multiply: 1.8 }
   press: { multiply: 0.9 }
@@ -61,19 +69,19 @@ visuals:
     press: { color: "#1f303b" }
   button.tab:
     normal:
-      rect: { min: [34, 34], max: [66, 66] }
+      rect: { min: [44, 34], max: [76, 66] }
       insets: [18, 14, 10, 14]
       colors: { fill: "#2e2e2e", border: "#424242", highlight: "#5b5b5b", shadow: "#0b0b0b" }
     toggled:
-      rect: { min: [68, 34], max: [100, 66] }
+      rect: { min: [78, 34], max: [110, 66] }
       insets: [18, 14, 10, 14]
       colors: { fill: "#181818", border: "#424242", highlight: "#5b5b5b", shadow: "#0b0b0b" }
     toggled_hover:
-      rect: { min: [68, 34], max: [100, 66] }
+      rect: { min: [78, 34], max: [110, 66] }
       insets: [18, 14, 10, 14]
       colors: { fill: "#181818", border: "#424242", highlight: "#5b5b5b", shadow: "#0b0b0b" }
     toggled_press:
-      rect: { min: [68, 34], max: [100, 66] }
+      rect: { min: [78, 34], max: [110, 66] }
       insets: [18, 14, 10, 14]
       colors: { fill: "#181818", border: "#424242", highlight: "#5b5b5b", shadow: "#0b0b0b" }
   checkmark:

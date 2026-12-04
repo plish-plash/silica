@@ -204,6 +204,7 @@ struct ThemeConfig {
     texture: String,
     texture_scale: f32,
     colors: HashMap<String, Rgba>,
+    surfaces: HashMap<String, LookConfig>,
     states: StateRules,
     visuals: HashMap<String, VisualConfig>,
 }
@@ -219,6 +220,7 @@ pub struct Theme {
     atlas: Image,
     texture_scale: f32,
     colors: HashMap<String, Rgba>,
+    surfaces: HashMap<String, Look>,
     states: StateRules,
     visuals: HashMap<String, Visual>,
 }
@@ -285,6 +287,13 @@ impl Theme {
             }
             visuals.insert(name, Visual { looks: converted });
         }
+        let mut surfaces = HashMap::new();
+        for (name, look) in config.surfaces {
+            let look = look
+                .into_look()
+                .map_err(|message| invalid(asset_source, format!("surface {name}: {message}")))?;
+            surfaces.insert(name, look);
+        }
         let font_system = FontSystem::with_font_assets(asset_source, config.fonts.iter().map(String::as_str))?;
         let atlas = silica_asset::load_image(asset_source, &config.texture)?;
         let theme = Theme {
@@ -292,6 +301,7 @@ impl Theme {
             atlas,
             texture_scale: config.texture_scale,
             colors: config.colors,
+            surfaces,
             states: config.states,
             visuals,
         };
@@ -315,26 +325,50 @@ impl Theme {
                 return Err(format!("the visual {} is missing", role.name()));
             }
         }
-        let bounds = AtlasRect::from_size(self.atlas.size());
+        for role in SurfaceRole::BUILT_IN {
+            if self.surface(*role).is_none() {
+                return Err(format!("the surface {} is missing", role.name()));
+            }
+        }
         for (name, visual) in &self.visuals {
             for look in visual.looks.iter().flatten() {
-                let Shape::Image { rect, insets } = look.shape else {
-                    continue;
-                };
-                if rect.is_empty() || !bounds.contains_box(&rect) {
-                    return Err(format!(
-                        "visual {name}: rect {rect:?} is empty or outside the {:?} atlas",
-                        self.atlas.size()
-                    ));
-                }
-                if let Some(insets) = insets
-                    && (insets.horizontal() > rect.width() || insets.vertical() > rect.height())
+                self.check_look(look)
+                    .map_err(|message| format!("visual {name}: {message}"))?;
+            }
+        }
+        for (name, look) in &self.surfaces {
+            self.check_look(look)
+                .map_err(|message| format!("surface {name}: {message}"))?;
+            if let Shape::Image { insets, .. } = look.shape {
+                let insets = insets.ok_or(format!("surface {name}: its image must be a nine-slice, with insets"))?;
+                let whole = |side: u32| (side as f32 / self.texture_scale).fract() == 0.0;
+                if ![insets.top, insets.right, insets.bottom, insets.left]
+                    .into_iter()
+                    .all(whole)
                 {
                     return Err(format!(
-                        "visual {name}: insets {insets:?} are larger than the rect {rect:?}"
+                        "surface {name}: insets {insets:?} must be whole logical pixels: multiples of texture_scale"
                     ));
                 }
             }
+        }
+        Ok(())
+    }
+    fn check_look(&self, look: &Look) -> Result<(), String> {
+        let Shape::Image { rect, insets } = look.shape else {
+            return Ok(());
+        };
+        let bounds = AtlasRect::from_size(self.atlas.size());
+        if rect.is_empty() || !bounds.contains_box(&rect) {
+            return Err(format!(
+                "rect {rect:?} is empty or outside the {:?} atlas",
+                self.atlas.size()
+            ));
+        }
+        if let Some(insets) = insets
+            && (insets.horizontal() > rect.width() || insets.vertical() > rect.height())
+        {
+            return Err(format!("insets {insets:?} are larger than the rect {rect:?}"));
         }
         Ok(())
     }
@@ -356,6 +390,24 @@ impl Theme {
     /// defined. Every built-in role is defined.
     pub fn color(&self, role: ColorRole) -> Option<Rgba> {
         fallbacks(role.name()).find_map(|name| self.colors.get(name).copied())
+    }
+    /// The look for `role`, falling back along its name, or `None` if neither it nor any role it falls back to is
+    /// defined. Every built-in role is defined.
+    pub fn surface(&self, role: SurfaceRole) -> Option<&Look> {
+        fallbacks(role.name()).find_map(|name| self.surfaces.get(name))
+    }
+    /// The width of the border of `role` on each side (top, right, bottom, left), in logical pixels: its nine-slice's
+    /// insets divided by [`texture_scale`](Self::texture_scale), or zero for a solid color. `None` if the role isn't
+    /// defined. Containers with the surface have this border in layout.
+    pub fn surface_border(&self, role: SurfaceRole) -> Option<[i32; 4]> {
+        let look = self.surface(role)?;
+        Some(match look.shape {
+            Shape::Image {
+                insets: Some(insets), ..
+            } => [insets.top, insets.right, insets.bottom, insets.left]
+                .map(|side| (side as f32 / self.texture_scale) as i32),
+            _ => [0; 4],
+        })
     }
     /// The looks for `role`, falling back along its name, or `None` if neither it nor any role it falls back to is
     /// defined. Every built-in role is defined.
@@ -389,6 +441,14 @@ mod tests {
             Theme::light().color(ColorRole::BACKGROUND),
             Theme::dark().color(ColorRole::BACKGROUND)
         );
+    }
+
+    #[test]
+    fn surface_borders_are_logical() {
+        let theme = Theme::light();
+        assert_eq!(theme.surface_border(SurfaceRole::PANEL), Some([1; 4]));
+        assert_eq!(theme.surface_border(SurfaceRole::TRACK), Some([0; 4]));
+        assert_eq!(theme.surface_border(SurfaceRole::new("unknown")), None);
     }
 
     #[test]
