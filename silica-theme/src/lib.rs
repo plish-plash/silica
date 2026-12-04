@@ -117,7 +117,9 @@ impl FontSystem {
             db,
         ))))
     }
-    /// Creates a font system with the fonts loaded from `paths` in `asset_source`.
+    /// Creates a font system with the fonts loaded from `paths` in `asset_source`. The family of the first font is
+    /// the default sans-serif family, which text is drawn in unless it names another, so that its weights are matched
+    /// within that family.
     pub fn with_font_assets<'a, S: AssetSource>(
         asset_source: &mut S,
         paths: impl IntoIterator<Item = &'a str>,
@@ -125,6 +127,14 @@ impl FontSystem {
         let mut db = cosmic_text::fontdb::Database::new();
         for path in paths {
             db.load_font_data(silica_asset::load_bytes(asset_source, path)?);
+        }
+        let family = db
+            .faces()
+            .next()
+            .and_then(|face| face.families.first())
+            .map(|(name, _)| name.clone());
+        if let Some(family) = family {
+            db.set_sans_serif_family(family);
         }
         Ok(Self::new(db))
     }
@@ -205,7 +215,8 @@ struct MetricConfig(#[serde(deserialize_with = "side_offsets")] SideOffsets2D<f3
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ThemeConfig {
-    fonts: Vec<String>,
+    font_files: Vec<String>,
+    fonts: HashMap<String, Font>,
     texture: String,
     texture_scale: f32,
     colors: HashMap<String, Rgba>,
@@ -226,14 +237,18 @@ pub struct Theme {
     atlas: Image,
     texture_scale: f32,
     colors: HashMap<String, Rgba>,
+    fonts: HashMap<String, Font>,
     metrics: HashMap<String, Metric>,
     surfaces: HashMap<String, Look>,
     states: StateRules,
     visuals: HashMap<String, Visual>,
 }
 
-/// The font of the built-in themes, embedded once for both.
-const BUILT_IN_FONT: &[u8] = include_bytes!("../themes/Rubik-Light.ttf");
+/// The fonts of the built-in themes, Inter in two weights, embedded once for both.
+const BUILT_IN_FONTS: [(&str, &[u8]); 2] = [
+    ("Inter-Regular.ttf", include_bytes!("../themes/Inter-Regular.ttf")),
+    ("Inter-SemiBold.ttf", include_bytes!("../themes/Inter-SemiBold.ttf")),
+];
 /// The atlas of the built-in themes. It holds templates, which have no colors, so both themes share it.
 const BUILT_IN_ATLAS: &[u8] = include_bytes!("../themes/atlas.png");
 
@@ -255,8 +270,10 @@ impl Theme {
     fn built_in(name: &str, config: &'static [u8]) -> Self {
         let mut source = MemorySource::new(name)
             .with("config.yaml", config)
-            .with("atlas.png", BUILT_IN_ATLAS)
-            .with("Rubik-Light.ttf", BUILT_IN_FONT);
+            .with("atlas.png", BUILT_IN_ATLAS);
+        for (path, data) in BUILT_IN_FONTS {
+            source = source.with(path, data);
+        }
         Self::load(&mut source).unwrap_or_else(|error| panic!("the {name} is invalid: {error}"))
     }
     /// Loads a theme from `asset_source`, whose root holds `config.yaml`.
@@ -301,13 +318,14 @@ impl Theme {
                 .map_err(|message| invalid(asset_source, format!("surface {name}: {message}")))?;
             surfaces.insert(name, look);
         }
-        let font_system = FontSystem::with_font_assets(asset_source, config.fonts.iter().map(String::as_str))?;
+        let font_system = FontSystem::with_font_assets(asset_source, config.font_files.iter().map(String::as_str))?;
         let atlas = silica_asset::load_image(asset_source, &config.texture)?;
         let theme = Theme {
             font_system,
             atlas,
             texture_scale: config.texture_scale,
             colors: config.colors,
+            fonts: config.fonts,
             metrics: config
                 .metrics
                 .into_iter()
@@ -338,6 +356,17 @@ impl Theme {
         for role in VisualRole::BUILT_IN {
             if self.visual(*role).is_none() {
                 return Err(format!("the visual {} is missing", role.name()));
+            }
+        }
+        for role in FontRole::BUILT_IN {
+            let font = self
+                .font(*role)
+                .ok_or_else(|| format!("the font {} is missing", role.name()))?;
+            if !(font.size > 0.0 && font.line_height > 0.0 && (1..=1000).contains(&font.weight)) {
+                return Err(format!(
+                    "font {}: {font:?} needs a positive size and line height, and a weight from 1 to 1000",
+                    role.name()
+                ));
             }
         }
         for role in MetricRole::BUILT_IN {
@@ -416,6 +445,11 @@ impl Theme {
     /// defined. Every built-in role is defined.
     pub fn color(&self, role: ColorRole) -> Option<Rgba> {
         fallbacks(role.name()).find_map(|name| self.colors.get(name).copied())
+    }
+    /// The font for `role`, falling back along its name, or `None` if neither it nor any role it falls back to is
+    /// defined. Every built-in role is defined.
+    pub fn font(&self, role: FontRole) -> Option<Font> {
+        fallbacks(role.name()).find_map(|name| self.fonts.get(name).copied())
     }
     /// The metric for `role` as one number, in logical pixels, falling back along its name, or `None` if neither it
     /// nor any role it falls back to is defined, or its sides differ. Every built-in role that isn't side offsets
@@ -496,16 +530,16 @@ mod tests {
         );
         assert_eq!(Metric { sides: [3.0; 4] }.value(), Some(3.0));
         assert_eq!(
-            theme.metric(MetricRole::new("font.body.large")),
-            theme.metric(MetricRole::FONT_BODY)
+            theme.metric(MetricRole::new("control.height.large")),
+            theme.metric(MetricRole::CONTROL_HEIGHT)
         );
+        assert_eq!(theme.font(FontRole::new("font.body.quote")), theme.font(FontRole::BODY));
     }
 
     #[test]
     fn surface_borders_are_logical() {
         let theme = Theme::light();
-        assert_eq!(theme.surface_border(SurfaceRole::PANEL), Some([1; 4]));
-        assert_eq!(theme.surface_border(SurfaceRole::TRACK), Some([0; 4]));
+        assert_eq!(theme.surface_border(SurfaceRole::PANEL), Some([2, 1, 2, 1]));
         assert_eq!(theme.surface_border(SurfaceRole::new("unknown")), None);
     }
 
@@ -543,12 +577,12 @@ mod tests {
         let rules = StateRules {
             hover: Tint {
                 multiply: 2.0,
-                opacity: 1.0,
+                ..Tint::NONE
             },
             press: Tint::NONE,
             disabled: Tint {
-                multiply: 1.0,
                 opacity: 0.5,
+                ..Tint::NONE
             },
         };
         let mut looks = [None; 8];
@@ -613,6 +647,53 @@ mod tests {
         for bad in ["insets: [1, 2, 3]", "insets: { up: 1 }", "insets: abc"] {
             let error = parse(bad).unwrap_err().to_string();
             assert!(error.contains("a list of 2 or 4 numbers"), "{bad}: {error}");
+        }
+    }
+
+    /// The WCAG contrast ratio of two opaque colors (linear `Rgba`), from 1 to 21.
+    fn contrast(a: Rgba, b: Rgba) -> f32 {
+        let luminance = |c: Rgba| 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+        let (a, b) = (luminance(a), luminance(b));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    /// The built-in themes meet WCAG's contrast ratios (DESIGN.md, Color and contrast): 4.5:1 for text on everything
+    /// it is drawn on, and 3:1 for each control's border or fill against the window, and for the focus indicator
+    /// against the control it is drawn on.
+    #[test]
+    fn built_in_themes_meet_contrast_ratios() {
+        for (name, theme) in [("light", Theme::light()), ("dark", Theme::dark())] {
+            let color = |role| theme.color(role).unwrap();
+            let (background, foreground) = (color(ColorRole::BACKGROUND), color(ColorRole::FOREGROUND));
+            let colors_of = |look: &Look| look.colors.unwrap();
+            let text = |on: Rgba, what: &str| {
+                let ratio = contrast(foreground, on);
+                assert!(ratio >= 4.5, "{name}: text on {what} is {ratio:.2}:1");
+            };
+            let stands_out = |colors: PartColors, what: &str| {
+                let ratio = contrast(colors.border, background).max(contrast(colors.fill, background));
+                assert!(ratio >= 3.0, "{name}: {what} stands out at {ratio:.2}:1");
+            };
+            text(background, "the background");
+            text(color(ColorRole::SELECTION), "the selection");
+            let normal = VisualState::default();
+            for role in [
+                VisualRole::BUTTON,
+                VisualRole::BUTTON_CONFIRM,
+                VisualRole::BUTTON_DELETE,
+                VisualRole::BUTTON_DEFAULT,
+                VisualRole::BUTTON_TAB,
+            ] {
+                let colors = colors_of(&theme.look(role, normal).unwrap().0);
+                text(colors.fill, role.name());
+                stands_out(colors, role.name());
+                let focus = colors_of(&theme.look(VisualRole::FOCUS, normal).unwrap().0).fill;
+                let ratio = contrast(focus, colors.fill);
+                assert!(ratio >= 3.0, "{name}: focus on {} is {ratio:.2}:1", role.name());
+            }
+            let field = colors_of(theme.surface(SurfaceRole::FIELD).unwrap());
+            text(field.fill, "a field");
+            stands_out(field, "a field");
         }
     }
 

@@ -212,9 +212,8 @@ fn build_gui(gui: &mut Gui) -> NodeId {
             gui.add_child(content, pages[index]);
         }
     });
-    let tabs = TabsBuilder::new(gui, group)
+    let tabs = TabsBuilder::new(gui, group, content)
         .tabs(gui, ["General", "Appearance"], 0)
-        .content(content)
         .build(gui);
     gui.modify_style(tabs, |style| style.grow = true);
 
@@ -242,7 +241,7 @@ fn build_gui(gui: &mut Gui) -> NodeId {
         .child(save)
         .build(gui);
 
-    let title = LabelBuilder::new("Preferences").font(MetricRole::FONT_TITLE).build(gui);
+    let title = LabelBuilder::new("Preferences").font(FontRole::TITLE).build(gui);
     NodeBuilder::new()
         .modify_style(|style| {
             style.direction = Direction::Column;

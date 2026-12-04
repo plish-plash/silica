@@ -147,7 +147,7 @@ These change `Style`, so they come before Phase 6 adds widgets that depend on it
   Children keep their measured size (which is at least their minimum size). The parent sets `Area::overflowed`, `silica-gui` clips its children to its content box when drawing and for pointer input, and debug builds log a warning through the `log` crate.
 - [x] **`Grid` overwrites its children's measured sizes** with the size of their column, so `Area::measured_size` no longer says what the child asked for. Keep the column sizes in the grid's own pass instead.
 - [x] Document that the `shrink` parameter of `measure_and_layout` is for sizing a window to its content.
-- [ ] *(After Phase 5)* Make `Style::gap` unsigned. Negative gaps exist only so tabs can overlap, which the tab visual should handle once the theme is redesigned.
+- [x] *(After Phase 5)* Make `Style::gap` unsigned. Negative gaps exist only so tabs can overlap, which the tab visual should handle once the theme is redesigned.
 
 **Done when:** every item above is done, with a regression test for each behavior change.
 
@@ -289,9 +289,22 @@ The tasks are grouped in the order they will be done, about one commit per group
 
 ### 6. The built-in themes
 
-- [ ] Redraw the light and dark themes in the visual design language (DESIGN.md): raised controls, panels and popups, inset fields and tracks, rounded corners only on button-like widgets, no drop shadows. Draw the states it describes: hover lightens the fill, pressed is inset, disabled is flat, toggled on shows a pip in the text color, focus is an inner border in the accent color, and selection is an accent fill. Then try the focus border, the 28-pixel control height and the type scale, and settle them.
-- [ ] Replace Rubik with Inter (static Regular and Semibold), and define the type scale (`font.small`, `font.body`, `font.heading`, `font.title`).
-- [ ] Ship a light and a dark theme that are both complete, and check that they meet WCAG contrast ratios: 4.5:1 for text, and 3:1 for each control's border or background.
+- [x] Tabs: the tab bar sits on the panel with no gap, and the active tab extends its look down over the panel's top border (from the theme's `panel` surface), instead of overlapping it with a negative gap. A tab view always has its panel: `TabsBuilder` takes the content when it is created. Then make `Style::gap` unsigned (the Phase 3.5 item).
+  `TabsBuilder::new` takes the content. `Style::gap` is a `u32`.
+- [x] Font roles: a kind of role with a size, a line height and a weight, replacing the `font.*` metrics and the text field's fixed line height.
+  `FontRole` and a `fonts` section in the theme file; the font files are now `font_files`. `LabelBuilder::font` takes a `FontRole`, and `line_height` and `font_weight` are gone from it.
+- [x] Pips: toggle and exclusive buttons draw a `pip` visual at their leading edge, in a square the size of the control height, kept when off. Check boxes keep their check mark. Dropdowns keep their normal look while open.
+  The slot is the button's first child, inserted with the new `Gui::insert_child`.
+- [x] Focus: `focus` (rounded) and `focus.square` visual roles, drawn over the focused widget, which names the one matching its shape.
+  `Widget::focus_role`, `VisualRole::FOCUS` by default; text fields and scroll areas use `FOCUS_SQUARE`. The built-in rings are 2 logical pixels wide, just inside the control's border.
+- [x] Tracks: a `track` visual role that the slider draws itself, a flat rounded rectangle, replacing the `track` surface.
+- [x] A `separator` color role for separators.
+- [x] Redraw the light and dark themes in the visual design language (DESIGN.md): raised controls, panels and popups, inset fields, flat rounded tracks, rounded corners only on button-like widgets, no drop shadows. Draw the states it describes: hover lightens the fill, pressed is inset, disabled is flat, toggled on shows a pip in the text color, focus is an inner border in the accent color, and selection is an accent fill. Then try the focus border, the 28-pixel control height and the type scale, and settle them.
+  All three are kept: the focus ring is 2 pixels wide, inside the control's border. The active tab's sides stop where they meet the panel's border, and its bottom corners are transparent, so the panel's highlight or side border shows there.
+- [x] Replace Rubik with Inter (static Regular and Semibold), and define the type scale (`font.small`, `font.body`, `font.heading`, `font.title`).
+  The 18pt optical size of Inter's static fonts. The first font file's family is the default sans-serif family, so weights are matched within it.
+- [x] Ship a light and a dark theme that are both complete, and check that they meet WCAG contrast ratios: 4.5:1 for text, and 3:1 for each control's border or background.
+  A test in `silica-theme` checks both themes: text on the background, the selection, every button and field, each control's border or fill against the window, and the focus indicator against each button. The dark theme's control borders are its lightest part, to reach 3:1.
 
 ### 7. Variants and switching
 

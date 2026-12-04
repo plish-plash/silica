@@ -148,14 +148,15 @@ Widgets don't call application code directly. They queue an event, and the host 
 - The target format may be sRGB or not: on a target that isn't, the quad shader encodes sRGB and glyphon uses its matching color mode.
 
 ### Theming
-A theme is data: a configuration file, a texture atlas of templates and fonts, loaded from any `AssetSource` by `silica-theme`. `silica-theme` has no GPU types, so a `Gui` can be built in tests without a device; `silica-gui` uploads the atlas and draws the roles. The theme defines **roles** of four kinds:
+A theme is data: a configuration file, a texture atlas of templates and fonts, loaded from any `AssetSource` by `silica-theme`. `silica-theme` has no GPU types, so a `Gui` can be built in tests without a device; `silica-gui` uploads the atlas and draws the roles. The theme defines **roles** of five kinds:
 
 | Kind | Examples | Value |
 |---|---|---|
-| Color | `background`, `foreground`, `accent`, `border` | an `Rgba` |
+| Color | `background`, `foreground`, `accent`, `separator` | an `Rgba` |
 | Surface | `panel`, `popup`, `field` | a nine-slice template and the colors of its parts; its border is the node's border in layout |
-| Visual | `button`, `button.confirm`, `button.delete`, `tab`, `checkmark` | a nine-slice or image template and the colors of its parts, for each state |
-| Metric | `control.height`, `font.body`, `field.padding` | a number, or side offsets, in logical units |
+| Visual | `button`, `button.confirm`, `button.tab`, `track`, `focus`, `checkmark` | a nine-slice or image template and the colors of its parts, for each state |
+| Metric | `control.height`, `field.padding` | a number, or side offsets, in logical units |
+| Font | `font.body`, `font.title` | a size and line height in logical units, and a weight |
 
 **Templates.** Theme images hold the shape of each part (highlight, fill, border, shadow), not its colors. Each look lists the colors of its parts, and silica paints them when drawing (DESIGN.md, Theme images). So the same template serves every color, and a visual is recolored without new images. Silica never derives colors itself.
 
@@ -201,7 +202,7 @@ visuals:
 
 **Fonts.** A theme lists font files that it bundles, system font families, or both. A theme that bundles its fonts never touches system fonts, so a bundled or built-in theme works the same everywhere. System fonts, including fallback to them for characters the theme's fonts don't cover, are loaded only with the `system` feature and only when the host enables them. Loading a theme that names a system font without them fails, naming the font. System fonts are never required: some antivirus software flags games that load them on Windows.
 
-> **Current state:** color, surface and visual roles, with fallback along the name and derived states; the theme file format is documented in the docs of `silica_theme::Theme` ([source](silica-theme/src/format.md)). Not yet: the focused state (focus is a ring drawn in the accent color), extensions, role sets, variants, runtime switching and system themes; fonts are always bundled (Phases 5 and 8). Built-in roles are checked when a theme loads; an app's own role that a theme lacks draws nothing and logs a warning, until role sets are checked.
+> **Current state:** color, font, metric, surface and visual roles, with fallback along the name and derived states; the theme file format is documented in the docs of `silica_theme::Theme` ([source](silica-theme/src/format.md)). Focus is drawn by the `focus` visuals over the focused widget, rather than as a state of each visual. Not yet: extensions, role sets, variants, runtime switching and system themes; fonts are always bundled (Phases 5 and 8). Built-in roles are checked when a theme loads; an app's own role that a theme lacks draws nothing and logs a warning, until role sets are checked.
 
 ### Embedding
 Silica can run inside a host that owns the window, such as a game engine. The responsibilities are split as follows.

@@ -355,15 +355,14 @@ fn space_toggles_a_check_box_despite_the_text_it_types() {
 
 #[test]
 fn focus_order_follows_reversed_directions() {
-    // A tab view puts its tab bar after the content in a reversed column, so that the tabs are drawn over the content's
-    // border. The tabs come first visually, so they come first for Tab too.
+    // A tab view puts its tab bar after the content in a reversed column, so that the active tab is drawn over the
+    // panel's top border. The tabs come first visually, so they come first for Tab too.
     let mut gui = test_gui();
     let (inside, _) = counting_button(&mut gui, "Inside");
     let content = NodeBuilder::new().child(inside).build(&mut gui);
     let group = ExclusiveGroup::new(false, |_, _| {});
-    let tabs = TabsBuilder::new(&mut gui, group)
+    let tabs = TabsBuilder::new(&mut gui, group, content)
         .tabs(&mut gui, ["One", "Two"], 0)
-        .content(content)
         .build(&mut gui);
     column(&mut gui, &[tabs]);
     send(&mut gui, tap(Key::Tab));

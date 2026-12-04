@@ -123,7 +123,8 @@ pub use silica_layout::*;
 /// Theme data, re-exported for its value types, such as [`Look`](silica_theme::Look).
 pub use silica_theme;
 pub use silica_theme::{
-    ColorRole, FontSystem, Interaction, Metric, MetricRole, PartColors, SurfaceRole, Theme, VisualRole, VisualState,
+    ColorRole, Font, FontRole, FontSystem, Interaction, Metric, MetricRole, PartColors, SurfaceRole, Theme, VisualRole,
+    VisualState,
 };
 use silica_wgpu::{Gpu, Texture, wgpu};
 use slotmap::{SecondaryMap, SlotMap, new_key_type};
@@ -486,7 +487,12 @@ impl Gui {
         }
         renderer.foreground = foreground;
         if focus == Some(id) {
-            renderer.draw_focus_indicator(nodes[id].area.content_rect);
+            let node = &nodes[id];
+            let role = node
+                .widget
+                .as_ref()
+                .map_or(VisualRole::FOCUS, |widget| widget.focus_role());
+            renderer.draw_visual(role, VisualState::default(), node.area.border_rect());
         }
     }
     /// Prepares a frame, outside any render pass: lays out the tree if needed, then records the drawing of the root

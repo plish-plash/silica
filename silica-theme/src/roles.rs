@@ -43,6 +43,11 @@ role_type! {
     ColorRole
 }
 role_type! {
+    /// What text is for, such as body text or a title. The theme gives each role a [`Font`]: a size, a line height and
+    /// a weight.
+    FontRole
+}
+role_type! {
     /// What a size is for, such as the height of controls or the size of body text. The theme gives each role a
     /// [`Metric`] in logical pixels.
     MetricRole
@@ -68,7 +73,46 @@ impl ColorRole {
     /// The background of selected text.
     pub const SELECTION: ColorRole = ColorRole("selection");
     /// The color roles every theme must define.
-    pub const BUILT_IN: &[ColorRole] = &[Self::BACKGROUND, Self::FOREGROUND, Self::ACCENT, Self::SELECTION];
+    /// Separators: thin lines between groups of widgets.
+    pub const SEPARATOR: ColorRole = ColorRole("separator");
+    /// The color roles every theme must define.
+    pub const BUILT_IN: &[ColorRole] = &[
+        Self::BACKGROUND,
+        Self::FOREGROUND,
+        Self::ACCENT,
+        Self::SELECTION,
+        Self::SEPARATOR,
+    ];
+}
+
+impl FontRole {
+    /// Secondary text, such as captions.
+    pub const SMALL: FontRole = FontRole("font.small");
+    /// Most text: labels, button labels, text fields.
+    pub const BODY: FontRole = FontRole("font.body");
+    /// Section titles.
+    pub const HEADING: FontRole = FontRole("font.heading");
+    /// Window and page titles.
+    pub const TITLE: FontRole = FontRole("font.title");
+    /// The font roles every theme must define: the type scale.
+    pub const BUILT_IN: &[FontRole] = &[Self::SMALL, Self::BODY, Self::HEADING, Self::TITLE];
+}
+
+fn regular() -> u16 {
+    400
+}
+
+/// How text of a [`FontRole`] is drawn: its size, line height and weight.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Font {
+    /// The font size, in logical pixels.
+    pub size: f32,
+    /// The height of a line, in logical pixels.
+    pub line_height: f32,
+    /// The weight, from 100 (thin) to 900 (black): 400 is regular and 600 semibold. Defaults to 400.
+    #[serde(default = "regular")]
+    pub weight: u16,
 }
 
 impl MetricRole {
@@ -91,14 +135,6 @@ impl MetricRole {
     pub const TAB_GAP: MetricRole = MetricRole("tab.gap");
     /// The thickness of a separator.
     pub const SEPARATOR_WIDTH: MetricRole = MetricRole("separator.width");
-    /// The size of secondary text, such as captions.
-    pub const FONT_SMALL: MetricRole = MetricRole("font.small");
-    /// The size of most text: labels, button labels, text fields.
-    pub const FONT_BODY: MetricRole = MetricRole("font.body");
-    /// The size of section titles.
-    pub const FONT_HEADING: MetricRole = MetricRole("font.heading");
-    /// The size of window and page titles.
-    pub const FONT_TITLE: MetricRole = MetricRole("font.title");
     /// The metric roles every theme must define.
     pub const BUILT_IN: &[MetricRole] = &[
         Self::GRID,
@@ -110,10 +146,6 @@ impl MetricRole {
         Self::CARET_WIDTH,
         Self::TAB_GAP,
         Self::SEPARATOR_WIDTH,
-        Self::FONT_SMALL,
-        Self::FONT_BODY,
-        Self::FONT_HEADING,
-        Self::FONT_TITLE,
     ];
     /// The built-in roles whose metric is side offsets rather than one number.
     pub const BUILT_IN_SIDES: &[MetricRole] = &[Self::BUTTON_PADDING, Self::FIELD_PADDING];
@@ -142,10 +174,8 @@ impl SurfaceRole {
     pub const POPUP: SurfaceRole = SurfaceRole("popup");
     /// Where the user enters a value, such as a text field.
     pub const FIELD: SurfaceRole = SurfaceRole("field");
-    /// The track a slider or scrollbar handle moves along.
-    pub const TRACK: SurfaceRole = SurfaceRole("track");
     /// The surface roles every theme must define.
-    pub const BUILT_IN: &[SurfaceRole] = &[Self::PANEL, Self::POPUP, Self::FIELD, Self::TRACK];
+    pub const BUILT_IN: &[SurfaceRole] = &[Self::PANEL, Self::POPUP, Self::FIELD];
 }
 
 impl VisualRole {
@@ -159,20 +189,38 @@ impl VisualRole {
     pub const BUTTON_DEFAULT: VisualRole = VisualRole("button.default");
     /// A button without a frame until it is hovered, such as an item in a menu.
     pub const BUTTON_FLAT: VisualRole = VisualRole("button.flat");
-    /// A tab. Toggled on, it is the active tab.
+    /// A tab. Toggled on, it is the active tab, which joins the panel below it: its look is drawn over the panel's
+    /// top border too, so it must be open at the bottom, with the panel's fill.
     pub const BUTTON_TAB: VisualRole = VisualRole("button.tab");
-    /// The box of a check box. Toggled on, the check box is checked.
+    /// The box of a check box. Toggled on, the check box is checked, which [`CHECKMARK`](Self::CHECKMARK) shows.
     pub const BUTTON_CHECKBOX: VisualRole = VisualRole("button.checkbox");
-    /// A dropdown button. Toggled on while its menu is open.
+    /// A dropdown button.
     pub const BUTTON_DROPDOWN: VisualRole = VisualRole("button.dropdown");
     /// The handle of a slider or scrollbar.
     pub const BUTTON_HANDLE: VisualRole = VisualRole("button.handle");
     /// The check mark of a check box that is on.
     pub const CHECKMARK: VisualRole = VisualRole("checkmark");
+    /// The pip of a toggle or exclusive button that is on, at its leading edge.
+    pub const PIP: VisualRole = VisualRole("pip");
     /// An arrow pointing down, as on a dropdown button.
     pub const ARROW_DOWN: VisualRole = VisualRole("arrow.down");
+    /// The track a slider or scrollbar handle moves along, drawn behind the handle over the whole slider.
+    pub const TRACK: VisualRole = VisualRole("track");
+    /// The focus indicator of a widget with rounded corners, such as a button: drawn over it after keyboard
+    /// navigation.
+    pub const FOCUS: VisualRole = VisualRole("focus");
+    /// The focus indicator of a widget with square corners, such as a text field. Falls back to
+    /// [`FOCUS`](Self::FOCUS).
+    pub const FOCUS_SQUARE: VisualRole = VisualRole("focus.square");
     /// The visual roles every theme must define. The other `button.` roles fall back to [`BUTTON`](Self::BUTTON).
-    pub const BUILT_IN: &[VisualRole] = &[Self::BUTTON, Self::CHECKMARK, Self::ARROW_DOWN];
+    pub const BUILT_IN: &[VisualRole] = &[
+        Self::BUTTON,
+        Self::CHECKMARK,
+        Self::PIP,
+        Self::ARROW_DOWN,
+        Self::TRACK,
+        Self::FOCUS,
+    ];
 }
 
 /// How the user is interacting with something drawn with a visual role.
@@ -295,6 +343,10 @@ pub struct Tint {
     /// The opacity of every color, including the foreground, is multiplied by this.
     #[serde(default = "one")]
     pub opacity: f32,
+    /// Makes the look flat: the highlight takes the fill's color, and the shadow isn't drawn. Disabled controls are
+    /// flat (DESIGN.md, States).
+    #[serde(default)]
+    pub flat: bool,
 }
 
 fn one() -> f32 {
@@ -306,7 +358,16 @@ impl Tint {
     pub const NONE: Tint = Tint {
         multiply: 1.0,
         opacity: 1.0,
+        flat: false,
     };
+    /// `colors` with the tint applied: flattened if the tint is flat, then each color tinted.
+    pub fn apply_parts(self, mut colors: PartColors) -> PartColors {
+        if self.flat {
+            colors.highlight = colors.fill;
+            colors.shadow = Rgba::NONE;
+        }
+        colors.map(|color| self.apply(color))
+    }
     /// `color` with the tint applied.
     pub fn apply(self, color: Rgba) -> Rgba {
         (color * self.multiply).with_alpha(color.a * self.opacity)

@@ -1,4 +1,5 @@
 <svg width="16" height="16" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg">
-  <!-- The arrow at the right of a dropdown button. A single shape, drawn in the theme's color for it. -->
-  <polygon points="3,5.5 13,5.5 8,10.5" fill="#000"/>
+  <!-- The arrow at the right of a dropdown button: an equilateral triangle. A single shape, drawn in the foreground
+       color. -->
+  <polygon points="2.5,3.24 13.5,3.24 8,12.76" fill="#000"/>
 </svg>

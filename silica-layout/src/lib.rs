@@ -513,9 +513,8 @@ pub struct Style {
     /// Alignment of the children across the main axis. A child can override it with
     /// [`align_self`](Self::align_self). See [`Layout`].
     pub cross_align: Align,
-    /// Space between adjacent children, in logical pixels. A negative gap makes children overlap; this is a workaround
-    /// that is planned to be removed.
-    pub gap: i32,
+    /// Space between adjacent children, in logical pixels.
+    pub gap: u32,
     /// Space outside the border. Nothing is drawn here.
     pub margin: SideOffsets,
     /// Space between the border and the content.
@@ -545,7 +544,7 @@ impl Metrics {
         Metrics {
             min_size: style.min_size.max(min_size).to_physical(scale),
             max_size: style.max_size.to_physical(scale),
-            gap: style.gap.to_physical(scale),
+            gap: (style.gap as i32).to_physical(scale),
             margin: style.margin.to_physical(scale),
             border: border.to_physical(scale),
             padding: style.padding.to_physical(scale),

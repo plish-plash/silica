@@ -58,12 +58,10 @@ impl Slider {
         let slider = Self::new(name, vertical, on_changed);
         Self::create_node(gui, slider)
     }
-    /// Creates a detached node for `slider`, drawn on a [`SurfaceRole::TRACK`], at least [`MetricRole::CONTROL_HEIGHT`]
-    /// in each direction.
+    /// Creates a detached node for `slider`, at least [`MetricRole::CONTROL_HEIGHT`] in each direction.
     pub(super) fn create_node(gui: &mut Gui, slider: Slider) -> WidgetId<Self> {
         NodeBuilder::new()
             .metric_style(MetricStyle::square(MetricRole::CONTROL_HEIGHT))
-            .surface(SurfaceRole::TRACK)
             .build_widget(gui, slider)
     }
 
@@ -174,6 +172,17 @@ impl Widget for Slider {
                 PhysicalSize::new(handle_size, area.content_rect.size.height),
             )
         };
+        // The track is disabled with the slider, and otherwise in its normal look.
+        let track_state = if self.state == ButtonState::Disable {
+            Interaction::Disabled
+        } else {
+            Interaction::Normal
+        };
+        context.draw_visual(
+            VisualRole::TRACK,
+            VisualState::new(track_state, false),
+            area.content_rect,
+        );
         context.draw_visual(
             VisualRole::BUTTON_HANDLE,
             VisualState::new(self.state.into(), false),

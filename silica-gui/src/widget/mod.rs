@@ -137,6 +137,11 @@ pub trait Widget: Upcast + 'static {
     fn focusable(&self) -> bool {
         false
     }
+    /// The visual the theme draws over the widget's border box while it has keyboard focus, matching its shape:
+    /// [`VisualRole::FOCUS`] for rounded corners (the default), or [`VisualRole::FOCUS_SQUARE`] for square ones.
+    fn focus_role(&self) -> VisualRole {
+        VisualRole::FOCUS
+    }
     /// The cursor to show while the pointer is over the widget at `pointer` (in the same coordinates as `area`), or
     /// while the widget has captured the pointer. Asked after each pointer event the widget consumes.
     ///
@@ -282,7 +287,7 @@ impl Separator {
     pub fn new(role: ColorRole) -> Self {
         Separator(role)
     }
-    /// Creates a detached separator in [`ColorRole::FOREGROUND`], at least [`MetricRole::SEPARATOR_WIDTH`] in each
+    /// Creates a detached separator in [`ColorRole::SEPARATOR`], at least [`MetricRole::SEPARATOR_WIDTH`] in each
     /// direction. In a row it is stretched to the row's height by the default cross alignment.
     pub fn create(gui: &mut Gui) -> WidgetId<Self> {
         NodeBuilder::new()
@@ -292,7 +297,7 @@ impl Separator {
 }
 impl Default for Separator {
     fn default() -> Self {
-        Separator(ColorRole::FOREGROUND)
+        Separator(ColorRole::SEPARATOR)
     }
 }
 impl Widget for Separator {

@@ -1,7 +1,7 @@
 <svg width="16" height="16" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg">
-  <!-- A tab that isn't active: button.svg moved down 2 pixels, open at the bottom, and ending a pixel above it. The
-       colors only make the file readable; the theme's colors replace them. -->
-  <path id="border" d="M0,15 V8 A6,6 0 0 1 6,2 H10 A6,6 0 0 1 16,8 V15 Z" fill="#797979"/>
-  <path id="highlight" d="M1,15 V8 A5,5 0 0 1 6,3 H10 A5,5 0 0 1 15,8 V15 Z" fill="#fffffe"/>
-  <path id="fill" d="M1,15 V9 A5,5 0 0 1 6,4 H10 A5,5 0 0 1 15,9 V15 Z" fill="#cbcbcb"/>
+  <!-- A tab that isn't active: button.svg moved down 2 units, and open at the bottom, where it meets the panel below.
+       The colors only make the file readable; the theme's colors replace them. -->
+  <path id="border" d="M0,16 V8 A6,6 0 0 1 6,2 H10 A6,6 0 0 1 16,8 V16 Z" fill="#797979"/>
+  <path id="highlight" d="M1,16 V8 A5,5 0 0 1 6,3 H10 A5,5 0 0 1 15,8 V16 Z" fill="#fffffe"/>
+  <path id="fill" d="M1,16 V9 A5,5 0 0 1 6,4 H10 A5,5 0 0 1 15,9 V16 Z" fill="#cbcbcb"/>
 </svg>

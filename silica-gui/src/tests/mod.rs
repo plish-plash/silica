@@ -21,6 +21,11 @@ fn theme() -> Rc<Theme> {
 }
 
 /// A GUI with the bundled light theme, laid out in an 800 × 600 area. No GPU device is needed.
+/// The theme's value for `role`, in logical pixels, so that tests don't depend on the built-in theme's sizes.
+pub(crate) fn metric(gui: &Gui, role: MetricRole) -> i32 {
+    gui.theme().metric(role).unwrap() as i32
+}
+
 pub(crate) fn test_gui() -> Gui {
     let mut gui = Gui::new(theme());
     gui.set_area(PhysicalRect::new(PhysicalPoint::origin(), PhysicalSize::new(800, 600)));
@@ -315,12 +320,16 @@ fn widgets_scale_with_the_gui() {
     gui.layout();
     let size = |gui: &Gui, node: NodeId| gui.get_area(node).unwrap().content_rect.size;
     let label_1x = size(&gui, label.into());
-    assert_eq!(size(&gui, button.into()), PhysicalSize::new(128, 32));
+    let button_size = PhysicalSize::new(
+        metric(&gui, MetricRole::BUTTON_MIN_WIDTH),
+        metric(&gui, MetricRole::CONTROL_HEIGHT),
+    );
+    assert_eq!(size(&gui, button.into()), button_size);
 
     gui.set_scale_factor(2.0);
     gui.layout();
     // The button's minimum size is in logical pixels.
-    assert_eq!(size(&gui, button.into()), PhysicalSize::new(256, 64));
+    assert_eq!(size(&gui, button.into()), button_size * 2);
     // Text is shaped at twice the size, so it is about twice as large, give or take a pixel of rounding.
     let label_2x = size(&gui, label.into());
     assert!(

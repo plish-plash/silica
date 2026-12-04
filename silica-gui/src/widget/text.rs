@@ -160,9 +160,9 @@ pub struct TextField {
     rows: Option<u32>,
     font_system: FontSystem,
     editor: Editor<'static>,
-    /// The font size in logical pixels that the buffer was last shaped at, and the scale. The buffer holds the size in
+    /// The font ([`FontRole::BODY`]) the buffer was last shaped with, and the scale. The buffer holds its sizes in
     /// physical pixels.
-    font_size: f32,
+    shaped: Option<Font>,
     scale: ScaleFactor,
     /// The width of the caret and of an input method's underline, in logical pixels, from the theme.
     caret_width: i32,
@@ -182,9 +182,6 @@ pub struct TextField {
 }
 
 impl TextField {
-    /// The line height, as a multiple of the font size. Fixed until the theme's type scale has line heights (ROADMAP
-    /// Phase 5).
-    const LINE_HEIGHT: f32 = 1.3;
     /// How many edits can be undone.
     const UNDO_LIMIT: usize = 100;
 
@@ -220,7 +217,7 @@ impl TextField {
             rows,
             font_system: font_system.clone(),
             editor: Editor::new(buffer),
-            font_size: 0.0,
+            shaped: None,
             scale: ScaleFactor::identity(),
             caret_width: 1,
             scroll_x: 0.0,
@@ -280,8 +277,10 @@ impl TextField {
         }
     }
     fn set_buffer_text(&mut self, text: &str) {
+        let weight = self.shaped.map_or(400, |font| font.weight);
+        let attrs = Attrs::new().weight(glyphon::Weight(weight));
         self.editor.with_buffer_mut(|buffer| {
-            buffer.set_text(text, &Attrs::new(), Shaping::Advanced, None);
+            buffer.set_text(text, &attrs, Shaping::Advanced, None);
         });
     }
     fn snapshot(&self) -> Snapshot {
@@ -759,15 +758,20 @@ impl Widget for TextField {
     fn measure(&mut self, available_space: PhysicalSizeLimit, context: &mut MeasureContext) -> PhysicalSize {
         let scale = context.scale();
         let theme = context.theme();
-        let font_size = crate::theme::font_size(theme, MetricRole::FONT_BODY);
+        let font = crate::theme::font(theme, FontRole::BODY);
         self.caret_width = theme.metric(MetricRole::CARET_WIDTH).unwrap_or(1.0).round() as i32;
-        if scale != self.scale || font_size != self.font_size {
+        if scale != self.scale || Some(font) != self.shaped {
+            let weight_changed = self.shaped.map_or(400, |shaped| shaped.weight) != font.weight;
             self.scale = scale;
-            self.font_size = font_size;
-            let metrics = Metrics::new(
-                font_size.to_physical(scale),
-                (font_size * Self::LINE_HEIGHT).to_physical(scale),
-            );
+            self.shaped = Some(font);
+            if weight_changed {
+                // Set the text again in the new weight, keeping the caret and selection.
+                let (cursor, selection) = (self.editor.cursor(), self.editor.selection());
+                self.set_buffer_text(&self.text());
+                self.editor.set_cursor(cursor);
+                self.editor.set_selection(selection);
+            }
+            let metrics = Metrics::new(font.size.to_physical(scale), font.line_height.to_physical(scale));
             self.editor.with_buffer_mut(|buffer| buffer.set_metrics(metrics));
         }
         let line_height = self.line_height();
@@ -917,6 +921,9 @@ impl Widget for TextField {
             fill(renderer, rect(x, y, width, self.line_height()), foreground);
         }
         renderer.pop_scroll_area();
+    }
+    fn focus_role(&self) -> VisualRole {
+        VisualRole::FOCUS_SQUARE
     }
     fn focusable(&self) -> bool {
         true

@@ -678,16 +678,6 @@ fn grid_row_fits_tallest_child() {
     assert_eq!(tree.rect(b).height(), 30);
 }
 
-// Negative gaps (a workaround that is planned to be removed)
-
-#[test]
-fn negative_gap_overlaps_children() {
-    let (tree, root, a, b) = two_children(style(|s| s.gap = -5));
-    assert_eq!(tree.area(root).measured_size, PhysicalSize::new(45, 10));
-    assert_eq!(tree.rect(a), rect(0, 0, 20, 50));
-    assert_eq!(tree.rect(b), rect(15, 0, 30, 50));
-}
-
 // Gaps
 
 #[test]

@@ -209,8 +209,8 @@ impl<T: 'static> Widget for DropdownButton<T> {
     }
     fn draw(&mut self, context: &mut DrawContext) {
         let rect = context.area().content_rect;
-        // Toggled on while the menu is open.
-        let state = VisualState::new(self.state.into(), self.menu.is_some());
+        // It keeps its normal look while the menu is open: the menu shows that it is.
+        let state = VisualState::new(self.state.into(), false);
         let foreground = context.draw_visual(VisualRole::BUTTON_DROPDOWN, state, rect);
         context.set_foreground(foreground);
     }

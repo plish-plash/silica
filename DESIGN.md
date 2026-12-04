@@ -121,18 +121,19 @@ Depth is a convention for how the edges of things are drawn. It suggests a sligh
 - **Hover** lightens a control's fill.
 - **Pressing** sinks a raised control to inset.
 - **Disabled** controls are flat, and their labels are dimmed.
-- **Toggled on** is shown by a **pip** in the text color, never by staying pressed, since a control that looks pressed looks like it is being pressed. A toggle button and a check box therefore look nearly the same: a check box is a small raised button holding the same pip.
-- **Focus** is an inner border in the accent color, inside the control's normal border if it has one. It is drawn after keyboard navigation.
+- **Toggled on** is shown by a **pip** in the text color, never by staying pressed, since a control that looks pressed looks like it is being pressed. The pip sits at the leading edge inside the button, in a square the size of the control height, and the square is kept when the button is off, so the label doesn't move. A toggle button and a check box therefore look nearly the same: a check box is that square on its own. Exclusive buttons (radio buttons) show the pip too. Tabs are the exception: the active tab joins its panel instead. A dropdown whose menu is open keeps its normal look; the menu shows that it is open.
+- **Focus** is an inner border in the accent color, 2 pixels wide, inside the control's normal border if it has one, and following its shape: rounded inside button-like widgets, square inside fields. It is drawn after keyboard navigation.
 - **Selection** (list rows, selected text) is a fill in the accent color.
 
 ### Surfaces and borders
 Borders carry meaning, so they come only from **surfaces** and **separators**. Nodes have no free border setting.
 
 - **Panels** are raised, with square corners and the window's background color. The square corners and the background color set them apart from controls, which are raised too. Because panels are raised, a tab view's active tab joins its panel.
-- **Tabs are buttons.** An inactive tab looks like a normal button: raised, with rounded corners, and flat when disabled. The active tab can't be clicked, so it stops looking like a button: it takes the panel's background color and joins the panel with no edge between them.
+- **Tabs are buttons.** An inactive tab looks like a normal button: raised, with rounded corners, and flat when disabled. The active tab can't be clicked, so it stops looking like a button: it takes the panel's background color and joins the panel with no edge between them. Tabs always come with their panel: there is no tab bar on its own. The tabs sit directly on the panel, and the active tab's look extends down over the panel's top border, so its open bottom and straight sides replace the border under it. A theme's active tab must therefore be open at the bottom, with the panel's fill.
 - **Popups and menus** are raised with square corners, like panels.
 - **Group boxes** are a widget: like a tab view with one tab, except that the title is a tab styled like a panel rather than like a button.
-- **Separators** are widgets, drawn as a flat line, not borders on a node.
+- **Separators** are widgets, drawn as a flat line in their own color role, not borders on a node.
+- **Tracks** of sliders and scrollbars are a flat rectangle with the rounded corners of the handle, so a handle at either end lines up with it. They are part of the slider, not a surface.
 - A surface's border, for layout, is the border of its image: the part of its nine-slice outside the middle.
 
 ### Color and contrast
@@ -143,12 +144,12 @@ Borders carry meaning, so they come only from **surfaces** and **separators**. N
 
 ### Metrics
 - Every metric (padding, gaps, control sizes, bevel widths, line heights) is a multiple of a theme's **base grid unit**, so spacing stays consistent. The built-in themes use **4** logical pixels.
-- Controls that can sit in a row (buttons, text fields, dropdowns, spin boxes) share one **standard control height**, so they line up. The built-in themes plan on **28** (a 20-pixel line of body text with 4 pixels above and below), to be confirmed by a visual check in Phase 5.
+- Controls that can sit in a row (buttons, text fields, dropdowns, spin boxes) share one **standard control height**, so they line up. The built-in themes use **28** (a 20-pixel line of body text with 4 pixels above and below).
 
 ### Typography
 The built-in themes use **Inter**, bundled as static Regular and Semibold fonts. It was designed for screen interfaces, is clear at small sizes, and covers Latin, Greek and Cyrillic.
 
-A theme defines a short type scale. The built-in themes start from this one, to be tuned in Phase 5 (sizes and line heights in logical pixels):
+A theme defines a short type scale, as font roles with a size, a line height and a weight. The built-in themes use this one (sizes and line heights in logical pixels):
 
 | Role | Size / line height | Weight | Used for |
 |---|---|---|---|
@@ -163,14 +164,10 @@ A theme defines a short type scale. The built-in themes start from this one, to 
 - **One atlas, made for high-resolution screens.** A theme's atlas says how many of its pixels make a logical pixel, and the built-in themes use 2. At 100% the images are drawn at half size, which looks the same as art made for 100%; at 150% and 200% they stay sharp.
 - **An atlas tool** (`tools/atlas`) builds template atlases from a few SVG sources, and recolors them for every visual and theme from a palette that is perceptually even (Oklch). Silica's built-in themes use it, and any theme may, but it isn't required: a theme can ship an atlas made any other way.
 
-> **Current state:** the built-in themes draw buttons, check boxes, slider handles and tabs as raised, rounded images. A toggled button stays pressed, hover brightens the whole image, the focus indicator is a ring around the widget, disabled buttons don't dim their labels, and there is no default button. The built-in metrics still have the old sizes, not yet the 4-pixel grid (controls are 32 pixels tall), and the font is Rubik Light at 18. All of this changes in Phase 5.
+> **Current state:** the built-in themes follow this section.
 
 ### Open questions
-To be settled during Phase 5:
 
-- Whether focus is an inner border (the plan above) or a ring outside the control, after trying it.
-- The standard control height and the type scale, after a visual check.
-- The pip's shape: a dot, or a check mark in check boxes.
-- Icons: sizes, stroke style, and whether they are templates in the theme's atlas.
+- The stroke weight of icons, for Phase 6's icon widget. Icons are templates in the theme's atlas, drawn on a 16-unit canvas centered in a square the size of the control height. The pip is the check mark for now, as its own image so that a theme can draw them differently.
 
 High contrast themes are left for later.

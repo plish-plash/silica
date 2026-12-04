@@ -12,3 +12,7 @@ cargo run -p silica-atlas -- silica-theme/themes/source/themes.yaml
 ```
 
 The atlas holds templates without colors (see `PartColors`), so the two themes share it.
+
+`Inter-Regular.ttf` and `Inter-SemiBold.ttf` are the 18pt optical size of [Inter](https://rsms.me/inter/)'s static
+fonts (`Inter_18pt-Regular.ttf` and `Inter_18pt-SemiBold.ttf` in its release), the cut drawn for text sizes. Inter is
+under the SIL Open Font License, in `Inter-OFL.txt`.

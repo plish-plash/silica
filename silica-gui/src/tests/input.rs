@@ -293,7 +293,10 @@ fn slider_without_travel() {
     };
     // The track is exactly as long as the handle.
     column_gui(&mut gui, &[slider.into()]);
-    assert_eq!(gui.get_area(slider).unwrap().content_rect.width(), 32);
+    assert_eq!(
+        gui.get_area(slider).unwrap().content_rect.width(),
+        metric(&gui, MetricRole::CONTROL_HEIGHT)
+    );
     send(&mut gui, motion(20, 16));
     send(&mut gui, press());
     assert_eq!(slider.value(&gui), 0.0);

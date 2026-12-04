@@ -1,6 +1,6 @@
 /// Horizontal alignment of text within a label.
 pub use glyphon::cosmic_text::Align as TextAlign;
-use glyphon::{Attrs, Buffer, Metrics, Shaping, TextArea, TextBounds};
+use glyphon::{Attrs, Buffer, Metrics, Shaping, TextArea, TextBounds, cosmic_text::AttrsOwned};
 
 use crate::*;
 
@@ -26,7 +26,7 @@ impl BufferExt for Buffer {
 /// # use silica_gui::*;
 /// # fn example(gui: &mut Gui) -> WidgetId<Label> {
 /// LabelBuilder::new("Settings")
-///     .font(MetricRole::FONT_TITLE)
+///     .font(FontRole::TITLE)
 ///     .build(gui)
 /// # }
 /// ```
@@ -34,8 +34,7 @@ impl BufferExt for Buffer {
 pub struct LabelBuilder<'a> {
     node: NodeBuilder,
     text: &'a str,
-    font: MetricRole,
-    line_height: f32,
+    font: FontRole,
     attrs: Attrs<'static>,
     color: Option<ColorRole>,
     align: Option<TextAlign>,
@@ -47,8 +46,7 @@ impl<'a> LabelBuilder<'a> {
         LabelBuilder {
             node: NodeBuilder::new(),
             text,
-            font: MetricRole::FONT_BODY,
-            line_height: 1.0,
+            font: FontRole::BODY,
             attrs: Attrs::new(),
             color: None,
             align: None,
@@ -77,15 +75,10 @@ impl<'a> LabelBuilder<'a> {
         self.node = self.node.parent(parent);
         self
     }
-    /// Sets the metric role whose size the text is drawn at, such as [`MetricRole::FONT_TITLE`]. The default is
-    /// [`MetricRole::FONT_BODY`].
-    pub fn font(mut self, font: MetricRole) -> Self {
+    /// Sets the font role of the text, such as [`FontRole::TITLE`], which gives its size, line height and weight. The
+    /// default is [`FontRole::BODY`].
+    pub fn font(mut self, font: FontRole) -> Self {
         self.font = font;
-        self
-    }
-    /// Sets the line height as a multiple of the font size. The default is 1.
-    pub fn line_height(mut self, line_height: f32) -> Self {
-        self.line_height = line_height;
         self
     }
     /// Draws the text in the color the theme gives `role`, instead of the foreground color.
@@ -108,11 +101,6 @@ impl<'a> LabelBuilder<'a> {
         self.attrs.style = style;
         self
     }
-    /// Sets the font weight.
-    pub fn font_weight(mut self, weight: glyphon::Weight) -> Self {
-        self.attrs.weight = weight;
-        self
-    }
     /// Sets the horizontal alignment. Without one, text is aligned to the start of the line.
     pub fn align(mut self, align: TextAlign) -> Self {
         self.align = Some(align);
@@ -120,14 +108,7 @@ impl<'a> LabelBuilder<'a> {
     }
     /// Creates the label widget without a node, for use inside another widget.
     pub fn build_label(self, gui: &Gui) -> Label {
-        let mut label = Label::new(
-            gui.font_system(),
-            self.font,
-            self.line_height,
-            self.attrs,
-            self.align,
-            self.text,
-        );
+        let mut label = Label::new(gui.font_system(), self.font, self.attrs, self.align, self.text);
         label.color = self.color;
         label
     }
@@ -146,13 +127,12 @@ impl<'a> LabelBuilder<'a> {
 pub struct Label {
     font_system: FontSystem,
     buffer: Buffer,
-    /// The metric role of the font size.
-    font: MetricRole,
-    /// The line height, as a multiple of the font size.
-    line_height: f32,
-    /// The font size in logical pixels that the buffer was last shaped at, and the scale. The buffer holds the size in
-    /// physical pixels.
-    font_size: f32,
+    /// The text, kept so that it can be set again when the font's weight changes.
+    content: Content,
+    /// The font role of the text.
+    font: FontRole,
+    /// The font the buffer was last shaped with, and the scale. The buffer holds its sizes in physical pixels.
+    shaped: Option<Font>,
     scale: ScaleFactor,
     /// Hidden from assistive technology, because the widget it is in reports its text another way.
     pub(crate) accessibility_hidden: bool,
@@ -162,14 +142,18 @@ pub struct Label {
     align: Option<TextAlign>,
 }
 
+/// The text of a [`Label`]: plain, or spans with attributes of their own.
+enum Content {
+    Plain(String),
+    Rich(Vec<(String, AttrsOwned)>),
+}
+
 impl Label {
-    /// A label widget, for use with [`NodeBuilder::build_widget`]. Prefer [`LabelBuilder`]. The text is drawn at the
-    /// size of the metric role `font`, with lines `line_height` times as tall. The size is resolved when the label is
-    /// measured.
+    /// A label widget, for use with [`NodeBuilder::build_widget`]. Prefer [`LabelBuilder`]. The text is drawn in the
+    /// font role `font`, which is resolved when the label is measured.
     pub fn new(
         font_system: &FontSystem,
-        font: MetricRole,
-        line_height: f32,
+        font: FontRole,
         attrs: Attrs<'static>,
         align: Option<TextAlign>,
         text: &str,
@@ -182,9 +166,9 @@ impl Label {
         Label {
             font_system: font_system.clone(),
             buffer,
+            content: Content::Plain(text.to_string()),
             font,
-            line_height,
-            font_size: 0.0,
+            shaped: None,
             scale: ScaleFactor::identity(),
             accessibility_hidden: false,
             attrs,
@@ -192,9 +176,9 @@ impl Label {
             align,
         }
     }
-    /// A label widget in [`MetricRole::FONT_BODY`], with the default alignment.
+    /// A label widget in [`FontRole::BODY`], with the default alignment.
     pub fn new_default(font_system: &FontSystem, text: &str) -> Self {
-        Self::new(font_system, MetricRole::FONT_BODY, 1.0, Attrs::new(), None, text)
+        Self::new(font_system, FontRole::BODY, Attrs::new(), None, text)
     }
     /// Creates a detached label at the default size.
     pub fn create(gui: &mut Gui, text: &str) -> WidgetId<Self> {
@@ -224,35 +208,53 @@ impl Label {
     /// This doesn't request layout, because the label can't reach its [`Gui`]. Prefer [`WidgetId<Label>::set_text`],
     /// which does.
     pub fn set_text(&mut self, text: &str) {
-        self.buffer.set_text(text, &self.attrs, Shaping::Advanced, self.align);
+        self.content = Content::Plain(text.to_string());
+        self.apply_content();
     }
     /// Replaces the text and its color. `None` uses the foreground color.
     pub fn set_text_and_color(&mut self, text: &str, color: Option<ColorRole>) {
         self.color = color;
-        self.buffer.set_text(text, &self.attrs, Shaping::Advanced, self.align);
+        self.set_text(text);
     }
-    /// Replaces the text with spans that each have their own attributes (font, weight, color, ...). Attributes a
-    /// span doesn't set come from the label's own.
+    /// Replaces the text with spans that each have their own attributes (font, weight, color, ...). Their weight is
+    /// their own; plain text has its font role's.
     pub fn set_rich_text<'r, 's, I>(&mut self, spans: I)
     where
         I: IntoIterator<Item = (&'s str, Attrs<'r>)>,
     {
-        self.buffer
-            .set_rich_text(spans, &self.attrs, Shaping::Advanced, self.align);
+        let spans = spans
+            .into_iter()
+            .map(|(text, attrs)| (text.to_string(), AttrsOwned::new(&attrs)))
+            .collect();
+        self.content = Content::Rich(spans);
+        self.apply_content();
+    }
+    /// Sets the buffer's text from `content`, with the label's attributes.
+    fn apply_content(&mut self) {
+        match &self.content {
+            Content::Plain(text) => self.buffer.set_text(text, &self.attrs, Shaping::Advanced, self.align),
+            Content::Rich(spans) => self.buffer.set_rich_text(
+                spans.iter().map(|(text, attrs)| (text.as_str(), attrs.as_attrs())),
+                &self.attrs,
+                Shaping::Advanced,
+                self.align,
+            ),
+        }
     }
 }
 impl Widget for Label {
     fn measure(&mut self, available_space: PhysicalSizeLimit, context: &mut MeasureContext) -> PhysicalSize {
         let scale = context.scale();
-        let font_size = crate::theme::font_size(context.theme(), self.font);
-        if scale != self.scale || font_size != self.font_size {
+        let font = crate::theme::font(context.theme(), self.font);
+        if scale != self.scale || Some(font) != self.shaped {
+            if self.shaped.is_none_or(|shaped| shaped.weight != font.weight) {
+                self.attrs.weight = glyphon::Weight(font.weight);
+                self.apply_content();
+            }
             // Shape the text at its physical size.
             self.scale = scale;
-            self.font_size = font_size;
-            let metrics = Metrics::new(
-                font_size.to_physical(scale),
-                (font_size * self.line_height).to_physical(scale),
-            );
+            self.shaped = Some(font);
+            let metrics = Metrics::new(font.size.to_physical(scale), font.line_height.to_physical(scale));
             self.buffer.set_metrics(metrics);
         }
         if available_space.is_empty() {

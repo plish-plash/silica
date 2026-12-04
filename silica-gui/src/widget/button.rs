@@ -325,7 +325,16 @@ impl<N> ButtonBuilder<N> {
         button.set_enabled(self.enabled);
         button.shortcut = self.shortcut;
         button.accessible_label = self.accessible_label;
-        self.node.build_widget(gui, button)
+        let has_pip = button.has_pip();
+        let widget = self.node.build_widget(gui, button);
+        if has_pip {
+            // The space the pip is drawn in, kept when it is off so the label doesn't move.
+            let slot = NodeBuilder::new()
+                .metric_style(MetricStyle::square(MetricRole::CONTROL_HEIGHT))
+                .build(gui);
+            gui.insert_child(widget, 0, slot);
+        }
+        widget
     }
 }
 impl ButtonBuilder<Named> {
@@ -495,6 +504,12 @@ impl Button {
     pub(crate) fn state(&self) -> ButtonState {
         self.state
     }
+    /// Whether the button shows a pip at its leading edge when it is on: a toggle or exclusive button that is an
+    /// ordinary button (not a tab, check box or menu item).
+    fn has_pip(&self) -> bool {
+        self.kind == ButtonKind::Button
+            && matches!(self.on_clicked, ButtonEvent::Toggle(_) | ButtonEvent::Exclusive(..))
+    }
     /// Does what activating the button does: calls its handler, after switching a toggle button, or selects it in its
     /// group.
     fn activate(&mut self, context: &mut InputContext) {
@@ -586,13 +601,35 @@ impl Widget for Button {
         state_input.action
     }
     fn draw(&mut self, context: &mut DrawContext) {
-        let rect = context.area().content_rect;
-        let foreground = context.draw_visual(self.role, VisualState::new(self.state.into(), self.toggled), rect);
-        // The label is drawn in the button's foreground, which is dimmed when it is disabled.
+        let mut rect = context.area().content_rect;
+        let scale = context.scale();
+        // Only tabs look different when on: the active tab joins the panel below it, so its look extends over the
+        // panel's top border. Other buttons show that they are on with a pip or a check mark.
+        let active_tab = self.kind == ButtonKind::Tab && self.toggled;
+        if active_tab {
+            let border = context.theme().surface_border(SurfaceRole::PANEL).unwrap_or_default()[0];
+            rect.size.height += border.to_physical(scale);
+        }
+        let foreground = context.draw_visual(self.role, VisualState::new(self.state.into(), active_tab), rect);
+        // The label is drawn in the button's foreground, which is dimmed when it is disabled. So are the pip and the
+        // check mark.
         context.set_foreground(foreground);
+        let content = context.area().content_rect;
         if self.kind == ButtonKind::CheckBox && self.toggled {
-            // Drawn in that foreground too, so it is already dimmed.
-            context.draw_visual(VisualRole::CHECKMARK, VisualState::default(), rect);
+            context.draw_visual(VisualRole::CHECKMARK, VisualState::default(), content);
+        }
+        if self.has_pip() && self.toggled {
+            // In the slot at the leading edge, which is the control height wide.
+            let side = context
+                .theme()
+                .metric(MetricRole::CONTROL_HEIGHT)
+                .unwrap_or(0.0)
+                .round() as i32;
+            let slot = PhysicalRect::new(
+                content.origin,
+                PhysicalSize::new(side.to_physical(scale), content.height()),
+            );
+            context.draw_visual(VisualRole::PIP, VisualState::default(), slot);
         }
     }
     fn accessibility(

@@ -8,8 +8,7 @@ use silica_theme::{AtlasRect, Look, Shape, Tint};
 use silica_wgpu::{Uv, draw::*};
 
 use crate::{
-    ColorRole, MetricRole, PartColors, Physical, PhysicalRect, Rgba, SurfaceRole, Theme, ToPhysical, VisualRole,
-    VisualState,
+    ColorRole, Font, FontRole, PartColors, Physical, PhysicalRect, Rgba, SurfaceRole, Theme, VisualRole, VisualState,
     render::{GuiRenderer, TemplateQuad},
 };
 
@@ -23,12 +22,11 @@ pub(crate) fn role_color(theme: &Theme, role: ColorRole) -> Rgba {
     })
 }
 
-/// The font size of `role` in `theme`, in logical pixels. A role the theme doesn't define, or that isn't one number,
-/// falls back to [`MetricRole::FONT_BODY`], and logs a warning.
-pub(crate) fn font_size(theme: &Theme, role: MetricRole) -> f32 {
-    theme.metric(role).unwrap_or_else(|| {
-        log::warn!("the theme has no font size for {role:?}");
-        theme.metric(MetricRole::FONT_BODY).unwrap_or(16.0)
+/// The font of `role` in `theme`. A role the theme doesn't define falls back to [`FontRole::BODY`], and logs a warning.
+pub(crate) fn font(theme: &Theme, role: FontRole) -> Font {
+    theme.font(role).unwrap_or_else(|| {
+        log::warn!("the theme has no font for {role:?}");
+        theme.font(FontRole::BODY).expect("every theme defines font.body")
     })
 }
 
@@ -65,10 +63,8 @@ impl GuiRenderer<'_> {
         }
     }
     fn draw_look(&mut self, look: &Look, tint: Tint, rect: Box2D<i32, Physical>) {
-        let colors = look
-            .colors
-            .unwrap_or(PartColors::splat(self.foreground))
-            .map(|color| tint.apply(color));
+        let colors = look.colors.unwrap_or(PartColors::splat(self.foreground));
+        let colors = tint.apply_parts(colors);
         match look.shape {
             Shape::Fill => self.draw_theme_quad(crate::render::Quad {
                 rect,
@@ -108,18 +104,5 @@ impl GuiRenderer<'_> {
             uv,
             colors,
         });
-    }
-    /// Draws the indicator that the widget in `rect` has keyboard focus: a ring in the accent color just outside it.
-    /// Themes have no focus visual yet (ROADMAP Phase 5).
-    pub(crate) fn draw_focus_indicator(&mut self, rect: PhysicalRect) {
-        let width = 2.to_physical(self.scale());
-        let color = self.color(ColorRole::ACCENT);
-        draw_border(
-            self,
-            rect.to_box2d(),
-            SideOffsets2D::new_all_same(width),
-            GuiRenderer::UV_WHITE,
-            color,
-        );
     }
 }

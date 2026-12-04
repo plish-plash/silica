@@ -24,9 +24,7 @@ enum DropdownOptions {
 /// Builds the tree bottom-up: each builder returns the id of its node, which is passed to its parent's `child`.
 fn build_gui(gui: &mut Gui) -> NodeId {
     // Handlers capture this `WidgetId` (it is `Copy`) and change the label through the `Gui` they are given.
-    let label = LabelBuilder::new("Hello, World!")
-        .font(MetricRole::FONT_TITLE)
-        .build(gui);
+    let label = LabelBuilder::new("Hello, World!").font(FontRole::TITLE).build(gui);
     NodeBuilder::new()
         .modify_style(|style| {
             style.direction = Direction::Column;
@@ -138,8 +136,9 @@ fn build_gui(gui: &mut Gui) -> NodeId {
             0,
             |_, _| {},
         ))
-        // Tabs are buttons in an exclusive group: selecting one deselects the others. The tab bar doesn't switch
-        // content yet, so all four tabs share the same content here. The `settings` example switches pages.
+        // Tabs are buttons in an exclusive group: selecting one deselects the others. A tab bar always comes with its
+        // panel, which holds the content. It doesn't switch content yet, so all four tabs share it here. The `settings`
+        // example switches pages.
         .child({
             let group = ExclusiveGroup::new(false, move |mut context, index| {
                 label.set_text(
@@ -147,34 +146,32 @@ fn build_gui(gui: &mut Gui) -> NodeId {
                     &format!("Selected Tab {}", index.map(|i| i + 1).unwrap_or_default()),
                 );
             });
-            TabsBuilder::new(gui, group)
+            let content = NodeBuilder::new()
+                .modify_style(|style| {
+                    style.padding = SideOffsets::new_all_same(8);
+                    style.gap = 8;
+                })
+                .child(Button::create_checkbox(
+                    gui,
+                    "Checkbox",
+                    false,
+                    move |mut context, toggled| {
+                        label.set_text(
+                            context.gui(),
+                            &format!("Checkbox {}", if toggled { "On" } else { "Off" }),
+                        );
+                    },
+                ))
+                .child({
+                    let slider = Slider::create(gui, "Slider", false, move |mut context, value| {
+                        label.set_text(context.gui(), &format!("Moved Slider {}", value));
+                    });
+                    gui.modify_style(slider, |style| style.grow = true);
+                    slider
+                })
+                .build(gui);
+            TabsBuilder::new(gui, group, content)
                 .tabs(gui, ["One", "Two", "Three", "Four"], 1)
-                .content(
-                    NodeBuilder::new()
-                        .modify_style(|style| {
-                            style.padding = SideOffsets::new_all_same(8);
-                            style.gap = 8;
-                        })
-                        .child(Button::create_checkbox(
-                            gui,
-                            "Checkbox",
-                            false,
-                            move |mut context, toggled| {
-                                label.set_text(
-                                    context.gui(),
-                                    &format!("Checkbox {}", if toggled { "On" } else { "Off" }),
-                                );
-                            },
-                        ))
-                        .child({
-                            let slider = Slider::create(gui, "Slider", false, move |mut context, value| {
-                                label.set_text(context.gui(), &format!("Moved Slider {}", value));
-                            });
-                            gui.modify_style(slider, |style| style.grow = true);
-                            slider
-                        })
-                        .build(gui),
-                )
                 .build(gui)
         })
         .build(gui)

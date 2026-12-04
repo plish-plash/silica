@@ -423,9 +423,10 @@ fn surface_border_is_the_node_border() {
     gui.set_root(panel);
     gui.layout();
     assert_eq!(gui.surface(panel), Some(SurfaceRole::PANEL));
+    let [top, right, bottom, left] = gui.theme().surface_border(SurfaceRole::PANEL).unwrap();
     assert_eq!(
         gui.get_area(panel).unwrap().border,
-        PhysicalSideOffsets::new_all_same(1)
+        PhysicalSideOffsets::new(top, right, bottom, left)
     );
     gui.set_surface(panel, None);
     gui.layout();
@@ -458,4 +459,36 @@ fn metric_style_comes_from_the_theme() {
     gui.modify_style(node, |style| style.padding = SideOffsets::zero());
     gui.layout();
     assert_eq!(gui.get_style(node).unwrap().padding, padding);
+}
+
+#[test]
+fn insert_child_at_index() {
+    let mut gui = test_gui();
+    let parent = node(&mut gui);
+    let [a, b, c] = [node(&mut gui), node(&mut gui), node(&mut gui)];
+    gui.add_child(parent, a);
+    gui.insert_child(parent, 0, b);
+    gui.insert_child(parent, 99, c);
+    assert_eq!(children_of(&gui, parent), [b, a, c]);
+    // Moving a child counts the index without it.
+    gui.insert_child(parent, 1, b);
+    assert_eq!(children_of(&gui, parent), [a, b, c]);
+}
+
+#[test]
+fn toggle_buttons_keep_a_slot_for_the_pip() {
+    let mut gui = test_gui();
+    let push = Button::create(&mut gui, "Push", |_| {});
+    let toggle = Button::create_toggle(&mut gui, "Toggle", false, |_, _| {});
+    let checkbox = Button::create_checkbox(&mut gui, "Check", false, |_, _| {});
+    assert_eq!(gui.children(push).len(), 1);
+    assert_eq!(gui.children(checkbox).len(), 0);
+    // A toggle button's first child is the slot, a square the control height wide, before its label.
+    let slot = gui.children(toggle)[0];
+    let control = metric(&gui, MetricRole::CONTROL_HEIGHT);
+    assert_eq!(gui.children(toggle).len(), 2);
+    assert_eq!(gui.metric_style(slot), MetricStyle::square(MetricRole::CONTROL_HEIGHT));
+    gui.set_root(toggle);
+    gui.layout();
+    assert_eq!(gui.get_area(slot).unwrap().content_rect.width(), control);
 }

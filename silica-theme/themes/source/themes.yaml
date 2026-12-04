@@ -17,7 +17,13 @@ atlas:
     tab_active: { svg: tab_active.svg, insets: [9, 7, 5, 7] }
     checkmark: { svg: checkmark.svg }
     dropdown_arrow: { svg: dropdown_arrow.svg }
-    frame: { svg: frame.svg, insets: 1 }
+    # Raised panels, and flipped, the inset frame of text fields. The insets are their border in layout.
+    panel: { svg: panel.svg, insets: [2, 1, 2, 1] }
+    panel_inset: { svg: panel.svg, insets: [2, 1, 2, 1], flip: true }
+    pip: { svg: pip.svg }
+    track: { svg: track.svg, insets: 7 }
+    focus: { svg: focus.svg, insets: 7 }
+    focus_square: { svg: focus_square.svg, insets: [4, 3, 3, 3] }
 
 # Colors are written as a hue and an Oklch lightness from 0 (black) to 1 (white), such as `blue 0.47`. Oklch is
 # perceptually uniform, so colors of the same lightness look equally light in every hue, and no hue needs tuning.
@@ -37,68 +43,78 @@ palette:
 # How much lighter or darker than the base color each part of a button is, in lightness.
 offsets:
   # In a light theme, the base color is the highlight, and the other parts are darker.
-  light: { highlight: 0, fill: -0.16, border: -0.42, shadow: -0.62 }
-  # In a dark theme, the base color is the shadow, and the other parts are lighter.
-  dark: { highlight: 0.32, fill: 0.15, border: 0.23, shadow: 0 }
+  light: { highlight: 0, fill: -0.12, border: -0.42, shadow: -0.62 }
+  # Hovered: the fill is lighter (DESIGN.md, States).
+  light_hover: { highlight: 0, fill: -0.08, border: -0.42, shadow: -0.62 }
+  # In a dark theme, the base color is the shadow, and the other parts are lighter. The border is the lightest part,
+  # so that controls stand out from the dark background (3:1, WCAG 1.4.11).
+  dark: { highlight: 0.3, fill: 0.12, border: 0.37, shadow: 0 }
+  dark_hover: { highlight: 0.3, fill: 0.16, border: 0.37, shadow: 0 }
 
 themes:
   light:
     output: ../light/config.yaml
     config:
-      fonts: [Rubik-Light.ttf]
+      font_files: [Inter-Regular.ttf, Inter-SemiBold.ttf]
       texture: atlas.png
       colors:
-        background: gray 0.92
+        background: gray 0.95
         foreground: gray 0.15
-        accent: blue 0.47
+        accent: blue 0.54
         selection: blue 0.84
-      # Sizes in logical pixels, mostly multiples of the grid unit. Both themes share them.
+        separator: gray 0.58
+      # Sizes in logical pixels, multiples of the 4-pixel grid. A text field is 28 tall: its inset frame's border (2
+      # at the top and bottom, 1 at the sides), its padding, and a 20-pixel line of body text.
       metrics: &metrics
         grid: 4
-        control.height: 32
-        button.min_width: 128
-        button.padding: [0, 6]
+        control.height: 28
+        button.min_width: 96
+        button.padding: [0, 8]
         field.min_width: 200
-        field.padding: [3, 5]
+        field.padding: [2, 7]
         caret.width: 1
         tab.gap: 4
         separator.width: 1
-        font.small: 14
-        font.body: 18
-        font.heading: 20
-        font.title: 24
-      # Containers: drawn behind their content, with their border in layout.
+      # The type scale: size and line height in logical pixels, and weight.
+      fonts: &fonts
+        font.small: { size: 12, line_height: 16 }
+        font.body: { size: 14, line_height: 20 }
+        font.heading: { size: 16, line_height: 24, weight: 600 }
+        font.title: { size: 20, line_height: 28, weight: 600 }
+      # Containers: drawn behind their content, with their border in layout. Panels and popups are raised; fields are
+      # inset (the panel flipped).
       surfaces:
-        panel:
-          image: frame
-          colors: { fill: gray 0.92, border: gray 0.58 }
-        popup:
-          image: frame
-          colors: { fill: gray 0.92, border: gray 0.58 }
+        panel: &light_panel
+          image: panel
+          colors: { fill: gray 0.95, border: gray 0.58, highlight: gray 1.0, shadow: gray 0.38 }
+        popup: *light_panel
         field:
-          image: frame
-          colors: { fill: gray 0.88, border: gray 0.58 }
-        track: { color: gray 0.88 }
-      # How the looks of states that a visual doesn't define are derived from its normal (or toggled) look.
+          image: panel_inset
+          colors: { fill: gray 0.9, border: gray 0.58, highlight: gray 1.0, shadow: gray 0.72 }
+      # How the looks of states that a visual doesn't define are derived from its normal (or toggled) look. Disabled
+      # looks are flat and faded.
       states:
-        hover: { multiply: 1.2 }
+        hover: { multiply: 1.1 }
         press: { multiply: 0.9 }
-        disabled: { opacity: 0.5 }
+        disabled: { opacity: 0.5, flat: true }
       visuals:
         button:
           normal:
             image: button
             colors: { base: gray 1.0, offsets: light }
+          hover:
+            image: button
+            colors: { base: gray 1.0, offsets: light_hover }
           press:
             image: button_inset
             colors: { base: gray 1.0, offsets: light, shadow: none }
-          toggled:
-            image: button_inset
-            colors: { base: gray 0.87, offsets: light, shadow: none }
         button.confirm:
           normal:
             image: button
             colors: { base: green 1.0, offsets: light }
+          hover:
+            image: button
+            colors: { base: green 1.0, offsets: light_hover }
           press:
             image: button_inset
             colors: { base: green 1.0, offsets: light, shadow: none }
@@ -106,6 +122,9 @@ themes:
           normal:
             image: button
             colors: { base: red 1.0, offsets: light }
+          hover:
+            image: button
+            colors: { base: red 1.0, offsets: light_hover }
           press:
             image: button_inset
             colors: { base: red 1.0, offsets: light, shadow: none }
@@ -113,105 +132,152 @@ themes:
           normal:
             image: button
             colors: { base: blue 1.0, offsets: light }
+          hover:
+            image: button
+            colors: { base: blue 1.0, offsets: light_hover }
           press:
             image: button_inset
             colors: { base: blue 1.0, offsets: light, shadow: none }
         button.flat:
-          normal: { color: gray 0.92 }
+          normal: { color: "#00000000" }
           hover: { color: blue 0.84 }
           press: { color: blue 0.84 }
         button.tab:
           normal:
             image: tab
             colors: { base: gray 1.0, offsets: light }
-          # The active tab, which has the window's background color and no hover or press look.
+          hover:
+            image: tab
+            colors: { base: gray 1.0, offsets: light_hover }
+          # The active tab: the panel's colors, and no hover or press look.
           toggled: &light_active_tab
             image: tab_active
-            colors: { base: gray 1.0, offsets: light, fill: gray 0.92 }
+            colors: { fill: gray 0.95, border: gray 0.58, highlight: gray 1.0 }
           toggled_hover: *light_active_tab
           toggled_press: *light_active_tab
+        track:
+          normal:
+            image: track
+            colors: { fill: gray 0.92 }
+        focus:
+          normal:
+            image: focus
+            colors: { fill: blue 0.54 }
+        focus.square:
+          normal:
+            image: focus_square
+            colors: { fill: blue 0.54 }
         # Icons have no colors, so they are drawn in the foreground color.
         checkmark:
           normal: { image: checkmark }
+        pip:
+          normal: { image: pip }
         arrow.down:
           normal: { image: dropdown_arrow }
 
   dark:
     output: ../dark/config.yaml
     config:
-      fonts: [Rubik-Light.ttf]
+      font_files: [Inter-Regular.ttf, Inter-SemiBold.ttf]
       texture: atlas.png
       colors:
-        background: gray 0.21
-        foreground: gray 0.92
-        accent: blue 0.47
-        selection: blue 0.3
+        background: gray 0.25
+        foreground: gray 0.95
+        accent: blue 0.62
+        selection: blue 0.36
+        separator: gray 0.57
       metrics: *metrics
-      # Containers: drawn behind their content, with their border in layout.
+      fonts: *fonts
+      # Containers: drawn behind their content, with their border in layout. Panels and popups are raised; fields are
+      # inset (the panel flipped).
       surfaces:
-        panel:
-          image: frame
-          colors: { fill: gray 0.21, border: gray 0.38 }
-        popup:
-          image: frame
-          colors: { fill: gray 0.21, border: gray 0.38 }
+        panel: &dark_panel
+          image: panel
+          colors: { fill: gray 0.25, border: gray 0.57, highlight: gray 0.45, shadow: gray 0.12 }
+        popup: *dark_panel
         field:
-          image: frame
-          colors: { fill: gray 0.18, border: gray 0.38 }
-        track: { color: gray 0.18 }
-      # How the looks of states that a visual doesn't define are derived from its normal (or toggled) look.
+          image: panel_inset
+          colors: { fill: gray 0.21, border: gray 0.57, highlight: gray 0.45, shadow: gray 0.12 }
+      # How the looks of states that a visual doesn't define are derived from its normal (or toggled) look. Disabled
+      # looks are flat and faded.
       states:
-        hover: { multiply: 1.8 }
+        hover: { multiply: 1.1 }
         press: { multiply: 0.9 }
-        disabled: { opacity: 0.5 }
+        disabled: { opacity: 0.5, flat: true }
       visuals:
         button:
           normal:
             image: button
-            colors: { base: gray 0.15, offsets: dark }
+            colors: { base: gray 0.2, offsets: dark }
+          hover:
+            image: button
+            colors: { base: gray 0.2, offsets: dark_hover }
           press:
             image: button_inset
-            colors: { base: gray 0.15, offsets: dark, shadow: none }
-          toggled:
-            image: button_inset
-            colors: { base: gray 0.22, offsets: dark, shadow: none }
+            colors: { base: gray 0.2, offsets: dark, shadow: none }
         button.confirm:
           normal:
             image: button
-            colors: { base: green 0.15, offsets: dark }
+            colors: { base: green 0.2, offsets: dark }
+          hover:
+            image: button
+            colors: { base: green 0.2, offsets: dark_hover }
           press:
             image: button_inset
-            colors: { base: green 0.15, offsets: dark, shadow: none }
+            colors: { base: green 0.2, offsets: dark, shadow: none }
         button.delete:
           normal:
             image: button
-            colors: { base: red 0.15, offsets: dark }
+            colors: { base: red 0.2, offsets: dark }
+          hover:
+            image: button
+            colors: { base: red 0.2, offsets: dark_hover }
           press:
             image: button_inset
-            colors: { base: red 0.15, offsets: dark, shadow: none }
+            colors: { base: red 0.2, offsets: dark, shadow: none }
         button.default:
           normal:
             image: button
-            colors: { base: blue 0.15, offsets: dark }
+            colors: { base: blue 0.2, offsets: dark }
+          hover:
+            image: button
+            colors: { base: blue 0.2, offsets: dark_hover }
           press:
             image: button_inset
-            colors: { base: blue 0.15, offsets: dark, shadow: none }
+            colors: { base: blue 0.2, offsets: dark, shadow: none }
         button.flat:
-          normal: { color: gray 0.21 }
+          normal: { color: "#00000000" }
           hover: { color: blue 0.3 }
           press: { color: blue 0.3 }
         button.tab:
           normal:
             image: tab
-            colors: { base: gray 0.15, offsets: dark }
-          # The active tab, which has the window's background color and no hover or press look.
+            colors: { base: gray 0.2, offsets: dark }
+          hover:
+            image: tab
+            colors: { base: gray 0.2, offsets: dark_hover }
+          # The active tab: the panel's colors, and no hover or press look.
           toggled: &dark_active_tab
             image: tab_active
-            colors: { base: gray 0.15, offsets: dark, fill: gray 0.21 }
+            colors: { fill: gray 0.25, border: gray 0.57, highlight: gray 0.45 }
           toggled_hover: *dark_active_tab
           toggled_press: *dark_active_tab
+        track:
+          normal:
+            image: track
+            colors: { fill: gray 0.28 }
+        focus:
+          normal:
+            image: focus
+            colors: { fill: blue 0.62 }
+        focus.square:
+          normal:
+            image: focus_square
+            colors: { fill: blue 0.62 }
         # Icons have no colors, so they are drawn in the foreground color.
         checkmark:
           normal: { image: checkmark }
+        pip:
+          normal: { image: pip }
         arrow.down:
           normal: { image: dropdown_arrow }

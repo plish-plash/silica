@@ -1,6 +1,0 @@
-<svg width="4" height="4" viewBox="0 0 4 4" xmlns="http://www.w3.org/2000/svg">
-  <!-- A square frame: a 1-pixel border around a fill, for surfaces such as panels and text fields. Used as a nine-slice
-       with insets of 1. The colors only make the file readable; the theme's colors replace them. -->
-  <rect id="border" width="4" height="4" fill="#797979"/>
-  <rect id="fill" x="1" y="1" width="2" height="2" fill="#e5e5e5"/>
-</svg>

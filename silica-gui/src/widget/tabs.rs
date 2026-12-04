@@ -72,21 +72,23 @@ impl ExclusiveGroup {
     }
 }
 
-/// Builds a tab bar above a content area.
+/// Builds a tab view: a tab bar on top of a panel that holds the content.
 ///
-/// The tabs are exclusive buttons in the given group. The tab bar doesn't switch content itself yet (ROADMAP Phase 6),
-/// so change the content in the group's handler.
+/// The tabs are exclusive buttons in the given group. A tab bar always comes with its panel, so the content is a
+/// parameter of [`new`](Self::new). The tab view doesn't switch content itself yet (ROADMAP Phase 6), so change the
+/// content in the group's handler.
 #[must_use]
 pub struct TabsBuilder {
     parent: Option<NodeId>,
     group: Rc<ExclusiveGroup>,
     tabs: NodeId,
-    content: Option<NodeId>,
+    content: NodeId,
 }
 
 impl TabsBuilder {
-    /// A builder with no tabs, whose tabs will join `group`.
-    pub fn new(gui: &mut Gui, group: Rc<ExclusiveGroup>) -> Self {
+    /// A builder with no tabs, whose tabs will join `group`, above `content`, which is drawn as a
+    /// [`SurfaceRole::PANEL`].
+    pub fn new(gui: &mut Gui, group: Rc<ExclusiveGroup>, content: impl Into<NodeId>) -> Self {
         let tabs = NodeBuilder::new()
             .style(Style {
                 main_align: Align::Start,
@@ -102,7 +104,7 @@ impl TabsBuilder {
             parent: None,
             group,
             tabs,
-            content: None,
+            content: content.into(),
         }
     }
     /// Appends the tab view to `parent` when it is built.
@@ -130,22 +132,17 @@ impl TabsBuilder {
         }
         self
     }
-    /// Sets the node shown below the tabs. It is drawn as a [`SurfaceRole::PANEL`].
-    pub fn content(mut self, content: impl Into<NodeId>) -> Self {
-        self.content = Some(content.into());
-        self
-    }
-    /// Creates the tab view: the tab bar with the content below it.
+    /// Creates the tab view: the tab bar on top of the content's panel.
+    ///
+    /// The tabs sit directly on the panel, and are drawn after it, so the active tab's look covers the panel's top
+    /// border beneath it (see [`VisualRole::BUTTON_TAB`]).
     pub fn build(self, gui: &mut Gui) -> NodeId {
         let container = gui.create_node(Style {
             direction: Direction::ColumnReverse,
-            gap: -1,
             ..Default::default()
         });
-        if let Some(content) = self.content {
-            gui.set_surface(content, Some(SurfaceRole::PANEL));
-            gui.add_child(container, content);
-        }
+        gui.set_surface(self.content, Some(SurfaceRole::PANEL));
+        gui.add_child(container, self.content);
         gui.add_child(container, self.tabs);
         if let Some(parent) = self.parent {
             gui.add_child(parent, container);

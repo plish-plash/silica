@@ -73,7 +73,7 @@ impl MetricStyle {
         );
         let style = &mut node.style;
         if let Some(gap) = self.gap.and_then(length) {
-            style.gap = gap;
+            style.gap = gap.max(0) as u32;
         }
         if let Some(margin) = self.margin.and_then(sides) {
             style.margin = margin;

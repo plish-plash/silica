@@ -147,6 +147,17 @@ impl Gui {
     ///
     /// Panics if `child` is `parent` or one of its ancestors, since that would make a cycle.
     pub fn add_child(&mut self, parent: impl Into<NodeId>, child: impl Into<NodeId>) {
+        self.insert_child(parent, usize::MAX, child);
+    }
+    /// Inserts `child` among `parent`'s children at `index`, or last if `index` is past the end. If `child` already has
+    /// a parent, it is moved; `index` counts the children without it.
+    ///
+    /// Does nothing if either node has been deleted.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `child` is `parent` or one of its ancestors, since that would make a cycle.
+    pub fn insert_child(&mut self, parent: impl Into<NodeId>, index: usize, child: impl Into<NodeId>) {
         let parent = parent.into();
         let child = child.into();
         if !self.nodes.contains_key(parent) || !self.nodes.contains_key(child) {
@@ -166,7 +177,8 @@ impl Gui {
             siblings.retain(|c| *c != child);
         }
         self.parents.insert(child, parent);
-        self.children.entry(parent).unwrap().or_default().push(child);
+        let siblings = self.children.entry(parent).unwrap().or_default();
+        siblings.insert(index.min(siblings.len()), child);
         self.needs_layout = true;
         self.forget_hidden_nodes();
     }

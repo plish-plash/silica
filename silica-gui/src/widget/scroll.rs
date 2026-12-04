@@ -88,6 +88,9 @@ impl Widget for ScrollArea {
         }
     }
     fn draw(&mut self, _context: &mut DrawContext) {}
+    fn focus_role(&self) -> VisualRole {
+        VisualRole::FOCUS_SQUARE
+    }
     fn focusable(&self) -> bool {
         let (view, content) = (self.scroll.view.get(), self.scroll.content.get());
         content.width > view.width || content.height > view.height

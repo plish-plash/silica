@@ -1,0 +1,5 @@
+<svg width="16" height="16" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg">
+  <!-- The track of a slider or scrollbar: a flat rounded rectangle with the corners of button.svg, so a handle at either
+       end lines up with it. Used as a nine-slice with insets of 7. A single shape. -->
+  <rect id="fill" width="16" height="16" rx="6" fill="#d7d7d7"/>
+</svg>

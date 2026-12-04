@@ -38,6 +38,10 @@ fn scroll_offset_is_zero_when_content_fits() {
 /// buttons.
 fn scrolled_buttons(gui: &mut Gui) -> (WidgetId<ScrollArea>, Vec<WidgetId<Button>>) {
     let buttons: Vec<_> = (0..5).map(|i| Button::create(gui, &i.to_string(), |_| {})).collect();
+    // 32 pixels tall whatever the theme's control height, so that the scroll distances below are fixed.
+    for button in &buttons {
+        gui.modify_style(*button, |style| style.min_size.height = 32);
+    }
     let size = Size::new(200, 100);
     let container = ScrollAreaBuilder::new(
         gui,
@@ -114,11 +118,14 @@ fn both_scrollbars() {
 
     let area = gui.get_parent(content).unwrap();
     assert!(gui.get_style(area).unwrap().overflow.all());
-    // The scroll area fills the window inside the 1-pixel border, apart from a 32-pixel scrollbar on the right and at
-    // the bottom.
+    // The scroll area fills the window inside the panel's border, apart from a scrollbar as wide as the control height
+    // on the right and at the bottom.
+    let [top, right, bottom, left] = gui.theme().surface_border(SurfaceRole::PANEL).unwrap();
+    let bar = metric(&gui, MetricRole::CONTROL_HEIGHT);
+    let (width, height) = (800 - left - right - bar, 600 - top - bottom - bar);
     assert_eq!(
         gui.get_area(area).unwrap().content_rect,
-        PhysicalRect::new(PhysicalPoint::new(1, 1), PhysicalSize::new(766, 566))
+        PhysicalRect::new(PhysicalPoint::new(left, top), PhysicalSize::new(width, height))
     );
     let sliders: Vec<PhysicalRect> = gui
         .nodes
@@ -132,12 +139,12 @@ fn both_scrollbars() {
         .collect();
     assert_eq!(sliders.len(), 2);
     assert!(sliders.contains(&PhysicalRect::new(
-        PhysicalPoint::new(767, 1),
-        PhysicalSize::new(32, 566)
+        PhysicalPoint::new(left + width, top),
+        PhysicalSize::new(bar, height)
     )));
     assert!(sliders.contains(&PhysicalRect::new(
-        PhysicalPoint::new(1, 567),
-        PhysicalSize::new(766, 32)
+        PhysicalPoint::new(left, top + height),
+        PhysicalSize::new(width, bar)
     )));
 }
 
