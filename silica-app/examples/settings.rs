@@ -14,13 +14,28 @@
 //! - use the `Confirm` style for the main action and the `Delete` style for a destructive one;
 //! - give the main action a keyboard shortcut (Ctrl+S, or Command+S on macOS);
 //! - name the controls that have no text of their own, for assistive technology;
-//! - edit text with a text field, which takes typing (and IME input) instead of shortcuts while it has the focus.
+//! - edit text with a text field, which takes typing (and IME input) instead of shortcuts while it has the focus;
+//! - add a role of the app's own (`status.ok`, the color of the saved message) with a theme extension, and check that
+//!   the themes define every role the app uses before it starts.
 //!
 //! Everything works from the keyboard too: Tab moves between the controls, the arrow keys switch tabs and move the
 //! slider, and Space or Enter opens the dropdown and presses buttons.
 
 use silica_app::{Window, run};
 use silica_gui::*;
+
+/// The color of a message that something succeeded. It isn't a built-in role, so the app's theme extension defines it.
+const STATUS_OK: ColorRole = ColorRole::new("status.ok");
+/// The roles the app uses beyond the built-in ones. The themes are checked against them before the app starts.
+const ROLES: RoleSet = RoleSet {
+    colors: &[STATUS_OK],
+    ..RoleSet::EMPTY
+};
+/// The app's theme extension, embedded in the program. A value can also name another role, or be a single literal.
+const EXTENSION: &[u8] = br##"
+colors:
+  status.ok: { light: "#1d6b26", dark: "#7fd187" }
+"##;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Language {
@@ -107,7 +122,7 @@ fn build_gui(gui: &mut Gui) -> NodeId {
     let update = move |change: fn(&mut Settings, bool)| {
         move |mut context: EventContext<Button>, value: bool| {
             change(context.app(), value);
-            status.set_text(context.gui(), "You have unsaved changes.");
+            status.set_text_and_color(context.gui(), "You have unsaved changes.", None);
         }
     };
 
@@ -124,7 +139,7 @@ fn build_gui(gui: &mut Gui) -> NodeId {
         0,
         move |mut context, language| {
             context.app::<Settings>().language = language;
-            status.set_text(context.gui(), "You have unsaved changes.");
+            status.set_text_and_color(context.gui(), "You have unsaved changes.", None);
         },
     );
     let check_for_updates = Button::create_checkbox(
@@ -139,7 +154,7 @@ fn build_gui(gui: &mut Gui) -> NodeId {
         context.app::<Settings>().autosave_minutes = minutes;
         let gui = context.gui();
         autosave_value.set_text(gui, &minutes_text(minutes));
-        status.set_text(gui, "You have unsaved changes.");
+        status.set_text_and_color(gui, "You have unsaved changes.", None);
     });
     autosave_slider.set_value(gui, minutes_to_slider(initial.autosave_minutes));
     gui.modify_style(autosave_slider, |style| style.min_size.width = 200);
@@ -155,14 +170,14 @@ fn build_gui(gui: &mut Gui) -> NodeId {
         .role(VisualRole::BUTTON_DELETE)
         .label(gui, "Clear History")
         .build(gui, move |mut context| {
-            status.set_text(context.gui(), "History cleared.");
+            status.set_text_and_color(context.gui(), "History cleared.", None);
         });
     let display_name =
         TextFieldBuilder::new("Display name")
             .text(&initial.display_name)
             .build(gui, move |mut context, name| {
                 context.app::<Settings>().display_name = name;
-                status.set_text(context.gui(), "You have unsaved changes.");
+                status.set_text_and_color(context.gui(), "You have unsaved changes.", None);
             });
     let general_rows = [
         row(gui, "Display name", display_name),
@@ -228,7 +243,7 @@ fn build_gui(gui: &mut Gui) -> NodeId {
         .build(gui, move |mut context| {
             // A real app would write the settings to disk here.
             println!("Saved {:?}", context.app::<Settings>());
-            status.set_text(context.gui(), "Settings saved.");
+            status.set_text_and_color(context.gui(), "Settings saved.", Some(STATUS_OK));
         });
     let buttons = NodeBuilder::new()
         .modify_style(|style| {
@@ -256,6 +271,13 @@ fn build_gui(gui: &mut Gui) -> NodeId {
 
 fn main() {
     let window_attributes = Window::default_attributes().with_title("Preferences");
-    // The built-in light and dark themes, following the system's preference.
-    run(window_attributes, Themes::built_in(), Settings::default(), build_gui);
+    // The built-in light and dark themes, following the system's preference, with the app's own roles added and
+    // checked. A mistake in the extension or a missing role stops the app here, before any window opens.
+    let extension = Extension::from_bytes("settings extension", EXTENSION).unwrap();
+    let themes = Themes::built_in()
+        .extend(&extension)
+        .unwrap()
+        .with_roles(ROLES)
+        .unwrap();
+    run(window_attributes, themes, Settings::default(), build_gui);
 }

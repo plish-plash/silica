@@ -317,8 +317,10 @@ The tasks are grouped in the order they will be done, about one commit per group
 
 ### 8. Extensions and role sets
 
-- [ ] Theme extensions: apps load extension files on top of the base theme. A value can be a literal, a reference to another role, or a map of values for each variant.
-- [ ] Role sets: apps declare the roles they use, and theme loading fails with an error naming each missing role.
+- [x] Theme extensions: apps load extension files on top of the base theme. A value can be a literal, a reference to another role, or a map of values for each variant.
+  `Extension::load` or `from_bytes`, applied with `Theme::extend` (an extended copy; `Theme` is now cheap to clone) or `Themes::extend`. References resolve against the theme and the extension, falling back along names, and cycles are errors. Surfaces and visuals can only be references, since an extension can't add to the atlas. The settings example adds `status.ok`.
+- [x] Role sets: apps declare the roles they use, and theme loading fails with an error naming each missing role.
+  `RoleSet` constants, checked by `Theme::check_roles`, by `Themes::with_roles` (every theme of a pair, before the app starts) and by `Gui::set_roles`. `Gui::set_theme` now checks the new theme against the GUI's role set, returns `MissingRoles` and keeps the current theme on failure. `silica-app` gives its `Gui` the roles its `Themes` were checked against.
 
 ### 9. System fonts
 

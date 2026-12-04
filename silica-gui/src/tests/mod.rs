@@ -370,7 +370,7 @@ fn set_theme_lays_out_again() {
     let (label_size, field_size) = (size(&gui, label.into()), size(&gui, field.into()));
     let light_background = gui.background_color();
 
-    gui.set_theme(Rc::new(Theme::dark()));
+    gui.set_theme(Rc::new(Theme::dark())).unwrap();
     assert_ne!(gui.background_color(), light_background);
     assert!(gui.needs_layout && gui.needs_redraw());
     gui.layout();
@@ -378,4 +378,27 @@ fn set_theme_lays_out_again() {
     assert_eq!(size(&gui, label.into()), label_size);
     assert_eq!(size(&gui, field.into()), field_size);
     assert_eq!(field.text(&gui), "Ada");
+}
+
+#[test]
+fn set_theme_checks_the_roles() {
+    const ROLES: RoleSet = RoleSet {
+        colors: &[ColorRole::new("status.error")],
+        ..RoleSet::EMPTY
+    };
+    let mut source =
+        silica_asset::MemorySource::new("test").with("extension.yaml", b"colors: { status.error: accent }");
+    let extension = Extension::load(&mut source, "extension.yaml").unwrap();
+    let mut gui = Gui::new(Rc::new(Theme::light()));
+    // The plain light theme lacks the app's role.
+    assert_eq!(gui.set_roles(ROLES).unwrap_err().roles, ["color status.error"]);
+    gui.set_theme(Rc::new(Theme::light().extend(&extension).unwrap()))
+        .unwrap();
+    gui.set_roles(ROLES).unwrap();
+    // A theme without the role is refused, and the current one stays.
+    let current = gui.theme().clone();
+    assert!(gui.set_theme(Rc::new(Theme::dark())).is_err());
+    assert!(Rc::ptr_eq(gui.theme(), &current));
+    gui.set_theme(Rc::new(Theme::dark().extend(&extension).unwrap()))
+        .unwrap();
 }

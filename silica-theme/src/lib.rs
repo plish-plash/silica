@@ -6,6 +6,9 @@
 //! `button.publish` looks like `button` until a theme defines it. Visual roles have a [`Look`] for each
 //! [`VisualState`], and the theme derives the states it doesn't define from the normal look (see [`StateRules`]).
 //!
+//! An app adds roles of its own with an [`Extension`], and lists the roles it uses in a [`RoleSet`], which its themes
+//! are checked against before it starts ([`Themes::with_roles`]), so that a role can never be missing while it runs.
+//!
 //! This crate has no GPU types, so a theme can be loaded (and a `silica_gui::Gui` built with it) without a wgpu
 //! device, for example in tests. `silica-gui` uploads the atlas when it first renders and draws the roles. It depends
 //! on `silica-asset` (for loading) and `silica-color`.
@@ -29,6 +32,7 @@
 
 #![warn(missing_docs)]
 
+mod extension;
 mod roles;
 
 use std::{
@@ -46,7 +50,10 @@ use serde::{Deserialize, Deserializer, de::Error as _};
 use silica_asset::{AssetError, AssetSource, Image, MemorySource};
 use silica_color::Rgba;
 
-pub use crate::roles::*;
+pub use crate::{
+    extension::{Extension, ExtensionError},
+    roles::*,
+};
 
 /// Deserializes side offsets (such as a nine-slice's insets) from any of:
 ///
@@ -208,7 +215,7 @@ impl LookConfig {
 }
 
 /// A metric in `config.yaml`: [side offsets](side_offsets), so one number or a value for each side.
-#[derive(Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(transparent)]
 struct MetricConfig(#[serde(deserialize_with = "side_offsets")] SideOffsets2D<f32, euclid::UnknownUnit>);
 
@@ -233,11 +240,14 @@ struct ThemeConfig {
 /// A theme is only data. `silica-gui` draws its roles. Load one with [`load`](Self::load), or use a built-in one.
 ///
 /// The format of a theme follows.
+///
+/// Cloning is cheap: the atlas and fonts are shared.
 #[doc = include_str!("format.md")]
+#[derive(Clone)]
 pub struct Theme {
     variant: Variant,
     font_system: FontSystem,
-    atlas: Image,
+    atlas: Rc<Image>,
     texture_scale: f32,
     colors: HashMap<String, Rgba>,
     fonts: HashMap<String, Font>,
@@ -326,7 +336,7 @@ impl Theme {
         let theme = Theme {
             variant: config.variant,
             font_system,
-            atlas,
+            atlas: Rc::new(atlas),
             texture_scale: config.texture_scale,
             colors: config.colors,
             fonts: config.fonts,
@@ -514,21 +524,119 @@ pub enum Variant {
     Dark,
 }
 
-/// The theme an app is drawn with: one theme, or a light and a dark one, to follow the system's preference.
+/// The roles an app uses, beyond the built-in ones, which a theme (with its extensions) must define.
+///
+/// Declare it as a constant, and check themes against it with [`Themes::with_roles`] before the app starts, so that a
+/// role can never be missing while the UI runs:
+///
+/// ```
+/// use silica_theme::{ColorRole, RoleSet, VisualRole};
+///
+/// const STATUS_ERROR: ColorRole = ColorRole::new("status.error");
+/// const BUTTON_PUBLISH: VisualRole = VisualRole::new("button.publish");
+/// const ROLES: RoleSet = RoleSet {
+///     colors: &[STATUS_ERROR],
+///     visuals: &[BUTTON_PUBLISH],
+///     ..RoleSet::EMPTY
+/// };
+/// ```
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RoleSet {
+    /// The color roles.
+    pub colors: &'static [ColorRole],
+    /// The font roles.
+    pub fonts: &'static [FontRole],
+    /// The metric roles.
+    pub metrics: &'static [MetricRole],
+    /// The surface roles.
+    pub surfaces: &'static [SurfaceRole],
+    /// The visual roles.
+    pub visuals: &'static [VisualRole],
+}
+
+impl RoleSet {
+    /// No roles beyond the built-in ones.
+    pub const EMPTY: RoleSet = RoleSet {
+        colors: &[],
+        fonts: &[],
+        metrics: &[],
+        surfaces: &[],
+        visuals: &[],
+    };
+}
+
+/// The error from checking a theme against a [`RoleSet`]: the roles it doesn't define, even after falling back along
+/// their names.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MissingRoles {
+    /// The theme's variant.
+    pub variant: Variant,
+    /// Each missing role, as its kind and name, such as `color status.error`.
+    pub roles: Vec<String>,
+}
+
+impl fmt::Display for MissingRoles {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(
+            f,
+            "the {:?} theme is missing these roles: {}",
+            self.variant,
+            self.roles.join(", ")
+        )
+    }
+}
+impl std::error::Error for MissingRoles {}
+
+impl Theme {
+    /// Checks that the theme defines every role in `roles`, or a role each falls back to.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error naming every role that is missing.
+    pub fn check_roles(&self, roles: &RoleSet) -> Result<(), MissingRoles> {
+        let mut missing = Vec::new();
+        let mut check = |kind: &str, name: &str, found: bool| {
+            if !found {
+                missing.push(format!("{kind} {name}"));
+            }
+        };
+        for role in roles.colors {
+            check("color", role.name(), self.color(*role).is_some());
+        }
+        for role in roles.fonts {
+            check("font", role.name(), self.font(*role).is_some());
+        }
+        for role in roles.metrics {
+            check("metric", role.name(), self.metric_sides(*role).is_some());
+        }
+        for role in roles.surfaces {
+            check("surface", role.name(), self.surface(*role).is_some());
+        }
+        for role in roles.visuals {
+            check("visual", role.name(), self.visual(*role).is_some());
+        }
+        if missing.is_empty() {
+            Ok(())
+        } else {
+            Err(MissingRoles {
+                variant: self.variant,
+                roles: missing,
+            })
+        }
+    }
+}
+
+/// The theme an app is drawn with: one theme, or a light and a dark one, to follow the system's preference, and the
+/// app's [`RoleSet`] that they have been checked against.
 ///
 /// `silica_app::run` takes this, and switches between a pair's themes when the system's preference changes. A single
 /// theme is used whatever the preference.
 #[derive(Clone)]
-pub enum Themes {
-    /// One theme, always used.
-    One(Rc<Theme>),
-    /// A light and a dark theme.
-    Pair {
-        /// The theme for [`Variant::Light`].
-        light: Rc<Theme>,
-        /// The theme for [`Variant::Dark`].
-        dark: Rc<Theme>,
-    },
+pub struct Themes {
+    light: Rc<Theme>,
+    /// The dark theme of a pair, or `None` for one theme.
+    dark: Option<Rc<Theme>>,
+    roles: RoleSet,
 }
 
 /// The error from [`Themes::pair`]: a theme of the wrong variant.
@@ -562,35 +670,76 @@ impl Themes {
                 });
             }
         }
-        Ok(Themes::Pair {
+        Ok(Themes {
             light: Rc::new(light),
-            dark: Rc::new(dark),
+            dark: Some(Rc::new(dark)),
+            roles: RoleSet::EMPTY,
         })
     }
     /// The built-in light and dark themes ([`Theme::light`], [`Theme::dark`]).
     pub fn built_in() -> Self {
-        Themes::Pair {
+        Themes {
             light: Rc::new(Theme::light()),
-            dark: Rc::new(Theme::dark()),
+            dark: Some(Rc::new(Theme::dark())),
+            roles: RoleSet::EMPTY,
         }
     }
     /// The theme to use when the system prefers `variant`: the pair's theme of that variant, or the one theme.
     pub fn get(&self, variant: Variant) -> &Rc<Theme> {
-        match (self, variant) {
-            (Themes::One(theme), _) => theme,
-            (Themes::Pair { light, .. }, Variant::Light) => light,
-            (Themes::Pair { dark, .. }, Variant::Dark) => dark,
+        match (&self.dark, variant) {
+            (Some(dark), Variant::Dark) => dark,
+            _ => &self.light,
         }
+    }
+    /// Every theme: the one theme, or both of a pair.
+    pub fn iter(&self) -> impl Iterator<Item = &Rc<Theme>> {
+        std::iter::once(&self.light).chain(&self.dark)
+    }
+    /// The themes with `extension` added to each (see [`Theme::extend`]).
+    ///
+    /// # Errors
+    ///
+    /// Returns the first theme's error, if a reference names no role or references form a cycle.
+    pub fn extend(&self, extension: &Extension) -> Result<Self, ExtensionError> {
+        Ok(Themes {
+            light: Rc::new(self.light.extend(extension)?),
+            dark: match &self.dark {
+                Some(dark) => Some(Rc::new(dark.extend(extension)?)),
+                None => None,
+            },
+            roles: self.roles,
+        })
+    }
+    /// The themes, checked to define every role in `roles`, which they keep, so that the GUI they are used for checks
+    /// any other theme against them too.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error naming every missing role, for the first theme that lacks any.
+    pub fn with_roles(mut self, roles: RoleSet) -> Result<Self, MissingRoles> {
+        for theme in self.iter() {
+            theme.check_roles(&roles)?;
+        }
+        self.roles = roles;
+        Ok(self)
+    }
+    /// The app's roles, which the themes define ([`with_roles`](Self::with_roles)). Empty unless it was set.
+    pub fn roles(&self) -> RoleSet {
+        self.roles
     }
 }
 impl From<Theme> for Themes {
     fn from(theme: Theme) -> Self {
-        Themes::One(Rc::new(theme))
+        Themes::from(Rc::new(theme))
     }
 }
 impl From<Rc<Theme>> for Themes {
     fn from(theme: Rc<Theme>) -> Self {
-        Themes::One(theme)
+        Themes {
+            light: theme,
+            dark: None,
+            roles: RoleSet::EMPTY,
+        }
     }
 }
 
@@ -812,6 +961,97 @@ mod tests {
         // One theme is used whatever the preference.
         let one = Themes::from(Theme::light());
         assert_eq!(one.get(Variant::Dark).variant(), Variant::Light);
+    }
+
+    fn extension(yaml: &'static str) -> Extension {
+        let mut source = MemorySource::new("test").with("extension.yaml", yaml.as_bytes());
+        Extension::load(&mut source, "extension.yaml").unwrap()
+    }
+
+    #[test]
+    fn extensions_add_roles() {
+        let extension = extension(
+            r##"
+colors:
+  status.error: { light: "#b42318", dark: "#f97066" }
+  status.ok: accent
+  status.ok.quiet: status.ok
+metrics:
+  sidebar.width: 240
+  sidebar.gap: grid
+fonts:
+  font.code: { size: 13, line_height: 20 }
+visuals:
+  button.publish: button.confirm
+surfaces:
+  sidebar: { light: panel, dark: field }
+"##,
+        );
+        let hex = |hex: &str| Rgba::from(hex.parse::<silica_color::Rgba8Gamma>().unwrap());
+        for base in [Theme::light(), Theme::dark()] {
+            let theme = base.extend(&extension).unwrap();
+            let expected = match theme.variant() {
+                Variant::Light => hex("#b42318"),
+                Variant::Dark => hex("#f97066"),
+            };
+            assert_eq!(theme.color(ColorRole::new("status.error")), Some(expected));
+            // References follow the base theme, and can name the extension's own roles.
+            assert_eq!(theme.color(ColorRole::new("status.ok")), theme.color(ColorRole::ACCENT));
+            assert_eq!(
+                theme.color(ColorRole::new("status.ok.quiet")),
+                theme.color(ColorRole::ACCENT)
+            );
+            assert_eq!(theme.metric(MetricRole::new("sidebar.width")), Some(240.0));
+            assert_eq!(
+                theme.metric(MetricRole::new("sidebar.gap")),
+                theme.metric(MetricRole::GRID)
+            );
+            assert_eq!(theme.font(FontRole::new("font.code")).unwrap().size, 13.0);
+            assert_eq!(
+                theme.visual(VisualRole::new("button.publish")),
+                theme.visual(VisualRole::BUTTON_CONFIRM)
+            );
+            let sidebar = match theme.variant() {
+                Variant::Light => SurfaceRole::PANEL,
+                Variant::Dark => SurfaceRole::FIELD,
+            };
+            assert_eq!(theme.surface(SurfaceRole::new("sidebar")), theme.surface(sidebar));
+            // The base theme is unchanged.
+            assert_eq!(base.color(ColorRole::new("status.error")), None);
+        }
+    }
+
+    #[test]
+    fn extension_errors_name_the_role() {
+        let unknown = Theme::light().extend(&extension("colors: { status.error: nothing }"));
+        let error = unknown.err().unwrap().to_string();
+        assert!(
+            error.contains("no color named nothing") && error.contains("status.error"),
+            "{error}"
+        );
+        let cycle = Theme::light().extend(&extension("colors: { a: b, b: a }"));
+        assert!(cycle.err().unwrap().to_string().contains("cycle"));
+    }
+
+    #[test]
+    fn role_sets_name_missing_roles() {
+        const ROLES: RoleSet = RoleSet {
+            colors: &[ColorRole::new("status.error"), ColorRole::new("accent.strong")],
+            visuals: &[VisualRole::new("button.publish")],
+            surfaces: &[SurfaceRole::new("sidebar")],
+            ..RoleSet::EMPTY
+        };
+        // `accent.strong` and `button.publish` fall back to built-in roles.
+        let error = Themes::built_in().with_roles(ROLES).err().unwrap();
+        assert_eq!(error.roles, ["color status.error", "surface sidebar"]);
+        let extension = extension("colors: { status.error: \"#ff0000\" }\nsurfaces: { sidebar: panel }");
+        let themes = Themes::built_in()
+            .extend(&extension)
+            .unwrap()
+            .with_roles(ROLES)
+            .unwrap();
+        assert_eq!(themes.roles(), ROLES);
+        assert!(themes.iter().all(|theme| theme.check_roles(&ROLES).is_ok()));
     }
 
     #[test]

@@ -82,6 +82,8 @@ impl<A: 'static> App<A> {
 
         let resources = GuiResources::new(surface.gpu(), surface.surface_format());
         let mut gui = Gui::new(start.themes.get(system_variant(&window)).clone());
+        gui.set_roles(start.themes.roles())
+            .expect("`Themes::with_roles` checked that every theme has the roles");
         gui.set_scale_factor(window.scale_factor() as f32);
         gui.set_clipboard(Box::new(SystemClipboard::new()));
         let root = (start.build)(&mut gui);
@@ -267,7 +269,10 @@ impl<A: 'static> ApplicationHandler<accesskit_winit::Event> for Runner<A> {
             }
             WindowEvent::ThemeChanged(theme) => {
                 let theme = app.themes.get(variant(*theme)).clone();
-                app.gui.set_theme(theme);
+                // `Themes::with_roles` checked every theme, so this doesn't fail. If it did, the current theme stays.
+                if let Err(error) = app.gui.set_theme(theme) {
+                    log::error!("{error}");
+                }
                 app.window.request_redraw();
             }
             WindowEvent::RedrawRequested => request = app.render(),

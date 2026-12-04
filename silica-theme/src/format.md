@@ -226,3 +226,26 @@ A size for each side of a rectangle. Any of:
 - `[vertical, horizontal]`: the first for the top and bottom, the second for the left and right;
 - `[top, right, bottom, left]`;
 - a map of sides, in which a missing side is zero: `{ top: 18, left: 14 }`.
+
+## Extensions
+
+An app adds roles of its own with an extension (`Extension`), a YAML file loaded on top of a theme with `Theme::extend` (or `Themes::extend` for a pair). It has any of the sections `colors`, `fonts`, `metrics`, `surfaces` and `visuals`, each a map of role names to values. A value is one of:
+
+- a literal, as in a theme: a [color](#color), a [font](#font) or a [metric](#metric);
+- the name of another role of the same kind, from the theme or the extension, so that it follows whichever theme is loaded (it falls back along its name like any role);
+- `{ light: …, dark: … }`: one of the above for each [variant](#top-level-keys).
+
+Surfaces and visuals can only name other roles, since their images are in the theme's atlas, which an extension can't add to. A role the theme already has is replaced.
+
+```yaml
+colors:
+  status.error: { light: "#b42318", dark: "#f97066" }
+  status.ok: accent
+metrics:
+  sidebar.width: 240
+visuals:
+  button.publish: button.confirm
+```
+
+Extending fails, naming the role, if a reference names no role or references form a cycle. To make sure every role an app uses is defined, the app lists them in a `RoleSet` and checks its themes with `Themes::with_roles`, which names every missing role.
+

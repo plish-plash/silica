@@ -14,7 +14,7 @@ This document describes how silica's parts work: the crates, the core concepts, 
 | `silica-gui` | Widget tree, input routing, focus, events, the renderer (which draws theme roles and uploads theme images), built-in widgets. | color, layout, wgpu, theme | yes |
 | `silica-app` | The desktop app layer, built on winit: the window, the event loop and `run`, and the platform integration (input and input methods, cursor, clipboard, accessibility). Later also multiple windows, menus and dialogs (Phase 7). Its conversions from winit events are public, for other winit hosts. Enables system themes. | gui, wgpu, theme | no |
 
-> **Current state:** `silica-theme` has color, font, metric, surface and visual roles, and variants, but not yet extensions or validation against an app's role set (Phase 5).
+> **Current state:** `silica-theme` has every kind of role, variants, extensions and role sets, but not yet system theme discovery (Phase 8).
 
 ---
 
@@ -202,7 +202,7 @@ visuals:
 
 **Fonts.** A theme lists font files that it bundles, system font families, or both. A theme that bundles its fonts never touches system fonts, so a bundled or built-in theme works the same everywhere. System fonts, including fallback to them for characters the theme's fonts don't cover, are loaded only with the `system` feature and only when the host enables them. Loading a theme that names a system font without them fails, naming the font. System fonts are never required: some antivirus software flags games that load them on Windows.
 
-> **Current state:** color, font, metric, surface and visual roles, with fallback along the name and derived states; the theme file format is documented in the docs of `silica_theme::Theme` ([source](silica-theme/src/format.md)). Focus is drawn by the `focus` visuals over the focused widget, rather than as a state of each visual. `Gui::set_theme` doesn't check the new theme yet, since there are no role sets to check it against. Not yet: extensions, role sets and system themes; fonts are always bundled (Phases 5 and 8). Built-in roles are checked when a theme loads; an app's own role that a theme lacks draws nothing and logs a warning, until role sets are checked.
+> **Current state:** color, font, metric, surface and visual roles, with fallback along the name and derived states; the theme file format is documented in the docs of `silica_theme::Theme` ([source](silica-theme/src/format.md)). Focus is drawn by the `focus` visuals over the focused widget, rather than as a state of each visual. Extensions are `silica_theme::Extension`, applied with `Theme::extend`; surfaces and visuals in an extension can only name other roles, since an extension can't add to the atlas. Role sets are `RoleSet` constants, checked by `Themes::with_roles` before the app starts and by `Gui::set_theme` and `Gui::set_roles`. Not yet: system themes; fonts are always bundled (Phases 5 and 8). Built-in roles are checked when a theme loads. An app that doesn't declare a role set still draws nothing, with a warning, for a role the theme lacks.
 
 ### Embedding
 Silica can run inside a host that owns the window, such as a game engine. The responsibilities are split as follows.
