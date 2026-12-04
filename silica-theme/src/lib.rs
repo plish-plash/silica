@@ -36,7 +36,7 @@ use std::{
 /// The text library whose font system [`FontSystem`] wraps. It is the one `glyphon` uses.
 pub use cosmic_text;
 use euclid::{Box2D, SideOffsets2D};
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer, de::Error as _};
 use silica_asset::{AssetError, AssetSource, Image, MemorySource};
 use silica_color::Rgba;
 
@@ -44,6 +44,54 @@ use silica_color::Rgba;
 pub type AtlasRect = Box2D<u32, Image>;
 /// The size of a nine-slice's corners on each side, in atlas pixels.
 pub type AtlasInsets = SideOffsets2D<u32, Image>;
+
+/// Deserializes side offsets (such as a nine-slice's insets) from any of:
+///
+/// - a number, for every side;
+/// - `[vertical, horizontal]`;
+/// - `[top, right, bottom, left]`;
+/// - a map of `top`, `right`, `bottom` and `left`, in which a missing side is zero.
+///
+/// Use it on a field with `#[serde(deserialize_with = "side_offsets")]`. (`SideOffsets2D` comes from euclid, so it
+/// can't implement `Deserialize` here, and euclid's own implementation needs a `_unit` key.)
+fn side_offsets<'de, D, T, U>(deserializer: D) -> Result<SideOffsets2D<T, U>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de> + Copy + Default,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged, bound(deserialize = "T: Deserialize<'de> + Default"))]
+    enum Form<T> {
+        All(T),
+        List(Vec<T>),
+        Sides(Sides<T>),
+    }
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields, bound(deserialize = "T: Deserialize<'de> + Default"))]
+    struct Sides<T> {
+        #[serde(default)]
+        top: T,
+        #[serde(default)]
+        right: T,
+        #[serde(default)]
+        bottom: T,
+        #[serde(default)]
+        left: T,
+    }
+    const EXPECTED: &str = "expected a number, a list of 2 or 4 numbers ([vertical, horizontal] or [top, right, bottom, \
+                            left]), or a map of top, right, bottom and left";
+    let [top, right, bottom, left] =
+        match Form::<T>::deserialize(deserializer).map_err(|_| D::Error::custom(EXPECTED))? {
+            Form::All(all) => [all; 4],
+            Form::List(list) => match list[..] {
+                [vertical, horizontal] => [vertical, horizontal, vertical, horizontal],
+                [top, right, bottom, left] => [top, right, bottom, left],
+                _ => return Err(D::Error::custom(EXPECTED)),
+            },
+            Form::Sides(sides) => [sides.top, sides.right, sides.bottom, sides.left],
+        };
+    Ok(SideOffsets2D::new(top, right, bottom, left))
+}
 
 /// A shared handle to a font system: the loaded fonts and the shaping caches.
 ///
@@ -165,6 +213,7 @@ pub struct NineSliceRect {
     /// The whole image.
     pub rect: AtlasRect,
     /// The size of the corners on each side.
+    #[serde(deserialize_with = "side_offsets")]
     pub insets: AtlasInsets,
     /// The colors its parts are drawn in.
     pub colors: PartColors,
@@ -411,6 +460,30 @@ mod tests {
             StandardTheme::light().palette().background_color,
             StandardTheme::dark().palette().background_color
         );
+    }
+
+    #[test]
+    fn side_offsets_forms() {
+        #[derive(Deserialize)]
+        struct Insets {
+            #[serde(deserialize_with = "side_offsets")]
+            insets: AtlasInsets,
+        }
+        let parse = |yaml: &'static str| {
+            let mut source = MemorySource::new("test").with("a.yaml", yaml.as_bytes());
+            silica_asset::load_yaml::<_, Insets>(&mut source, "a.yaml").map(|i| i.insets)
+        };
+        assert_eq!(parse("insets: 7").unwrap(), AtlasInsets::new_all_same(7));
+        assert_eq!(parse("insets: [1, 2]").unwrap(), AtlasInsets::new(1, 2, 1, 2));
+        assert_eq!(parse("insets: [1, 2, 3, 4]").unwrap(), AtlasInsets::new(1, 2, 3, 4));
+        assert_eq!(
+            parse("insets: { top: 5, left: 3 }").unwrap(),
+            AtlasInsets::new(5, 0, 0, 3)
+        );
+        for bad in ["insets: [1, 2, 3]", "insets: { up: 1 }", "insets: abc"] {
+            let error = parse(bad).unwrap_err().to_string();
+            assert!(error.contains("a list of 2 or 4 numbers"), "{bad}: {error}");
+        }
     }
 
     #[test]

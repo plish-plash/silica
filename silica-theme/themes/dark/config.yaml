@@ -13,48 +13,48 @@ palette:
   highlight_modifier: 1.8
 gutter:
   rect: { min: [0, 0], max: [32, 32] }
-  insets: { top: 14, right: 14, bottom: 14, left: 14, _unit: null }
+  insets: 14
   colors: { fill: "#2e2e2e", border: "#424242", highlight: "#5b5b5b", shadow: "#0b0b0b" }
 button:
   normal:
     rect: { min: [0, 0], max: [32, 32] }
-    insets: { top: 14, right: 14, bottom: 14, left: 14, _unit: null }
+    insets: 14
     colors: { fill: "#2e2e2e", border: "#424242", highlight: "#5b5b5b", shadow: "#0b0b0b" }
   press:
     rect: { min: [34, 0], max: [66, 32] }
-    insets: { top: 14, right: 14, bottom: 14, left: 14, _unit: null }
+    insets: 14
     colors: { fill: "#2e2e2e", border: "#424242", highlight: "#5b5b5b", shadow: "#00000000" }
 button_toggled:
   normal:
     rect: { min: [34, 0], max: [66, 32] }
-    insets: { top: 14, right: 14, bottom: 14, left: 14, _unit: null }
+    insets: 14
     colors: { fill: "#404040", border: "#555555", highlight: "#6f6f6f", shadow: "#00000000" }
 button_confirm:
   normal:
     rect: { min: [0, 0], max: [32, 32] }
-    insets: { top: 14, right: 14, bottom: 14, left: 14, _unit: null }
+    insets: 14
     colors: { fill: "#253224", border: "#374835", highlight: "#4c6249", shadow: "#080d07" }
   press:
     rect: { min: [34, 0], max: [66, 32] }
-    insets: { top: 14, right: 14, bottom: 14, left: 14, _unit: null }
+    insets: 14
     colors: { fill: "#253224", border: "#374835", highlight: "#4c6249", shadow: "#00000000" }
 button_delete:
   normal:
     rect: { min: [0, 0], max: [32, 32] }
-    insets: { top: 14, right: 14, bottom: 14, left: 14, _unit: null }
+    insets: 14
     colors: { fill: "#3b282a", border: "#553a3d", highlight: "#735054", shadow: "#11090a" }
   press:
     rect: { min: [34, 0], max: [66, 32] }
-    insets: { top: 14, right: 14, bottom: 14, left: 14, _unit: null }
+    insets: 14
     colors: { fill: "#3b282a", border: "#553a3d", highlight: "#735054", shadow: "#00000000" }
 tab:
   normal:
     rect: { min: [34, 34], max: [66, 66] }
-    insets: { top: 18, right: 14, bottom: 10, left: 14, _unit: null }
+    insets: [18, 14, 10, 14]
     colors: { fill: "#2e2e2e", border: "#424242", highlight: "#5b5b5b", shadow: "#0b0b0b" }
 tab_active:
   rect: { min: [68, 34], max: [100, 66] }
-  insets: { top: 18, right: 14, bottom: 10, left: 14, _unit: null }
+  insets: [18, 14, 10, 14]
   colors: { fill: "#181818", border: "#424242", highlight: "#5b5b5b", shadow: "#0b0b0b" }
 checkmark:
   rect: { min: [68, 0], max: [100, 32] }

@@ -15,7 +15,8 @@
 //!
 //! - `atlas`: `output` (the PNG to write), `scale` (atlas pixels per SVG unit, which becomes the themes'
 //!   `texture_scale`) and `images`, a map from names to images. An image has an `svg`, optional `insets` (in SVG units,
-//!   one number or `[top, right, bottom, left]`) that make it a nine-slice, and `flip: true` to mirror it upside down.
+//!   one number, `[vertical, horizontal]` or `[top, right, bottom, left]`) that make it a nine-slice, and `flip: true`
+//!   to mirror it upside down.
 //! - `palette`: colors in Oklch. `hues` maps names to hue angles in degrees, and `gray` is always there too. A color is
 //!   written as a hue name and an Oklch lightness from 0 (black) to 1 (white), such as `blue 0.47`. Since Oklch is
 //!   perceptually uniform, the same lightness looks equally light in every hue. The chroma is `chroma` times the
@@ -160,6 +161,7 @@ struct ImageSource {
 #[serde(untagged)]
 enum Insets {
     All(f32),
+    Pair([f32; 2]),
     Sides([f32; 4]),
 }
 
@@ -168,6 +170,7 @@ impl Insets {
     fn sides(self) -> [f32; 4] {
         match self {
             Insets::All(all) => [all; 4],
+            Insets::Pair([vertical, horizontal]) => [vertical, horizontal, vertical, horizontal],
             Insets::Sides(sides) => sides,
         }
     }
@@ -546,16 +549,15 @@ impl Resolver<'_> {
             Value::map(vec![("min", Value::ints([x0, y0])), ("max", Value::ints([x1, y1]))]),
         )];
         if let Some([top, right, bottom, left]) = placed.insets.map(|i| i.map(i64::from)) {
-            out.push((
-                "insets".to_string(),
-                Value::map(vec![
-                    ("top", Value::Int(top)),
-                    ("right", Value::Int(right)),
-                    ("bottom", Value::Int(bottom)),
-                    ("left", Value::Int(left)),
-                    ("_unit", Value::Null),
-                ]),
-            ));
+            // The shortest form the theme format accepts.
+            let insets = if top == right && top == bottom && top == left {
+                Value::Int(top)
+            } else if top == bottom && right == left {
+                Value::ints([top, right])
+            } else {
+                Value::ints([top, right, bottom, left])
+            };
+            out.push(("insets".to_string(), insets));
         }
         Ok(out)
     }

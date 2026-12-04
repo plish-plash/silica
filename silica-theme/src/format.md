@@ -84,16 +84,23 @@ checkmark:
 
 ### Nine-slice
 
-An image that is stretched to any size without stretching its corners. `insets` gives the size of the corners, in atlas pixels, on each side. The edges stretch along one axis and the center along both. Like an [image](#image), it has the colors of its parts.
+An image that is stretched to any size without stretching its corners. `insets` gives the size of the corners, in atlas pixels, as [side offsets](#side-offsets). The edges stretch along one axis and the center along both. Like an [image](#image), it has the colors of its parts.
 
 ```yaml
 tab_active:
   rect: { min: [68, 34], max: [100, 66] }
-  insets: { top: 18, right: 14, bottom: 10, left: 14, _unit: null }
+  insets: [18, 14, 10, 14]
   colors: { fill: "#e5e5e5", border: "#797979", highlight: "#ffffff" }
 ```
 
-All four sides and `_unit: null` are required. (`_unit` is an artifact of how the geometry library serializes offsets.)
+### Side offsets
+
+A size for each side of a rectangle. Any of:
+
+- a number, for every side: `14`;
+- `[vertical, horizontal]`: the first for the top and bottom, the second for the left and right;
+- `[top, right, bottom, left]`;
+- a map of sides, in which a missing side is zero: `{ top: 18, left: 14 }`.
 
 ### Button visual
 
@@ -110,11 +117,11 @@ A nine-slice for each state. Only `normal` is required.
 button:
   normal:
     rect: { min: [0, 0], max: [32, 32] }
-    insets: { top: 14, right: 14, bottom: 14, left: 14, _unit: null }
+    insets: 14
     colors: { fill: "#cbcbcb", border: "#797979", highlight: "#ffffff", shadow: "#414141" }
   press:
     rect: { min: [34, 0], max: [66, 32] }
-    insets: { top: 14, right: 14, bottom: 14, left: 14, _unit: null }
+    insets: 14
     colors: { fill: "#cbcbcb", border: "#797979", highlight: "#ffffff" }
 ```
 
