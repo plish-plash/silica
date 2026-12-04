@@ -362,10 +362,9 @@ impl ScrollAreaBuilder {
                 let content = line(gui, Direction::Row, self.area.into(), vertical.into());
                 gui.modify_style(content, |style| style.grow = true);
                 // An empty square below the vertical scrollbar, so the horizontal one ends where the content does.
-                let corner = gui.create_node(Style {
-                    min_size: Slider::MIN_SIZE,
-                    ..Default::default()
-                });
+                let corner = NodeBuilder::new()
+                    .metric_style(MetricStyle::square(MetricRole::CONTROL_HEIGHT))
+                    .build(gui);
                 gui.modify_style(horizontal, |style| style.grow = true);
                 let bottom = line(gui, Direction::Row, horizontal.into(), corner);
                 line(gui, Direction::Column, content, bottom)

@@ -81,14 +81,7 @@ pub struct DropdownButton<T> {
 
 impl<T: Clone + 'static> DropdownButton<T> {
     fn create_label(gui: &mut Gui, text: &str) -> WidgetId<Label> {
-        let label = LabelBuilder::new(text)
-            .style(Style {
-                grow: true,
-                margin: SideOffsets::new(0, 6, 0, 6),
-                ..Default::default()
-            })
-            .font_size(Button::LABEL_FONT_SIZE)
-            .build(gui);
+        let label = Button::label_builder(text).build(gui);
         // The dropdown reports the selected option as its value, so the label would only repeat it.
         if let Some(label) = gui.get_widget_mut(label) {
             label.accessibility_hidden = true;
@@ -172,13 +165,9 @@ impl<T: Clone + 'static> DropdownButton<T> {
         });
 
         let label = Self::create_label(gui, &labels[selected_index]);
-        let arrow = gui.create_widget(
-            Style {
-                min_size: Size::splat(32),
-                ..Default::default()
-            },
-            DropdownArrow,
-        );
+        let arrow = NodeBuilder::new()
+            .metric_style(MetricStyle::square(MetricRole::CONTROL_HEIGHT))
+            .build_widget(gui, DropdownArrow);
         let value = options[selected_index].clone();
         let dropdown = DropdownButton {
             state: ButtonState::Normal,
@@ -194,6 +183,7 @@ impl<T: Clone + 'static> DropdownButton<T> {
         };
         NodeBuilder::new()
             .style(Button::style())
+            .metric_style(Button::METRIC_STYLE)
             .child(label)
             .child(arrow)
             .build_widget(gui, dropdown)

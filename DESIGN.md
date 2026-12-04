@@ -163,7 +163,7 @@ A theme defines a short type scale. The built-in themes start from this one, to 
 - **One atlas, made for high-resolution screens.** A theme's atlas says how many of its pixels make a logical pixel, and the built-in themes use 2. At 100% the images are drawn at half size, which looks the same as art made for 100%; at 150% and 200% they stay sharp.
 - **An atlas tool** (`tools/atlas`) builds template atlases from a few SVG sources, and recolors them for every visual and theme from a palette that is perceptually even (Oklch). Silica's built-in themes use it, and any theme may, but it isn't required: a theme can ship an atlas made any other way.
 
-> **Current state:** the built-in themes draw buttons, check boxes, slider handles and tabs as raised, rounded images. A toggled button stays pressed, hover brightens the whole image, the focus indicator is a ring around the widget, disabled buttons don't dim their labels, and there is no default button. Metrics are hard-coded in widgets (buttons are at least 32 pixels tall), and the font is Rubik Light at 18 and 20. All of this changes in Phase 5.
+> **Current state:** the built-in themes draw buttons, check boxes, slider handles and tabs as raised, rounded images. A toggled button stays pressed, hover brightens the whole image, the focus indicator is a ring around the widget, disabled buttons don't dim their labels, and there is no default button. The built-in metrics still have the old sizes, not yet the 4-pixel grid (controls are 32 pixels tall), and the font is Rubik Light at 18. All of this changes in Phase 5.
 
 ### Open questions
 To be settled during Phase 5:

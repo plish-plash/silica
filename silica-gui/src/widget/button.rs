@@ -231,15 +231,15 @@ pub struct Unnamed;
 pub struct Named;
 
 impl ButtonBuilder<Unnamed> {
-    /// A builder for an enabled button of [`ButtonKind::Button`], with the theme's minimum button size and its children
-    /// centered vertically.
+    /// A builder for an enabled button of [`ButtonKind::Button`], with the theme's minimum button size
+    /// ([`MetricRole::BUTTON_MIN_WIDTH`] by [`MetricRole::CONTROL_HEIGHT`]) and its children centered vertically.
     pub fn new() -> Self {
         Self::default()
     }
 }
 impl<N> ButtonBuilder<N> {
-    /// Replaces the whole style, including the button's minimum size. Prefer
-    /// [`modify_style`](Self::modify_style).
+    /// Replaces the whole style. Prefer [`modify_style`](Self::modify_style). The button's minimum size comes from
+    /// its [`metric_style`](Self::metric_style).
     pub fn style(mut self, style: Style) -> Self {
         self.node = self.node.style(style);
         self
@@ -250,6 +250,12 @@ impl<N> ButtonBuilder<N> {
         F: FnOnce(&mut Style),
     {
         self.node = self.node.modify_style(f);
+        self
+    }
+    /// Sets which style lengths come from the theme's metrics, replacing the button's minimum size. See
+    /// [`MetricStyle`].
+    pub fn metric_style(mut self, metric_style: MetricStyle) -> Self {
+        self.node = self.node.metric_style(metric_style);
         self
     }
     /// Appends the button to `parent` when it is built.
@@ -352,7 +358,9 @@ impl ButtonBuilder<Named> {
 impl Default for ButtonBuilder<Unnamed> {
     fn default() -> Self {
         ButtonBuilder {
-            node: NodeBuilder::new().style(Button::style()),
+            node: NodeBuilder::new()
+                .style(Button::style())
+                .metric_style(Button::METRIC_STYLE),
             kind: ButtonKind::default(),
             role: None,
             enabled: true,
@@ -380,25 +388,29 @@ pub struct Button {
 }
 
 impl Button {
-    pub(super) const LABEL_FONT_SIZE: f32 = 20.0;
-    const MIN_SIZE: Size = Size::new(128, 32);
     pub(super) fn style() -> Style {
         Style {
-            min_size: Self::MIN_SIZE,
             cross_align: Align::Center,
             ..Default::default()
         }
     }
-    fn create_label(gui: &mut Gui, text: &str) -> WidgetId<Label> {
+    /// A button's minimum size: [`MetricRole::BUTTON_MIN_WIDTH`] by [`MetricRole::CONTROL_HEIGHT`].
+    pub(super) const METRIC_STYLE: MetricStyle =
+        MetricStyle::min_size(MetricRole::BUTTON_MIN_WIDTH, MetricRole::CONTROL_HEIGHT);
+    /// The metrics of a label in a button: grows to fill it, with [`MetricRole::BUTTON_PADDING`] around it.
+    pub(super) fn label_builder(text: &str) -> LabelBuilder<'_> {
         LabelBuilder::new(text)
             .style(Style {
                 grow: true,
-                margin: SideOffsets::new(0, 6, 0, 6),
                 ..Default::default()
             })
-            .font_size(Self::LABEL_FONT_SIZE)
-            .align(TextAlign::Center)
-            .build(gui)
+            .metric_style(MetricStyle {
+                margin: Some(MetricRole::BUTTON_PADDING),
+                ..Default::default()
+            })
+    }
+    fn create_label(gui: &mut Gui, text: &str) -> WidgetId<Label> {
+        Self::label_builder(text).align(TextAlign::Center).build(gui)
     }
 
     /// A push button widget of [`ButtonKind::Button`], for use with [`NodeBuilder::build_widget`]. Prefer
@@ -472,7 +484,7 @@ impl Button {
         F: Fn(EventContext<Button>, bool) + 'static,
     {
         ButtonBuilder::new()
-            .modify_style(|style| style.min_size = Size::splat(Self::MIN_SIZE.height))
+            .metric_style(MetricStyle::square(MetricRole::CONTROL_HEIGHT))
             .kind(ButtonKind::CheckBox)
             .toggled(toggled)
             .accessible_label(name)

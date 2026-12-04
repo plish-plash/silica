@@ -104,6 +104,7 @@ mod clipboard;
 mod context;
 mod events;
 mod input;
+mod metric_style;
 /// Drawing: the renderer passed to [`Widget::draw`], and the GPU resources it uses.
 pub mod render;
 mod shortcut;
@@ -121,13 +122,15 @@ pub use silica_color::*;
 pub use silica_layout::*;
 /// Theme data, re-exported for its value types, such as [`Look`](silica_theme::Look).
 pub use silica_theme;
-pub use silica_theme::{ColorRole, FontSystem, Interaction, PartColors, SurfaceRole, Theme, VisualRole, VisualState};
+pub use silica_theme::{
+    ColorRole, FontSystem, Interaction, Metric, MetricRole, PartColors, SurfaceRole, Theme, VisualRole, VisualState,
+};
 use silica_wgpu::{Gpu, Texture, wgpu};
 use slotmap::{SecondaryMap, SlotMap, new_key_type};
 
 pub(crate) use crate::events::CurrentWidget;
 use crate::render::{GuiRenderer, ScrollRegion};
-pub use crate::{clipboard::*, context::*, events::*, input::*, shortcut::*, widget::*};
+pub use crate::{clipboard::*, context::*, events::*, input::*, metric_style::*, shortcut::*, widget::*};
 
 new_key_type! {
     /// Identifies a node in a [`Gui`]'s tree.
@@ -219,6 +222,8 @@ pub struct Gui {
     children: SecondaryMap<NodeId, Vec<NodeId>>,
     /// The surface of each node that has one.
     surfaces: SecondaryMap<NodeId, SurfaceRole>,
+    /// The style lengths of each node that come from the theme's metrics.
+    metric_styles: SecondaryMap<NodeId, MetricStyle>,
     root: NodeId,
     popups: Vec<Popup>,
     /// The last known pointer position.
@@ -260,6 +265,7 @@ impl Gui {
             parents: SecondaryMap::new(),
             children: SecondaryMap::new(),
             surfaces: SecondaryMap::new(),
+            metric_styles: SecondaryMap::new(),
             root,
             popups: Vec::new(),
             pointer: PhysicalPoint::origin(),
@@ -291,6 +297,10 @@ impl Gui {
     /// installs the system clipboard.
     pub fn set_clipboard(&mut self, clipboard: Box<dyn Clipboard>) {
         self.clipboard = clipboard;
+    }
+    /// The theme the GUI is drawn with.
+    pub fn theme(&self) -> &Rc<Theme> {
+        &self.theme
     }
     /// The theme's font system, for creating labels.
     pub fn font_system(&self) -> &FontSystem {
@@ -384,6 +394,7 @@ impl Gui {
     /// Lays out the tree if it has changed. [`render`](Self::render) calls this, so hosts rarely need to.
     pub fn layout(&mut self) {
         if self.needs_layout {
+            self.apply_metric_styles();
             measure_and_layout(
                 &mut self.nodes,
                 &self.children,

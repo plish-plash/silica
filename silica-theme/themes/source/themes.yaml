@@ -52,6 +52,21 @@ themes:
         foreground: gray 0.15
         accent: blue 0.47
         selection: blue 0.84
+      # Sizes in logical pixels, mostly multiples of the grid unit. Both themes share them.
+      metrics: &metrics
+        grid: 4
+        control.height: 32
+        button.min_width: 128
+        button.padding: [0, 6]
+        field.min_width: 200
+        field.padding: [3, 5]
+        caret.width: 1
+        tab.gap: 4
+        separator.width: 1
+        font.small: 14
+        font.body: 18
+        font.heading: 20
+        font.title: 24
       # Containers: drawn behind their content, with their border in layout.
       surfaces:
         panel:
@@ -131,6 +146,7 @@ themes:
         foreground: gray 0.92
         accent: blue 0.47
         selection: blue 0.3
+      metrics: *metrics
       # Containers: drawn behind their content, with their border in layout.
       surfaces:
         panel:

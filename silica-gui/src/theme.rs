@@ -8,7 +8,8 @@ use silica_theme::{AtlasRect, Look, Shape, Tint};
 use silica_wgpu::{Uv, draw::*};
 
 use crate::{
-    ColorRole, PartColors, Physical, PhysicalRect, Rgba, SurfaceRole, Theme, ToPhysical, VisualRole, VisualState,
+    ColorRole, MetricRole, PartColors, Physical, PhysicalRect, Rgba, SurfaceRole, Theme, ToPhysical, VisualRole,
+    VisualState,
     render::{GuiRenderer, TemplateQuad},
 };
 
@@ -19,6 +20,15 @@ pub(crate) fn role_color(theme: &Theme, role: ColorRole) -> Rgba {
     theme.color(role).unwrap_or_else(|| {
         log::warn!("the theme has no color for {role:?}");
         Rgba::NONE
+    })
+}
+
+/// The font size of `role` in `theme`, in logical pixels. A role the theme doesn't define, or that isn't one number,
+/// falls back to [`MetricRole::FONT_BODY`], and logs a warning.
+pub(crate) fn font_size(theme: &Theme, role: MetricRole) -> f32 {
+    theme.metric(role).unwrap_or_else(|| {
+        log::warn!("the theme has no font size for {role:?}");
+        theme.metric(MetricRole::FONT_BODY).unwrap_or(16.0)
     })
 }
 

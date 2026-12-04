@@ -14,7 +14,7 @@ This document describes how silica's parts work: the crates, the core concepts, 
 | `silica-gui` | Widget tree, input routing, focus, events, the renderer (which draws theme roles and uploads theme images), built-in widgets. | color, layout, wgpu, theme | yes |
 | `silica-app` | The desktop app layer, built on winit: the window, the event loop and `run`, and the platform integration (input and input methods, cursor, clipboard, accessibility). Later also multiple windows, menus and dialogs (Phase 7). Its conversions from winit events are public, for other winit hosts. Enables system themes. | gui, wgpu, theme | no |
 
-> **Current state:** `silica-theme` has color, surface and visual roles, but not yet metric roles, extensions, variants or validation against an app's role set (Phase 5).
+> **Current state:** `silica-theme` has color, metric, surface and visual roles, but not yet extensions, variants or validation against an app's role set (Phase 5).
 
 ---
 
@@ -52,7 +52,7 @@ A widget also declares whether it can take focus and what it exposes to accessib
   - `Area.background_rect` is the padding box, and `Area::border_rect` the border box. The surface is drawn over the border box.
   - `Area.content_rect` is the content box. Widgets draw into it.
 - **Two passes**, each visiting every node once:
-  - `measure` runs bottom-up. A node's size is the larger of its children's combined size and its widget's intrinsic size, clamped to `min_size` and `max_size`, plus the box offsets.
+  - `measure` runs bottom-up. A node's size is the larger of its children's combined size and its widget's intrinsic size, clamped to its minimum and `max_size`, plus the box offsets. The minimum is the larger of `Style::min_size` and the node's own `min_size`, which `Gui` sets from the theme's metrics (see [Theming](#theming)).
   - `layout` runs top-down. Each container assigns rectangles to its children.
 - **One set of rules for both passes:**
   - Gaps go between the children that take part in layout, which are all but the collapsed ones.
@@ -155,9 +155,11 @@ A theme is data: a configuration file, a texture atlas of templates and fonts, l
 | Color | `background`, `foreground`, `accent`, `border` | an `Rgba` |
 | Surface | `panel`, `popup`, `field` | a nine-slice template and the colors of its parts; its border is the node's border in layout |
 | Visual | `button`, `button.confirm`, `button.delete`, `tab`, `checkmark` | a nine-slice or image template and the colors of its parts, for each state |
-| Metric | `button.min_size`, `font.body`, `spacing.gap` | a size or number in logical units |
+| Metric | `control.height`, `font.body`, `field.padding` | a number, or side offsets, in logical units |
 
 **Templates.** Theme images hold the shape of each part (highlight, fill, border, shadow), not its colors. Each look lists the colors of its parts, and silica paints them when drawing (DESIGN.md, Theme images). So the same template serves every color, and a visual is recolored without new images. Silica never derives colors itself.
+
+**Metrics.** Widgets hold metric roles and resolve them when they measure, draw or handle input (a label's font size, a slider handle's minimum length), or name them in a node's `MetricStyle`, which `Gui` resolves before every layout. A metric style's minimum sizes are a floor under the style's own, so an app can make a widget larger than the theme's minimum but never smaller; its gap, margin and padding replace the style's. Apps can use metric roles for their own layouts too.
 
 **Roles in code are typed constants**, such as `ColorRole::ACCENT` or `VisualRole::BUTTON_DELETE`. Each kind has its own type, so a color role can't be passed where a visual is expected.
 
@@ -199,7 +201,7 @@ visuals:
 
 **Fonts.** A theme lists font files that it bundles, system font families, or both. A theme that bundles its fonts never touches system fonts, so a bundled or built-in theme works the same everywhere. System fonts, including fallback to them for characters the theme's fonts don't cover, are loaded only with the `system` feature and only when the host enables them. Loading a theme that names a system font without them fails, naming the font. System fonts are never required: some antivirus software flags games that load them on Windows.
 
-> **Current state:** color, surface and visual roles, with fallback along the name and derived states; the theme file format is documented in the docs of `silica_theme::Theme` ([source](silica-theme/src/format.md)). Not yet: metric roles (metrics are hard-coded in widgets), the focused state (focus is a ring drawn in the accent color), extensions, role sets, variants, runtime switching and system themes; fonts are always bundled (Phases 5 and 8). Built-in roles are checked when a theme loads; an app's own role that a theme lacks draws nothing and logs a warning, until role sets are checked.
+> **Current state:** color, surface and visual roles, with fallback along the name and derived states; the theme file format is documented in the docs of `silica_theme::Theme` ([source](silica-theme/src/format.md)). Not yet: the focused state (focus is a ring drawn in the accent color), extensions, role sets, variants, runtime switching and system themes; fonts are always bundled (Phases 5 and 8). Built-in roles are checked when a theme loads; an app's own role that a theme lacks draws nothing and logs a warning, until role sets are checked.
 
 ### Embedding
 Silica can run inside a host that owns the window, such as a game engine. The responsibilities are split as follows.
@@ -286,3 +288,4 @@ A step-by-step guide will be written once the `Widget` trait and theme API are s
 | A widget sets the foreground color for its children, and a button sets its look's, faded when disabled. | Labels are separate nodes from the button they are on, so the button can't draw them. Passing the foreground down lets a disabled button dim its label, and lets a theme give a button's label its own color. |
 | A node's border is a field of `silica_layout::Node`, not of `Style`, and `Gui` sets it from the node's surface. | Layout needs the border, but it comes from the theme, which `silica-layout` doesn't know about. Keeping it out of `Style` means UI code can't set a border directly. |
 | Nine-slices sample their stretched parts half a texel inside the middle of the image. | Otherwise linear filtering blends the corners' edge into the middle, and the blend is stretched with it: a frame whose insets end at its border smears across a large panel. |
+| A metric style's minimum sizes are a floor under the style's (`silica_layout::Node::min_size`); its gap, margin and padding replace the style's. | Principle 9: the theme sets how small an interactive widget may be, so it is easy to hit, but apps still size widgets to their layout, such as a wide slider. Spacing inside a widget belongs to the theme. |

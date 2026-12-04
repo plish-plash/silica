@@ -24,7 +24,9 @@ enum DropdownOptions {
 /// Builds the tree bottom-up: each builder returns the id of its node, which is passed to its parent's `child`.
 fn build_gui(gui: &mut Gui) -> NodeId {
     // Handlers capture this `WidgetId` (it is `Copy`) and change the label through the `Gui` they are given.
-    let label = LabelBuilder::new("Hello, World!").font_size(24.0).build(gui);
+    let label = LabelBuilder::new("Hello, World!")
+        .font(MetricRole::FONT_TITLE)
+        .build(gui);
     NodeBuilder::new()
         .modify_style(|style| {
             style.direction = Direction::Column;

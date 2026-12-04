@@ -33,21 +33,29 @@ impl TextFieldBuilder {
     /// usually the same as the text next to it.
     pub fn new(name: &str) -> Self {
         TextFieldBuilder {
-            node: NodeBuilder::new().surface(SurfaceRole::FIELD).style(Style {
-                min_size: Size::new(TextField::MIN_WIDTH, 0),
-                padding: SideOffsets::new(3, 5, 3, 5),
-                ..Default::default()
-            }),
+            node: NodeBuilder::new()
+                .surface(SurfaceRole::FIELD)
+                .metric_style(MetricStyle {
+                    min_width: Some(MetricRole::FIELD_MIN_WIDTH),
+                    padding: Some(MetricRole::FIELD_PADDING),
+                    ..Default::default()
+                }),
             name: name.to_string(),
             text: String::new(),
             rows: None,
             on_submit: None,
         }
     }
-    /// Replaces the whole style, including the field's minimum width and padding. Prefer
-    /// [`modify_style`](Self::modify_style).
+    /// Replaces the whole style. Prefer [`modify_style`](Self::modify_style). The field's minimum width and padding
+    /// come from its [`metric_style`](Self::metric_style).
     pub fn style(mut self, style: Style) -> Self {
         self.node = self.node.style(style);
+        self
+    }
+    /// Sets which style lengths come from the theme's metrics, replacing the field's minimum width
+    /// ([`MetricRole::FIELD_MIN_WIDTH`]) and padding ([`MetricRole::FIELD_PADDING`]). See [`MetricStyle`].
+    pub fn metric_style(mut self, metric_style: MetricStyle) -> Self {
+        self.node = self.node.metric_style(metric_style);
         self
     }
     /// Changes the style in place.
@@ -152,9 +160,12 @@ pub struct TextField {
     rows: Option<u32>,
     font_system: FontSystem,
     editor: Editor<'static>,
-    /// The font size and line height in logical pixels. The buffer holds them in physical pixels, at `scale`.
-    metrics: Metrics,
+    /// The font size in logical pixels that the buffer was last shaped at, and the scale. The buffer holds the size in
+    /// physical pixels.
+    font_size: f32,
     scale: ScaleFactor,
+    /// The width of the caret and of an input method's underline, in logical pixels, from the theme.
+    caret_width: i32,
     /// How far a single-line field's text is scrolled to the left, in physical pixels.
     scroll_x: f32,
     /// The width of the content box at the last layout.
@@ -171,11 +182,9 @@ pub struct TextField {
 }
 
 impl TextField {
-    const MIN_WIDTH: i32 = 200;
-    const FONT_SIZE: f32 = 18.0;
+    /// The line height, as a multiple of the font size. Fixed until the theme's type scale has line heights (ROADMAP
+    /// Phase 5).
     const LINE_HEIGHT: f32 = 1.3;
-    /// The width of the caret, in logical pixels.
-    const CARET_WIDTH: i32 = 1;
     /// How many edits can be undone.
     const UNDO_LIMIT: usize = 100;
 
@@ -185,8 +194,8 @@ impl TextField {
     where
         F: Fn(EventContext<TextField>, String) + 'static,
     {
-        let metrics = Metrics::relative(Self::FONT_SIZE, Self::LINE_HEIGHT);
-        let mut buffer = Buffer::new(&mut font_system.borrow_mut(), metrics);
+        // A placeholder size, replaced by the theme's when the field is first measured.
+        let mut buffer = Buffer::new(&mut font_system.borrow_mut(), Metrics::new(1.0, 1.0));
         buffer.set_wrap(if rows.is_some() { Wrap::WordOrGlyph } else { Wrap::None });
         let paste = EventFn::new(|mut context: EventContext<TextField>, ()| {
             let id = context.widget();
@@ -211,8 +220,9 @@ impl TextField {
             rows,
             font_system: font_system.clone(),
             editor: Editor::new(buffer),
-            metrics,
+            font_size: 0.0,
             scale: ScaleFactor::identity(),
+            caret_width: 1,
             scroll_x: 0.0,
             view_width: 0.0,
             focused: false,
@@ -531,7 +541,7 @@ impl TextField {
         PhysicalRect::new(
             PhysicalPoint::new((left + x as f32).round() as i32, (top + y as f32).round() as i32),
             PhysicalSize::new(
-                Self::CARET_WIDTH.to_physical(self.scale),
+                self.caret_width.to_physical(self.scale),
                 self.line_height().ceil() as i32,
             ),
         )
@@ -544,7 +554,7 @@ impl TextField {
         let Some((x, _)) = self.caret() else {
             return;
         };
-        let caret_width = Self::CARET_WIDTH.to_physical(self.scale) as f32;
+        let caret_width = self.caret_width.to_physical(self.scale) as f32;
         let text_width = self.editor.with_buffer(|buffer| buffer.text_size().width) as f32;
         let max_scroll = (text_width + caret_width - self.view_width).max(0.0);
         if x < self.scroll_x {
@@ -569,7 +579,7 @@ impl TextField {
             .preedit
             .as_ref()
             .map(|p| (p.start, Cursor::new(p.start.line, p.start.index + p.len)));
-        let underline = 1.to_physical(self.scale) as f32;
+        let underline = self.caret_width.to_physical(self.scale) as f32;
         let mut highlights = Vec::new();
         self.editor.with_buffer(|buffer| {
             for run in buffer.layout_runs() {
@@ -748,11 +758,15 @@ fn typing_key(key: Key) -> bool {
 impl Widget for TextField {
     fn measure(&mut self, available_space: PhysicalSizeLimit, context: &mut MeasureContext) -> PhysicalSize {
         let scale = context.scale();
-        if scale != self.scale {
+        let theme = context.theme();
+        let font_size = crate::theme::font_size(theme, MetricRole::FONT_BODY);
+        self.caret_width = theme.metric(MetricRole::CARET_WIDTH).unwrap_or(1.0).round() as i32;
+        if scale != self.scale || font_size != self.font_size {
             self.scale = scale;
+            self.font_size = font_size;
             let metrics = Metrics::new(
-                self.metrics.font_size.to_physical(scale),
-                self.metrics.line_height.to_physical(scale),
+                font_size.to_physical(scale),
+                (font_size * Self::LINE_HEIGHT).to_physical(scale),
             );
             self.editor.with_buffer_mut(|buffer| buffer.set_metrics(metrics));
         }
@@ -899,7 +913,7 @@ impl Widget for TextField {
         if self.focused
             && let Some((x, y)) = caret
         {
-            let width = Self::CARET_WIDTH.to_physical(self.scale) as f32;
+            let width = self.caret_width.to_physical(self.scale) as f32;
             fill(renderer, rect(x, y, width, self.line_height()), foreground);
         }
         renderer.pop_scroll_area();

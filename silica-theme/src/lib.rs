@@ -196,6 +196,11 @@ impl LookConfig {
     }
 }
 
+/// A metric in `config.yaml`: [side offsets](side_offsets), so one number or a value for each side.
+#[derive(Deserialize)]
+#[serde(transparent)]
+struct MetricConfig(#[serde(deserialize_with = "side_offsets")] SideOffsets2D<f32, euclid::UnknownUnit>);
+
 /// The contents of `config.yaml`. format.md documents this format: keep it in sync.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -204,6 +209,7 @@ struct ThemeConfig {
     texture: String,
     texture_scale: f32,
     colors: HashMap<String, Rgba>,
+    metrics: HashMap<String, MetricConfig>,
     surfaces: HashMap<String, LookConfig>,
     states: StateRules,
     visuals: HashMap<String, VisualConfig>,
@@ -220,6 +226,7 @@ pub struct Theme {
     atlas: Image,
     texture_scale: f32,
     colors: HashMap<String, Rgba>,
+    metrics: HashMap<String, Metric>,
     surfaces: HashMap<String, Look>,
     states: StateRules,
     visuals: HashMap<String, Visual>,
@@ -301,6 +308,14 @@ impl Theme {
             atlas,
             texture_scale: config.texture_scale,
             colors: config.colors,
+            metrics: config
+                .metrics
+                .into_iter()
+                .map(|(name, MetricConfig(sides))| {
+                    let sides = [sides.top, sides.right, sides.bottom, sides.left];
+                    (name, Metric { sides })
+                })
+                .collect(),
             surfaces,
             states: config.states,
             visuals,
@@ -323,6 +338,17 @@ impl Theme {
         for role in VisualRole::BUILT_IN {
             if self.visual(*role).is_none() {
                 return Err(format!("the visual {} is missing", role.name()));
+            }
+        }
+        for role in MetricRole::BUILT_IN {
+            let metric = self
+                .metric_sides(*role)
+                .ok_or_else(|| format!("the metric {} is missing", role.name()))?;
+            if metric.sides.iter().any(|side| !side.is_finite() || *side < 0.0) {
+                return Err(format!("metric {}: {:?} isn't a size", role.name(), metric.sides));
+            }
+            if !MetricRole::BUILT_IN_SIDES.contains(role) && metric.value().is_none() {
+                return Err(format!("metric {}: must be one number", role.name()));
             }
         }
         for role in SurfaceRole::BUILT_IN {
@@ -391,6 +417,17 @@ impl Theme {
     pub fn color(&self, role: ColorRole) -> Option<Rgba> {
         fallbacks(role.name()).find_map(|name| self.colors.get(name).copied())
     }
+    /// The metric for `role` as one number, in logical pixels, falling back along its name, or `None` if neither it
+    /// nor any role it falls back to is defined, or its sides differ. Every built-in role that isn't side offsets
+    /// ([`MetricRole::BUILT_IN_SIDES`]) is one number.
+    pub fn metric(&self, role: MetricRole) -> Option<f32> {
+        self.metric_sides(role)?.value()
+    }
+    /// The metric for `role`, falling back along its name, or `None` if neither it nor any role it falls back to is
+    /// defined. Every built-in role is defined.
+    pub fn metric_sides(&self, role: MetricRole) -> Option<Metric> {
+        fallbacks(role.name()).find_map(|name| self.metrics.get(name).copied())
+    }
     /// The look for `role`, falling back along its name, or `None` if neither it nor any role it falls back to is
     /// defined. Every built-in role is defined.
     pub fn surface(&self, role: SurfaceRole) -> Option<&Look> {
@@ -440,6 +477,27 @@ mod tests {
         assert_ne!(
             Theme::light().color(ColorRole::BACKGROUND),
             Theme::dark().color(ColorRole::BACKGROUND)
+        );
+    }
+
+    #[test]
+    fn metrics_are_numbers_or_sides() {
+        let theme = Theme::light();
+        assert!(theme.metric(MetricRole::CONTROL_HEIGHT).unwrap() > 0.0);
+        // Side offsets have no single value unless their sides are equal.
+        let padding = theme.metric_sides(MetricRole::FIELD_PADDING).unwrap();
+        assert_eq!(theme.metric(MetricRole::FIELD_PADDING), padding.value());
+        assert_eq!(
+            Metric {
+                sides: [1.0, 2.0, 1.0, 2.0]
+            }
+            .value(),
+            None
+        );
+        assert_eq!(Metric { sides: [3.0; 4] }.value(), Some(3.0));
+        assert_eq!(
+            theme.metric(MetricRole::new("font.body.large")),
+            theme.metric(MetricRole::FONT_BODY)
         );
     }
 

@@ -541,9 +541,9 @@ struct Metrics {
 }
 
 impl Metrics {
-    fn new(style: &Style, border: SideOffsets, scale: ScaleFactor) -> Self {
+    fn new(style: &Style, border: SideOffsets, min_size: Size, scale: ScaleFactor) -> Self {
         Metrics {
-            min_size: style.min_size.to_physical(scale),
+            min_size: style.min_size.max(min_size).to_physical(scale),
             max_size: style.max_size.to_physical(scale),
             gap: style.gap.to_physical(scale),
             margin: style.margin.to_physical(scale),
@@ -680,6 +680,11 @@ pub struct Node<Id, Widget> {
     /// [`Style`], because it comes from how the node is drawn: `silica-gui` sets it from the node's surface, which the
     /// theme draws. Zero by default.
     pub border: SideOffsets,
+    /// A minimum size for the content box, in logical pixels, from outside the style: the node is at least the larger
+    /// of this and [`Style::min_size`] on each axis. `silica-gui` sets it from the theme's metrics, so that the theme
+    /// sets a floor for a widget's size, such as the height of controls, and the app can still make it larger. Zero by
+    /// default.
+    pub min_size: Size,
     /// The layout outputs.
     pub area: Area,
     /// The widget, if any. Its measured size is combined with the children's (see [`measure`]).
@@ -694,6 +699,7 @@ impl<Id, Widget> Node<Id, Widget> {
         Node {
             style,
             border: SideOffsets::zero(),
+            min_size: Size::zero(),
             area: Area::new(),
             widget,
             metrics: Metrics::default(),
@@ -706,6 +712,7 @@ impl<Id, Widget> Default for Node<Id, Widget> {
         Self {
             style: Style::default(),
             border: SideOffsets::zero(),
+            min_size: Size::zero(),
             area: Area::new(),
             widget: None,
             metrics: Metrics::default(),
@@ -730,7 +737,7 @@ pub fn measure<Id: Key, Widget: LayoutWidget>(
     context: &mut Widget::Context,
 ) -> PhysicalSize {
     let node = &mut nodes[id];
-    node.metrics = Metrics::new(&node.style, node.border, scale);
+    node.metrics = Metrics::new(&node.style, node.border, node.min_size, scale);
     node.area.scale = scale;
     if node.style.visibility == Visibility::Collapsed {
         node.area.measured_size = PhysicalSize::zero();

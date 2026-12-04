@@ -87,15 +87,16 @@ pub struct TabsBuilder {
 impl TabsBuilder {
     /// A builder with no tabs, whose tabs will join `group`.
     pub fn new(gui: &mut Gui, group: Rc<ExclusiveGroup>) -> Self {
-        let tabs = gui
-            .create_widget(
-                Style {
-                    main_align: Align::Start,
-                    gap: 4,
-                    ..Default::default()
-                },
-                TabBar,
-            )
+        let tabs = NodeBuilder::new()
+            .style(Style {
+                main_align: Align::Start,
+                ..Default::default()
+            })
+            .metric_style(MetricStyle {
+                gap: Some(MetricRole::TAB_GAP),
+                ..Default::default()
+            })
+            .build_widget(gui, TabBar)
             .into();
         TabsBuilder {
             parent: None,

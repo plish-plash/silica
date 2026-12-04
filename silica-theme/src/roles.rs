@@ -43,6 +43,11 @@ role_type! {
     ColorRole
 }
 role_type! {
+    /// What a size is for, such as the height of controls or the size of body text. The theme gives each role a
+    /// [`Metric`] in logical pixels.
+    MetricRole
+}
+role_type! {
     /// What a container is, such as a panel or a text field. The theme gives each role a [`Look`] that is drawn behind
     /// the container's content, and whose border is the container's border in layout.
     SurfaceRole
@@ -64,6 +69,70 @@ impl ColorRole {
     pub const SELECTION: ColorRole = ColorRole("selection");
     /// The color roles every theme must define.
     pub const BUILT_IN: &[ColorRole] = &[Self::BACKGROUND, Self::FOREGROUND, Self::ACCENT, Self::SELECTION];
+}
+
+impl MetricRole {
+    /// The base grid unit that the theme's other metrics are multiples of. Apps can space their layouts in it.
+    pub const GRID: MetricRole = MetricRole("grid");
+    /// The height of controls that sit in a row (buttons, text fields, dropdowns), and the size of square ones (check
+    /// boxes, the handles of sliders and scrollbars).
+    pub const CONTROL_HEIGHT: MetricRole = MetricRole("control.height");
+    /// The minimum width of a button.
+    pub const BUTTON_MIN_WIDTH: MetricRole = MetricRole("button.min_width");
+    /// The space around a button's label: side offsets.
+    pub const BUTTON_PADDING: MetricRole = MetricRole("button.padding");
+    /// The minimum width of a text field.
+    pub const FIELD_MIN_WIDTH: MetricRole = MetricRole("field.min_width");
+    /// The space between a text field's border and its text: side offsets.
+    pub const FIELD_PADDING: MetricRole = MetricRole("field.padding");
+    /// The width of a text field's caret.
+    pub const CARET_WIDTH: MetricRole = MetricRole("caret.width");
+    /// The space between tabs.
+    pub const TAB_GAP: MetricRole = MetricRole("tab.gap");
+    /// The thickness of a separator.
+    pub const SEPARATOR_WIDTH: MetricRole = MetricRole("separator.width");
+    /// The size of secondary text, such as captions.
+    pub const FONT_SMALL: MetricRole = MetricRole("font.small");
+    /// The size of most text: labels, button labels, text fields.
+    pub const FONT_BODY: MetricRole = MetricRole("font.body");
+    /// The size of section titles.
+    pub const FONT_HEADING: MetricRole = MetricRole("font.heading");
+    /// The size of window and page titles.
+    pub const FONT_TITLE: MetricRole = MetricRole("font.title");
+    /// The metric roles every theme must define.
+    pub const BUILT_IN: &[MetricRole] = &[
+        Self::GRID,
+        Self::CONTROL_HEIGHT,
+        Self::BUTTON_MIN_WIDTH,
+        Self::BUTTON_PADDING,
+        Self::FIELD_MIN_WIDTH,
+        Self::FIELD_PADDING,
+        Self::CARET_WIDTH,
+        Self::TAB_GAP,
+        Self::SEPARATOR_WIDTH,
+        Self::FONT_SMALL,
+        Self::FONT_BODY,
+        Self::FONT_HEADING,
+        Self::FONT_TITLE,
+    ];
+    /// The built-in roles whose metric is side offsets rather than one number.
+    pub const BUILT_IN_SIDES: &[MetricRole] = &[Self::BUTTON_PADDING, Self::FIELD_PADDING];
+}
+
+/// A size in logical pixels: one number, or a value for each side (top, right, bottom, left) for spacing such as
+/// padding.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Metric {
+    /// The top, right, bottom and left values. All four are equal for a metric given as one number.
+    pub sides: [f32; 4],
+}
+
+impl Metric {
+    /// The metric as one number, or `None` if its sides differ.
+    pub fn value(&self) -> Option<f32> {
+        let [top, right, bottom, left] = self.sides;
+        (top == right && top == bottom && top == left).then_some(top)
+    }
 }
 
 impl SurfaceRole {

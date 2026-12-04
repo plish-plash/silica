@@ -185,6 +185,7 @@ impl LayoutWidget for Box<dyn Widget> {
 #[derive(Default)]
 pub struct NodeBuilder {
     style: Style,
+    metric_style: MetricStyle,
     surface: Option<SurfaceRole>,
     parent: Option<NodeId>,
     children: Vec<NodeId>,
@@ -206,6 +207,11 @@ impl NodeBuilder {
         F: FnOnce(&mut Style),
     {
         f(&mut self.style);
+        self
+    }
+    /// Sets which style lengths come from the theme's metrics. See [`MetricStyle`].
+    pub fn metric_style(mut self, metric_style: MetricStyle) -> Self {
+        self.metric_style = metric_style;
         self
     }
     /// Draws the node with `surface`, such as a panel. See [`Gui::set_surface`].
@@ -238,6 +244,9 @@ impl NodeBuilder {
         if self.surface.is_some() {
             gui.set_surface(node, self.surface);
         }
+        if !self.metric_style.is_empty() {
+            gui.set_metric_style(node, self.metric_style);
+        }
         gui.set_node_children(node, self.children);
         if let Some(parent) = self.parent {
             gui.add_child(parent, node);
@@ -253,6 +262,9 @@ impl NodeBuilder {
         let widget = gui.create_widget(self.style, widget);
         if self.surface.is_some() {
             gui.set_surface(widget, self.surface);
+        }
+        if !self.metric_style.is_empty() {
+            gui.set_metric_style(widget, self.metric_style);
         }
         gui.set_node_children(widget, self.children);
         if let Some(parent) = self.parent {
@@ -270,16 +282,12 @@ impl Separator {
     pub fn new(role: ColorRole) -> Self {
         Separator(role)
     }
-    /// Creates a detached separator in [`ColorRole::FOREGROUND`], at least 1 pixel in each direction. In a row it is
-    /// stretched to the row's height by the default cross alignment.
+    /// Creates a detached separator in [`ColorRole::FOREGROUND`], at least [`MetricRole::SEPARATOR_WIDTH`] in each
+    /// direction. In a row it is stretched to the row's height by the default cross alignment.
     pub fn create(gui: &mut Gui) -> WidgetId<Self> {
-        gui.create_widget(
-            Style {
-                min_size: Size::splat(1),
-                ..Default::default()
-            },
-            Self::default(),
-        )
+        NodeBuilder::new()
+            .metric_style(MetricStyle::square(MetricRole::SEPARATOR_WIDTH))
+            .build_widget(gui, Self::default())
     }
 }
 impl Default for Separator {

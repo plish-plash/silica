@@ -4,6 +4,20 @@ fonts: [Rubik-Light.ttf]
 texture: atlas.png
 texture_scale: 2.0
 colors: { background: "#181818", foreground: "#e4e4e4", accent: "#415f72", selection: "#1f303b" }
+metrics:
+  grid: 4
+  control.height: 32
+  button.min_width: 128
+  button.padding: [0, 6]
+  field.min_width: 200
+  field.padding: [3, 5]
+  caret.width: 1
+  tab.gap: 4
+  separator.width: 1
+  font.small: 14
+  font.body: 18
+  font.heading: 20
+  font.title: 24
 surfaces:
   panel:
     rect: { min: [34, 34], max: [42, 42] }

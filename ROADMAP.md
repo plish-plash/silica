@@ -284,7 +284,8 @@ The tasks are grouped in the order they will be done, about one commit per group
 
 ### 5. Metrics
 
-- [ ] Move hard-coded metrics into the theme: button minimum size, label font sizes, slider handle size, padding, gaps. Express them in a base grid unit, with one standard control height (DESIGN.md, Metrics).
+- [x] Move hard-coded metrics into the theme: button minimum size, label font sizes, slider handle size, padding, gaps. Express them in a base grid unit, with one standard control height (DESIGN.md, Metrics).
+  `MetricRole`s, with a `metrics` section in the theme file: `grid`, `control.height`, `button.min_width` and `button.padding`, `field.min_width` and `field.padding`, `caret.width`, `tab.gap`, `separator.width`, and the type scale `font.small`/`body`/`heading`/`title`. Labels take a font role (`LabelBuilder::font`, replacing `font_size`); button and dropdown labels use `font.body`, so they are 18 rather than 20. Widgets hold the roles: they resolve some in `measure`, `draw` and `input`, and name others in a node's `MetricStyle`, whose minimum sizes are a floor (`silica_layout::Node::min_size`) and whose spacing replaces the style's. The values are the old ones; the 4-pixel grid and 28-pixel controls come with the redraw in group 6. The scroll wheel's line height and the slider's keyboard steps stay in code: they are behavior, not appearance.
 
 ### 6. The built-in themes
 

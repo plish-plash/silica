@@ -25,14 +25,16 @@ impl BufferExt for Buffer {
 /// ```no_run
 /// # use silica_gui::*;
 /// # fn example(gui: &mut Gui) -> WidgetId<Label> {
-/// LabelBuilder::new("Settings").font_size(24.0).build(gui)
+/// LabelBuilder::new("Settings")
+///     .font(MetricRole::FONT_TITLE)
+///     .build(gui)
 /// # }
 /// ```
 #[must_use]
 pub struct LabelBuilder<'a> {
     node: NodeBuilder,
     text: &'a str,
-    font_size: f32,
+    font: MetricRole,
     line_height: f32,
     attrs: Attrs<'static>,
     color: Option<ColorRole>,
@@ -45,7 +47,7 @@ impl<'a> LabelBuilder<'a> {
         LabelBuilder {
             node: NodeBuilder::new(),
             text,
-            font_size: Label::DEFAULT_FONT_SIZE,
+            font: MetricRole::FONT_BODY,
             line_height: 1.0,
             attrs: Attrs::new(),
             color: None,
@@ -65,14 +67,20 @@ impl<'a> LabelBuilder<'a> {
         self.node = self.node.modify_style(f);
         self
     }
+    /// Sets which style lengths come from the theme's metrics. See [`MetricStyle`].
+    pub fn metric_style(mut self, metric_style: MetricStyle) -> Self {
+        self.node = self.node.metric_style(metric_style);
+        self
+    }
     /// Appends the label to `parent` when it is built.
     pub fn parent(mut self, parent: impl Into<NodeId>) -> Self {
         self.node = self.node.parent(parent);
         self
     }
-    /// Sets the font size in logical pixels. The default is 18.
-    pub fn font_size(mut self, font_size: f32) -> Self {
-        self.font_size = font_size;
+    /// Sets the metric role whose size the text is drawn at, such as [`MetricRole::FONT_TITLE`]. The default is
+    /// [`MetricRole::FONT_BODY`].
+    pub fn font(mut self, font: MetricRole) -> Self {
+        self.font = font;
         self
     }
     /// Sets the line height as a multiple of the font size. The default is 1.
@@ -114,7 +122,8 @@ impl<'a> LabelBuilder<'a> {
     pub fn build_label(self, gui: &Gui) -> Label {
         let mut label = Label::new(
             gui.font_system(),
-            Metrics::relative(self.font_size, self.line_height),
+            self.font,
+            self.line_height,
             self.attrs,
             self.align,
             self.text,
@@ -137,8 +146,13 @@ impl<'a> LabelBuilder<'a> {
 pub struct Label {
     font_system: FontSystem,
     buffer: Buffer,
-    /// The font size and line height in logical pixels. The buffer holds them in physical pixels, at `scale`.
-    metrics: Metrics,
+    /// The metric role of the font size.
+    font: MetricRole,
+    /// The line height, as a multiple of the font size.
+    line_height: f32,
+    /// The font size in logical pixels that the buffer was last shaped at, and the scale. The buffer holds the size in
+    /// physical pixels.
+    font_size: f32,
     scale: ScaleFactor,
     /// Hidden from assistive technology, because the widget it is in reports its text another way.
     pub(crate) accessibility_hidden: bool,
@@ -149,24 +163,28 @@ pub struct Label {
 }
 
 impl Label {
-    const DEFAULT_FONT_SIZE: f32 = 18.0;
-    /// A label widget, for use with [`NodeBuilder::build_widget`]. Prefer [`LabelBuilder`]. The font size and line
-    /// height in `metrics` are in logical pixels.
+    /// A label widget, for use with [`NodeBuilder::build_widget`]. Prefer [`LabelBuilder`]. The text is drawn at the
+    /// size of the metric role `font`, with lines `line_height` times as tall. The size is resolved when the label is
+    /// measured.
     pub fn new(
         font_system: &FontSystem,
-        metrics: Metrics,
+        font: MetricRole,
+        line_height: f32,
         attrs: Attrs<'static>,
         align: Option<TextAlign>,
         text: &str,
     ) -> Self {
-        let mut buffer = Buffer::new(&mut font_system.borrow_mut(), metrics);
+        // A placeholder size, replaced by the theme's when the label is first measured.
+        let mut buffer = Buffer::new(&mut font_system.borrow_mut(), Metrics::new(1.0, 1.0));
         if !text.is_empty() {
             buffer.set_text(text, &attrs, Shaping::Advanced, align);
         }
         Label {
             font_system: font_system.clone(),
             buffer,
-            metrics,
+            font,
+            line_height,
+            font_size: 0.0,
             scale: ScaleFactor::identity(),
             accessibility_hidden: false,
             attrs,
@@ -174,15 +192,9 @@ impl Label {
             align,
         }
     }
-    /// A label widget at the default size and alignment.
+    /// A label widget in [`MetricRole::FONT_BODY`], with the default alignment.
     pub fn new_default(font_system: &FontSystem, text: &str) -> Self {
-        Self::new(
-            font_system,
-            Metrics::relative(Self::DEFAULT_FONT_SIZE, 1.0),
-            Attrs::new(),
-            None,
-            text,
-        )
+        Self::new(font_system, MetricRole::FONT_BODY, 1.0, Attrs::new(), None, text)
     }
     /// Creates a detached label at the default size.
     pub fn create(gui: &mut Gui, text: &str) -> WidgetId<Self> {
@@ -232,12 +244,14 @@ impl Label {
 impl Widget for Label {
     fn measure(&mut self, available_space: PhysicalSizeLimit, context: &mut MeasureContext) -> PhysicalSize {
         let scale = context.scale();
-        if scale != self.scale {
+        let font_size = crate::theme::font_size(context.theme(), self.font);
+        if scale != self.scale || font_size != self.font_size {
             // Shape the text at its physical size.
             self.scale = scale;
+            self.font_size = font_size;
             let metrics = Metrics::new(
-                self.metrics.font_size.to_physical(scale),
-                self.metrics.line_height.to_physical(scale),
+                font_size.to_physical(scale),
+                (font_size * self.line_height).to_physical(scale),
             );
             self.buffer.set_metrics(metrics);
         }

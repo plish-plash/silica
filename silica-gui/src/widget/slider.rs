@@ -19,17 +19,10 @@ pub struct Slider {
 }
 
 impl Slider {
-    pub(super) const MIN_SIZE: Size = Size::new(32, 32);
     /// How far the arrow keys move the value.
     const KEY_STEP: f32 = 0.05;
     /// How far Page Up and Page Down move the value.
     const PAGE_STEP: f32 = 0.2;
-    pub(super) fn style() -> Style {
-        Style {
-            min_size: Self::MIN_SIZE,
-            ..Default::default()
-        }
-    }
     /// A slider widget named `name`, for use with [`NodeBuilder::build_widget`]. Prefer [`create`](Self::create).
     pub fn new<F>(name: &str, vertical: bool, on_changed: F) -> Self
     where
@@ -65,15 +58,17 @@ impl Slider {
         let slider = Self::new(name, vertical, on_changed);
         Self::create_node(gui, slider)
     }
-    /// Creates a detached node for `slider`, drawn on a [`SurfaceRole::TRACK`].
+    /// Creates a detached node for `slider`, drawn on a [`SurfaceRole::TRACK`], at least [`MetricRole::CONTROL_HEIGHT`]
+    /// in each direction.
     pub(super) fn create_node(gui: &mut Gui, slider: Slider) -> WidgetId<Self> {
         NodeBuilder::new()
-            .style(Self::style())
+            .metric_style(MetricStyle::square(MetricRole::CONTROL_HEIGHT))
             .surface(SurfaceRole::TRACK)
             .build_widget(gui, slider)
     }
 
-    fn handle_size(&self, area: &Area) -> i32 {
+    /// The length of the handle along the track. It is at least [`MetricRole::CONTROL_HEIGHT`] in `theme`.
+    fn handle_size(&self, area: &Area, theme: &Theme) -> i32 {
         let track = if self.vertical {
             area.content_rect.size.height
         } else {
@@ -88,7 +83,8 @@ impl Slider {
             };
             (view as f32 / content.max(1) as f32).min(1.0)
         });
-        ((visible * track as f32) as i32).max(Self::MIN_SIZE.height.to_physical(area.scale))
+        let min_length = theme.metric(MetricRole::CONTROL_HEIGHT).unwrap_or(0.0).round() as i32;
+        ((visible * track as f32) as i32).max(min_length.to_physical(area.scale))
     }
 
     /// The value, from 0 to 1. For a scrollbar, the scroll position on its axis.
@@ -142,7 +138,7 @@ impl Widget for Slider {
         let dragging = (input.captured && !input.event.is_primary_up())
             || (state_input.action == InputAction::Block && input.event.is_primary_down());
         if dragging && self.state != ButtonState::Disable {
-            let handle_size = self.handle_size(area);
+            let handle_size = self.handle_size(area, context.theme());
             let rect = area.content_rect;
             let (position, travel) = if self.vertical {
                 (input.pointer.y - rect.origin.y, rect.size.height - handle_size)
@@ -161,7 +157,7 @@ impl Widget for Slider {
     }
     fn draw(&mut self, context: &mut DrawContext) {
         let area = context.area();
-        let handle_size = self.handle_size(area);
+        let handle_size = self.handle_size(area, context.theme());
         let value = self.value();
         let handle_rect = if self.vertical {
             let handle_pos =

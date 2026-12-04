@@ -431,3 +431,31 @@ fn surface_border_is_the_node_border() {
     gui.layout();
     assert_eq!(gui.get_area(panel).unwrap().border, PhysicalSideOffsets::zero());
 }
+
+#[test]
+fn metric_style_comes_from_the_theme() {
+    let mut gui = test_gui();
+    let node = NodeBuilder::new()
+        .metric_style(MetricStyle {
+            padding: Some(MetricRole::FIELD_PADDING),
+            ..MetricStyle::square(MetricRole::CONTROL_HEIGHT)
+        })
+        .build(&mut gui);
+    let control = gui.theme().metric(MetricRole::CONTROL_HEIGHT).unwrap() as i32;
+    let padding = gui.get_style(node).unwrap().padding;
+    assert_ne!(padding, SideOffsets::zero());
+    gui.set_root(node);
+    gui.layout();
+    let measured = gui.get_area(node).unwrap().measured_size;
+    let box_size = PhysicalSize::new(padding.horizontal(), padding.vertical());
+    assert_eq!(measured, PhysicalSize::splat(control) + box_size);
+    // The minimum size is a floor: a larger one in the style wins, a smaller one doesn't.
+    gui.modify_style(node, |style| style.min_size = Size::new(control * 2, 1));
+    gui.layout();
+    let measured = gui.get_area(node).unwrap().measured_size;
+    assert_eq!(measured, PhysicalSize::new(control * 2, control) + box_size);
+    // The padding comes from the theme, so a style change to it doesn't last past the next layout.
+    gui.modify_style(node, |style| style.padding = SideOffsets::zero());
+    gui.layout();
+    assert_eq!(gui.get_style(node).unwrap().padding, padding);
+}

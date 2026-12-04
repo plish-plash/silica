@@ -24,6 +24,7 @@ All keys are required.
 | `texture` | path | The atlas PNG. Every `rect` in the visuals is a rectangle in this image. |
 | `texture_scale` | number | How many atlas pixels make a logical pixel. Images are drawn at their size in the atlas divided by this, times the display scale. An atlas made at twice the logical size (a scale of 2) is sharp on high-resolution screens, and looks the same as one made at 1 on others. |
 | `colors` | map of role names to [colors](#color) | The color roles. |
+| `metrics` | map of role names to [metrics](#metric) | The metric roles: sizes and spacing. |
 | `surfaces` | map of role names to [surfaces](#surface) | The surface roles. |
 | `states` | [state rules](#state-rules) | How the looks of states that visuals don't define are derived. |
 | `visuals` | map of role names to [visuals](#visual) | The visual roles. |
@@ -38,6 +39,21 @@ A theme must define these roles, or roles they fall back to. Apps can use roles 
 | `foreground` | Text, icons and separators, unless a surface or widget sets another foreground for what it draws on, such as a visual's `foreground`. |
 | `accent` | The focus indicator. |
 | `selection` | The background of selected text. |
+
+| Metric role | Used for |
+|---|---|
+| `grid` | The base grid unit that the other metrics should be multiples of. Apps can space their layouts in it. |
+| `control.height` | The height of buttons, text fields and dropdowns, and the size of check boxes, the dropdown arrow and the handles of sliders and scrollbars. |
+| `button.min_width` | The minimum width of a button. |
+| `button.padding` | Side offsets: the space around a button's or dropdown's label. |
+| `field.min_width` | The minimum width of a text field. |
+| `field.padding` | Side offsets: the space between a text field's border and its text. |
+| `caret.width` | The width of a text field's caret. |
+| `tab.gap` | The space between tabs. |
+| `separator.width` | The thickness of a separator. |
+| `font.small`, `font.body`, `font.heading`, `font.title` | The type scale: secondary text, most text (labels, buttons, text fields), section titles, and window or page titles. |
+
+All metrics except `button.padding` and `field.padding` must be one number. Minimum sizes are a floor: an app can make a widget larger, but not smaller.
 
 | Surface role | Used for |
 |---|---|
@@ -61,6 +77,18 @@ A theme must define these roles, or roles they fall back to. Apps can use roles 
 | `arrow.down` | The arrow at the right of a dropdown button, at its size in the atlas, centered. |
 
 Of these, `button`, `checkmark` and `arrow.down` must be defined; the others fall back to `button`.
+
+## Metric
+
+A size in logical pixels, as [side offsets](#side-offsets): one number, or a value for each side for spacing such as padding. Metrics should be multiples of `grid`, except for font sizes and hairlines such as `caret.width`.
+
+```yaml
+metrics:
+  grid: 4
+  control.height: 32
+  field.padding: [3, 5]
+  font.body: 18
+```
 
 ## Surface
 
@@ -179,4 +207,4 @@ A size for each side of a rectangle. Any of:
 
 ## Things the theme doesn't control yet
 
-Sizes and spacing are still hard-coded in the widgets: the button minimum size (128 × 32) and label font size (20), the default label font size (18), the slider minimum size and handle length (32), and tab gaps. The focus indicator is drawn as a ring in the accent color rather than from a visual. ROADMAP Phase 5 moves all of these into the theme.
+The focus indicator is drawn as a ring in the accent color rather than from a visual, and the line height of text is fixed rather than part of the type scale. ROADMAP Phase 5 moves both into the theme.

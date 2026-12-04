@@ -242,7 +242,7 @@ fn build_gui(gui: &mut Gui) -> NodeId {
         .child(save)
         .build(gui);
 
-    let title = LabelBuilder::new("Preferences").font_size(24.0).build(gui);
+    let title = LabelBuilder::new("Preferences").font(MetricRole::FONT_TITLE).build(gui);
     NodeBuilder::new()
         .modify_style(|style| {
             style.direction = Direction::Column;
