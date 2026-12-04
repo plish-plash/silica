@@ -78,7 +78,7 @@ impl<'a> LabelBuilder<'a> {
         self.line_height = line_height;
         self
     }
-    /// Sets a literal text color instead of the theme's foreground color.
+    /// Sets a literal text color instead of the foreground color.
     ///
     /// Avoid this for interface text: it bypasses the theme, and is planned to be removed (ROADMAP Phase 5).
     pub fn color(mut self, color: Rgba) -> Self {
@@ -128,7 +128,8 @@ impl<'a> LabelBuilder<'a> {
     }
 }
 
-/// Text, measured and drawn with the theme's fonts in the theme's foreground color (unless a color is given).
+/// Text, measured and drawn with the theme's fonts in the foreground color where it is drawn (unless a color is given):
+/// the theme's foreground, or what a widget around it set, such as a disabled button's dimmed color.
 ///
 /// The text wraps to the width its node is given. The label's measured size is the size of its text.
 pub struct Label {
@@ -208,7 +209,7 @@ impl Label {
     pub fn set_text(&mut self, text: &str) {
         self.buffer.set_text(text, &self.attrs, Shaping::Advanced, self.align);
     }
-    /// Replaces the text and its color. `None` uses the theme's foreground color.
+    /// Replaces the text and its color. `None` uses the foreground color.
     pub fn set_text_and_color(&mut self, text: &str, color: Option<Rgba>) {
         self.attrs.color_opt = color.map(|color| glyphon::Color(color.into()));
         self.buffer.set_text(text, &self.attrs, Shaping::Advanced, self.align);
@@ -266,7 +267,7 @@ impl Widget for Label {
         let area = context.area();
         let renderer = context.renderer();
         let point = area.content_rect.origin;
-        let default_color = glyphon::Color(renderer.theme().color(Color::Foreground).into());
+        let default_color = glyphon::Color(renderer.foreground().into());
         self.buffer
             .shape_until_scroll(&mut self.font_system.borrow_mut(), false);
         renderer.draw_text([TextArea {

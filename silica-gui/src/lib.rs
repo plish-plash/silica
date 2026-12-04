@@ -23,9 +23,9 @@
 //!   their [`InputContext`] on an [`EventExecutor`], and the host runs them afterwards with [`EventExecutor::execute`].
 //!   Handlers get an [`EventContext`] with mutable access to the [`Gui`] and to app state.
 //! - **Accessibility.** Widgets describe themselves to assistive technology; see [`accessibility`].
-//! - **Theming.** Widgets don't choose colors or images; the [`Theme`] draws them, and colors are semantic
-//!   ([`Color::Foreground`], ...). [`theme::StandardTheme`] (from `silica-theme`) has built-in light and dark themes,
-//!   and loads others from any asset source, without a GPU device.
+//! - **Theming.** Widgets don't choose colors or images: they name roles ([`ColorRole`], [`VisualRole`]), and the
+//!   [`Theme`] (from `silica-theme`) says how each looks. It has built-in light and dark themes, and loads others from
+//!   any asset source, without a GPU device. Widgets draw roles through their [`DrawContext`].
 //!
 //! # Example
 //!
@@ -37,7 +37,7 @@
 //! fn build_gui(gui: &mut Gui) -> NodeId {
 //!     let status = Label::create(gui, "Not saved yet");
 //!     let save = ButtonBuilder::new()
-//!         .button_style(ButtonStyle::Confirm)
+//!         .role(VisualRole::BUTTON_CONFIRM)
 //!         .label(gui, "Save")
 //!         .build(gui, move |mut context| {
 //!             // Runs after input dispatch, with mutable access to the whole GUI.
@@ -67,8 +67,8 @@
 //!
 //! **Setting up:**
 //!
-//! 1. Create a [`Gui`] with a theme. A built-in theme ([`theme::StandardTheme::light`]) needs no files; to bundle a
-//!    theme of your own without files, load it from a `silica_asset::MemorySource`.
+//! 1. Create a [`Gui`] with a theme. A built-in theme ([`Theme::light`]) needs no files; to bundle a theme of your own
+//!    without files, load it from a `silica_asset::MemorySource`.
 //! 2. Create [`GuiResources`](render::GuiResources) with the borrowed device and queue ([`silica_wgpu::Gpu`]) and the
 //!    format of the target the GUI is drawn into. The format may be sRGB or not.
 //! 3. Tell the `Gui` the area it covers ([`Gui::set_area`]) and the scale factor ([`Gui::set_scale_factor`]), and the
@@ -109,8 +109,7 @@ pub mod render;
 mod shortcut;
 #[cfg(test)]
 mod tests;
-/// Themes, which own the appearance of every widget.
-pub mod theme;
+mod theme;
 mod tree;
 mod widget;
 
@@ -120,15 +119,15 @@ use std::{any::Any, marker::PhantomData, rc::Rc};
 pub use glyphon;
 pub use silica_color::*;
 pub use silica_layout::*;
-/// Theme data, re-exported for [`StandardTheme`](theme::StandardTheme) and the theme's value types.
+/// Theme data, re-exported for its value types, such as [`Look`](silica_theme::Look).
 pub use silica_theme;
-pub use silica_theme::FontSystem;
+pub use silica_theme::{ColorRole, FontSystem, Interaction, PartColors, Theme, VisualRole, VisualState};
 use silica_wgpu::{Gpu, Texture, draw::draw_border, wgpu};
 use slotmap::{SecondaryMap, SlotMap, new_key_type};
 
 pub(crate) use crate::events::CurrentWidget;
 use crate::render::{GuiRenderer, ScrollRegion};
-pub use crate::{clipboard::*, context::*, events::*, input::*, shortcut::*, theme::Theme, widget::*};
+pub use crate::{clipboard::*, context::*, events::*, input::*, shortcut::*, widget::*};
 
 new_key_type! {
     /// Identifies a node in a [`Gui`]'s tree.
@@ -214,7 +213,7 @@ struct Popup {
 /// [`needs_redraw`](Self::needs_redraw) at any time: after input, after running events, or after app code changed the
 /// GUI in response to a timer or an async result.
 pub struct Gui {
-    theme: Rc<dyn Theme>,
+    theme: Rc<Theme>,
     nodes: SlotMap<NodeId, Node>,
     parents: SecondaryMap<NodeId, NodeId>,
     children: SecondaryMap<NodeId, Vec<NodeId>>,
@@ -250,7 +249,7 @@ impl Gui {
     ///
     /// This needs no GPU device: the theme's atlas is uploaded the first time the GUI [renders](Self::render). So a
     /// `Gui` can be built, laid out and sent input in tests.
-    pub fn new(theme: Rc<dyn Theme>) -> Self {
+    pub fn new(theme: Rc<Theme>) -> Self {
         let mut nodes = SlotMap::with_key();
         let root = nodes.insert(Node::default());
         Gui {
@@ -296,7 +295,7 @@ impl Gui {
     }
     /// The theme's background color. Hosts clear the frame to this color before rendering.
     pub fn background_color(&self) -> Rgba {
-        self.theme.color(Color::Background)
+        theme::role_color(&self.theme, ColorRole::BACKGROUND)
     }
     /// The root node, which is laid out to fill the area set by [`set_area`](Self::set_area).
     pub fn root(&self) -> NodeId {
@@ -451,7 +450,7 @@ impl Gui {
             return;
         }
         if let Some(background_color) = node.style.background_color {
-            let color = renderer.theme().color(background_color);
+            let color = theme::semantic_color(renderer.theme(), background_color);
             renderer.draw_theme_quad(render::Quad {
                 rect: node.area.background_rect.to_box2d(),
                 uv: GuiRenderer::UV_WHITE,
@@ -459,7 +458,7 @@ impl Gui {
             });
         }
         if let Some(border_color) = node.style.border_color {
-            let color = renderer.theme().color(border_color);
+            let color = theme::semantic_color(renderer.theme(), border_color);
             draw_border(
                 renderer,
                 node.area.background_rect.to_box2d(),
@@ -469,6 +468,8 @@ impl Gui {
             );
         }
         let scroll_count = renderer.scroll.len();
+        // A widget's foreground applies to its children only.
+        let foreground = renderer.foreground;
         if let Some(widget) = node.widget.as_mut() {
             widget.draw(&mut DrawContext::new(renderer, &node.area));
         }
@@ -483,9 +484,9 @@ impl Gui {
         while renderer.scroll.len() > scroll_count {
             renderer.pop_scroll_area();
         }
+        renderer.foreground = foreground;
         if focus == Some(id) {
-            let rect = nodes[id].area.content_rect;
-            renderer.theme().draw_focus_indicator(renderer, rect);
+            renderer.draw_focus_indicator(nodes[id].area.content_rect);
         }
     }
     /// Prepares a frame, outside any render pass: lays out the tree if needed, then records the drawing of the root

@@ -6,7 +6,7 @@
 //! ```
 //!
 //! Themes don't have to use it: a theme is just a `config.yaml`, an atlas and fonts (see the docs of
-//! `silica_theme::StandardTheme`), however they were made. The tool makes the common case easy: a few SVG shapes,
+//! `silica_theme::Theme`), however they were made. The tool makes the common case easy: a few SVG shapes,
 //! recolored for every visual and every theme from a palette that is perceptually uniform.
 //!
 //! # The source file
@@ -27,8 +27,8 @@
 //! - `themes`: a map from names to themes. Each has an `output` (the `config.yaml` to write) and a `config`, which is
 //!   written out as it is except:
 //!   - a map with an `image` key gets that image's `rect` (and `insets`, for a nine-slice) in place of the key;
-//!   - a `colors` map with a `base` color and an `offsets` list name gets a color for each part in the list; its other
-//!     keys override single parts, and `none` makes a part transparent;
+//!   - a `colors` map below the top level (a look's part colors) with a `base` color and an `offsets` list name gets a
+//!     color for each part in the list; its other keys override single parts, and `none` makes a part transparent;
 //!   - palette colors such as `blue 0.47` become hex colors, and other strings, such as hex colors, are kept;
 //!   - `texture_scale` is added after `texture`.
 //!
@@ -520,7 +520,7 @@ impl Resolver<'_> {
                 for (key, value) in entries {
                     match (key.as_str(), value) {
                         ("image", Value::Str(name)) => out.extend(self.image(name)?),
-                        ("colors", Value::Map(colors)) => {
+                        ("colors", Value::Map(colors)) if !top => {
                             out.push((key.clone(), self.colors(colors).map_err(|e| format!("colors: {e}"))?))
                         }
                         _ => out.push((

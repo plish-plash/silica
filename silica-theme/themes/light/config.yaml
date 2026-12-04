@@ -3,62 +3,82 @@
 fonts: [Rubik-Light.ttf]
 texture: atlas.png
 texture_scale: 2.0
-palette:
-  background_color: "#e4e4e4"
-  border_color: "#7a7a7a"
-  gutter_color: "#d7d7d7"
-  text_color: "#0b0b0b"
-  accent_color: "#415f72"
-  accent_background_color: "#96d3fb"
-  highlight_modifier: 1.2
-gutter:
-  rect: { min: [0, 0], max: [32, 32] }
-  insets: 14
-  colors: { fill: "#cacaca", border: "#7a7a7a", highlight: "#ffffff", shadow: "#424242" }
-button:
-  normal:
-    rect: { min: [0, 0], max: [32, 32] }
-    insets: 14
-    colors: { fill: "#cacaca", border: "#7a7a7a", highlight: "#ffffff", shadow: "#424242" }
-  press:
-    rect: { min: [34, 0], max: [66, 32] }
-    insets: 14
-    colors: { fill: "#cacaca", border: "#7a7a7a", highlight: "#ffffff", shadow: "#00000000" }
-button_toggled:
-  normal:
-    rect: { min: [34, 0], max: [66, 32] }
-    insets: 14
-    colors: { fill: "#a1a1a1", border: "#555555", highlight: "#d4d4d4", shadow: "#00000000" }
-button_confirm:
-  normal:
-    rect: { min: [0, 0], max: [32, 32] }
-    insets: 14
-    colors: { fill: "#acd9a6", border: "#678363", highlight: "#d9ffd2", shadow: "#374835" }
-  press:
-    rect: { min: [34, 0], max: [66, 32] }
-    insets: 14
-    colors: { fill: "#acd9a6", border: "#678363", highlight: "#d9ffd2", shadow: "#00000000" }
-button_delete:
-  normal:
-    rect: { min: [0, 0], max: [32, 32] }
-    insets: 14
-    colors: { fill: "#fcb4bd", border: "#996c72", highlight: "#ffe4ee", shadow: "#553a3d" }
-  press:
-    rect: { min: [34, 0], max: [66, 32] }
-    insets: 14
-    colors: { fill: "#fcb4bd", border: "#996c72", highlight: "#ffe4ee", shadow: "#00000000" }
-tab:
-  normal:
-    rect: { min: [34, 34], max: [66, 66] }
-    insets: [18, 14, 10, 14]
-    colors: { fill: "#cacaca", border: "#7a7a7a", highlight: "#ffffff", shadow: "#424242" }
-tab_active:
-  rect: { min: [68, 34], max: [100, 66] }
-  insets: [18, 14, 10, 14]
-  colors: { fill: "#e4e4e4", border: "#7a7a7a", highlight: "#ffffff", shadow: "#424242" }
-checkmark:
-  rect: { min: [68, 0], max: [100, 32] }
-  colors: { fill: "#0b0b0b" }
-dropdown_arrow:
-  rect: { min: [0, 34], max: [32, 66] }
-  colors: { fill: "#0b0b0b" }
+colors:
+  background: "#e4e4e4"
+  foreground: "#0b0b0b"
+  border: "#7a7a7a"
+  gutter: "#d7d7d7"
+  accent: "#415f72"
+  selection: "#96d3fb"
+states:
+  hover: { multiply: 1.2 }
+  press: { multiply: 0.9 }
+  disabled: { opacity: 0.5 }
+visuals:
+  button:
+    normal:
+      rect: { min: [0, 0], max: [32, 32] }
+      insets: 14
+      colors: { fill: "#cacaca", border: "#7a7a7a", highlight: "#ffffff", shadow: "#424242" }
+    press:
+      rect: { min: [34, 0], max: [66, 32] }
+      insets: 14
+      colors: { fill: "#cacaca", border: "#7a7a7a", highlight: "#ffffff", shadow: "#00000000" }
+    toggled:
+      rect: { min: [34, 0], max: [66, 32] }
+      insets: 14
+      colors: { fill: "#a1a1a1", border: "#555555", highlight: "#d4d4d4", shadow: "#00000000" }
+  button.confirm:
+    normal:
+      rect: { min: [0, 0], max: [32, 32] }
+      insets: 14
+      colors: { fill: "#acd9a6", border: "#678363", highlight: "#d9ffd2", shadow: "#374835" }
+    press:
+      rect: { min: [34, 0], max: [66, 32] }
+      insets: 14
+      colors: { fill: "#acd9a6", border: "#678363", highlight: "#d9ffd2", shadow: "#00000000" }
+  button.delete:
+    normal:
+      rect: { min: [0, 0], max: [32, 32] }
+      insets: 14
+      colors: { fill: "#fcb4bd", border: "#996c72", highlight: "#ffe4ee", shadow: "#553a3d" }
+    press:
+      rect: { min: [34, 0], max: [66, 32] }
+      insets: 14
+      colors: { fill: "#fcb4bd", border: "#996c72", highlight: "#ffe4ee", shadow: "#00000000" }
+  button.default:
+    normal:
+      rect: { min: [0, 0], max: [32, 32] }
+      insets: 14
+      colors: { fill: "#96d3fb", border: "#598099", highlight: "#beffff", shadow: "#2f4554" }
+    press:
+      rect: { min: [34, 0], max: [66, 32] }
+      insets: 14
+      colors: { fill: "#96d3fb", border: "#598099", highlight: "#beffff", shadow: "#00000000" }
+  button.flat:
+    normal: { color: "#e4e4e4" }
+    hover: { color: "#96d3fb" }
+    press: { color: "#96d3fb" }
+  button.tab:
+    normal:
+      rect: { min: [34, 34], max: [66, 66] }
+      insets: [18, 14, 10, 14]
+      colors: { fill: "#cacaca", border: "#7a7a7a", highlight: "#ffffff", shadow: "#424242" }
+    toggled:
+      rect: { min: [68, 34], max: [100, 66] }
+      insets: [18, 14, 10, 14]
+      colors: { fill: "#e4e4e4", border: "#7a7a7a", highlight: "#ffffff", shadow: "#424242" }
+    toggled_hover:
+      rect: { min: [68, 34], max: [100, 66] }
+      insets: [18, 14, 10, 14]
+      colors: { fill: "#e4e4e4", border: "#7a7a7a", highlight: "#ffffff", shadow: "#424242" }
+    toggled_press:
+      rect: { min: [68, 34], max: [100, 66] }
+      insets: [18, 14, 10, 14]
+      colors: { fill: "#e4e4e4", border: "#7a7a7a", highlight: "#ffffff", shadow: "#424242" }
+  checkmark:
+    normal:
+      rect: { min: [68, 0], max: [100, 32] }
+  arrow.down:
+    normal:
+      rect: { min: [0, 34], max: [32, 66] }

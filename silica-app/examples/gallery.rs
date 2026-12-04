@@ -10,7 +10,7 @@
 //! For a more realistic app, see the `settings` example.
 
 use silica_app::{Window, run};
-use silica_gui::{theme::StandardTheme, *};
+use silica_gui::*;
 
 /// The dropdown's options. A dropdown can hold any `Clone` type, and its handler receives the selected value.
 #[derive(Clone)]
@@ -58,7 +58,7 @@ fn build_gui(gui: &mut Gui) -> NodeId {
                 .child(
                     ButtonBuilder::new()
                         .modify_style(|style| style.grow = true)
-                        .button_style(ButtonStyle::Confirm)
+                        .role(VisualRole::BUTTON_CONFIRM)
                         .label(gui, "Confirm Button")
                         .build(gui, move |mut context| {
                             label.set_text(context.gui(), "Pressed Confirm Button");
@@ -67,11 +67,33 @@ fn build_gui(gui: &mut Gui) -> NodeId {
                 .child(
                     ButtonBuilder::new()
                         .modify_style(|style| style.grow = true)
-                        .button_style(ButtonStyle::Delete)
+                        .role(VisualRole::BUTTON_DELETE)
                         .label(gui, "Delete Button")
                         .build(gui, move |mut context| {
                             label.set_text(context.gui(), "Pressed Delete Button");
                         }),
+                )
+                .build(gui),
+        )
+        // The default button (the one Enter triggers in a dialog), and a disabled button, whose label is dimmed.
+        .child(
+            NodeBuilder::new()
+                .modify_style(|style| style.gap = 16)
+                .child(
+                    ButtonBuilder::new()
+                        .modify_style(|style| style.grow = true)
+                        .role(VisualRole::BUTTON_DEFAULT)
+                        .label(gui, "Default Button")
+                        .build(gui, move |mut context| {
+                            label.set_text(context.gui(), "Pressed Default Button");
+                        }),
+                )
+                .child(
+                    ButtonBuilder::new()
+                        .modify_style(|style| style.grow = true)
+                        .enabled(false)
+                        .label(gui, "Disabled Button")
+                        .build(gui, |_| {}),
                 )
                 .build(gui),
         )
@@ -158,5 +180,5 @@ fn build_gui(gui: &mut Gui) -> NodeId {
 
 fn main() {
     let window_attributes = Window::default_attributes().with_title("Gallery Example");
-    run(window_attributes, StandardTheme::light(), (), build_gui);
+    run(window_attributes, Theme::light(), (), build_gui);
 }

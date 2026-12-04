@@ -12,11 +12,11 @@
 //!
 //! ```no_run
 //! use silica_app::{Window, run};
-//! use silica_gui::{theme::StandardTheme, *};
+//! use silica_gui::*;
 //!
 //! fn main() {
 //!     let window_attributes = Window::default_attributes().with_title("Hello");
-//!     run(window_attributes, StandardTheme::light(), (), |gui| {
+//!     run(window_attributes, Theme::light(), (), |gui| {
 //!         let label = Label::create(gui, "Hello, world!");
 //!         NodeBuilder::new()
 //!             .modify_style(|style| style.padding = SideOffsets::new_all_same(16))
@@ -46,9 +46,8 @@ pub use crate::{clipboard::*, input::*};
 /// Opens a window with `window_attributes` that shows a GUI, and runs until the window is closed or a handler calls
 /// [`Gui::request_exit`].
 ///
-/// The GUI is drawn with `theme`, usually a built-in one such as
-/// [`StandardTheme::light`](silica_gui::theme::StandardTheme::light). `state` is the app state, which event handlers
-/// reach with [`EventContext::app`](silica_gui::EventContext::app); pass `()` if the app has none. `build` builds the
+/// The GUI is drawn with `theme`, usually a built-in one such as [`Theme::light`](silica_gui::Theme::light). `state` is
+/// the app state, which event handlers reach with [`EventContext::app`](silica_gui::EventContext::app); pass `()` if the app has none. `build` builds the
 /// tree and returns the root node.
 ///
 /// Frames are drawn only when something changed, not continuously.
@@ -56,9 +55,8 @@ pub use crate::{clipboard::*, input::*};
 /// # Panics
 ///
 /// Panics if the event loop, the window or the GPU device can't be created.
-pub fn run<T, A, F>(window_attributes: WindowAttributes, theme: T, state: A, build: F)
+pub fn run<A, F>(window_attributes: WindowAttributes, theme: Theme, state: A, build: F)
 where
-    T: Theme + 'static,
     A: 'static,
     F: FnOnce(&mut Gui) -> NodeId + 'static,
 {

@@ -1,250 +1,116 @@
+//! Drawing the theme's roles.
+//!
+//! The theme itself is data ([`Theme`], from `silica-theme`): colors and visuals named by roles. The renderer draws
+//! them, so widgets never choose colors or images themselves.
+
 use euclid::{Box2D, SideOffsets2D};
-use silica_asset::Image;
-pub use silica_theme::StandardTheme;
-use silica_theme::{AtlasImage, ButtonVisual, NineSliceRect, Palette, PartColors};
+use silica_theme::{AtlasRect, Look, Shape, Tint};
 use silica_wgpu::{Uv, draw::*};
 
 use crate::{
-    Color, FontSystem, Physical, PhysicalRect, Rgba, ToPhysical,
-    render::{GuiRenderer, Quad, TemplateQuad},
-    widget::{ButtonState, ButtonStyle},
+    Color, ColorRole, PartColors, Physical, PhysicalRect, Rgba, Theme, ToPhysical, VisualRole, VisualState,
+    render::{GuiRenderer, TemplateQuad},
 };
 
-/// Draws widgets and resolves semantic colors. A [`Gui`](crate::Gui) has one theme, shared by every widget.
-///
-/// Silica provides [`StandardTheme`] (from `silica-theme`), which is loaded from files. ARCHITECTURE.md plans to
-/// replace the widget-specific methods here with typed roles, so that new widgets don't need new methods (ROADMAP Phase
-/// 5).
-pub trait Theme {
-    /// The fonts that labels are measured and drawn with.
-    fn font_system(&self) -> &FontSystem;
-    /// The atlas of template images that [`GuiRenderer::draw_template`] draws from. The renderer uploads it to a
-    /// texture the first time the [`Gui`](crate::Gui) renders, so a theme needs no GPU device.
-    fn atlas(&self) -> &Image;
-    /// The color for a semantic color. [`Color::Custom`] returns its own value.
-    fn color(&self, color: Color) -> Rgba;
-    /// The color of a button's text and icons in `state`. Not used by the built-in widgets yet.
-    fn button_foreground_color(&self, state: ButtonState) -> Rgba;
-    /// Draws a recessed track, such as behind a slider. Not used by the built-in widgets yet.
-    fn draw_gutter(&self, renderer: &mut GuiRenderer, rect: PhysicalRect);
-    /// Draws the arrow of a dropdown button, centered in `rect`.
-    fn draw_dropdown_arrow(&self, renderer: &mut GuiRenderer, rect: PhysicalRect);
-    /// Draws the frame and background of a text field, filling `rect`.
-    fn draw_text_field(&self, renderer: &mut GuiRenderer, rect: PhysicalRect);
-    /// Draws the highlight behind selected text, filling `rect`.
-    fn draw_text_selection(&self, renderer: &mut GuiRenderer, rect: PhysicalRect);
-    /// Draws a text field's caret, filling `rect`.
-    fn draw_caret(&self, renderer: &mut GuiRenderer, rect: PhysicalRect);
-    /// Draws the indicator that the widget in `rect` has keyboard focus, after the widget and its children.
-    fn draw_focus_indicator(&self, renderer: &mut GuiRenderer, rect: PhysicalRect);
-    /// Draws a button-like widget filling `rect`, for its style, toggled state and interaction state.
-    fn draw_button(
-        &self,
-        renderer: &mut GuiRenderer,
-        rect: PhysicalRect,
-        style: ButtonStyle,
-        toggled: bool,
-        state: ButtonState,
-    );
+/// The color of `role` in `theme`, or transparent, with a warning, if the theme defines neither it nor a role it falls
+/// back to. Built-in roles are always defined; an app's own roles are checked when themes support role sets (ROADMAP
+/// Phase 5).
+pub(crate) fn role_color(theme: &Theme, role: ColorRole) -> Rgba {
+    theme.color(role).unwrap_or_else(|| {
+        log::warn!("the theme has no color for {role:?}");
+        Rgba::NONE
+    })
 }
 
-/// How many times larger than in the atlas the theme's images are drawn: the renderer's scale divided by the atlas's.
-fn image_scale(theme: &StandardTheme, renderer: &GuiRenderer) -> f32 {
-    renderer.scale().get() / theme.texture_scale()
-}
-
-/// Draws a nine-slice from the atlas over `rect`, with its parts in `colors`.
-fn draw_nine_slice(
-    theme: &StandardTheme,
-    renderer: &mut GuiRenderer,
-    nine_slice: &NineSliceRect,
-    rect: Box2D<i32, Physical>,
-    colors: PartColors,
-) {
-    let insets = nine_slice.insets;
-    let insets = SideOffsets2D::new(insets.top, insets.right, insets.bottom, insets.left);
-    NineSlice::new(theme.atlas().size().cast_unit(), nine_slice.rect.cast_unit(), insets)
-        .scaled(image_scale(theme, renderer))
-        .draw(renderer, rect, colors);
-}
-
-fn state_color(palette: &Palette, color: Rgba, state: ButtonState) -> Rgba {
-    match state {
-        ButtonState::Normal => color,
-        ButtonState::Hover => color * palette.highlight_modifier,
-        ButtonState::Press => color * 0.9,
-        ButtonState::Disable => color.mul_alpha(0.5),
-    }
-}
-
-/// Draws `image` from the atlas at its own size in logical pixels, centered in `rect`.
-fn draw_centered_image(
-    theme: &StandardTheme,
-    renderer: &mut GuiRenderer,
-    image: &AtlasImage,
-    rect: Box2D<i32, Physical>,
-) {
-    let image_scale = image_scale(theme, renderer);
-    let size = (image.rect.size().to_f32() * image_scale).round().to_i32().cast_unit();
-    let atlas_size = theme.atlas().size().cast_unit();
-    let mut uv = Uv::normalize(image.rect.cast_unit(), atlas_size);
-    if image_scale > 1.0 {
-        uv = half_texel_inside(uv, atlas_size);
-    }
-    renderer.draw_template(TemplateQuad {
-        rect: Box2D::from_origin_and_size(rect.center() - (size / 2), size),
-        uv,
-        colors: image.colors,
-    });
-}
-
-fn draw_button_visual(
-    theme: &StandardTheme,
-    visual: &ButtonVisual,
-    renderer: &mut GuiRenderer,
-    rect: Box2D<i32, Physical>,
-    state: ButtonState,
-) {
-    let draw_with_fallback = |renderer: &mut GuiRenderer, ns: Option<&NineSliceRect>| {
-        if let Some(ns) = ns {
-            draw_nine_slice(theme, renderer, ns, rect, ns.colors);
-        } else {
-            let colors = visual
-                .normal
-                .colors
-                .map(|color| state_color(theme.palette(), color, state));
-            draw_nine_slice(theme, renderer, &visual.normal, rect, colors);
-        }
+/// The color of a semantic [`Color`] in `theme`.
+pub(crate) fn semantic_color(theme: &Theme, color: Color) -> Rgba {
+    let role = match color {
+        Color::Background => ColorRole::BACKGROUND,
+        Color::Foreground => ColorRole::FOREGROUND,
+        Color::Border => ColorRole::BORDER,
+        Color::Gutter => ColorRole::GUTTER,
+        Color::Accent => ColorRole::ACCENT,
+        Color::Custom(rgba) => return rgba,
     };
-    match state {
-        ButtonState::Normal => draw_nine_slice(theme, renderer, &visual.normal, rect, visual.normal.colors),
-        ButtonState::Hover => draw_with_fallback(renderer, visual.hover.as_ref()),
-        ButtonState::Press => draw_with_fallback(renderer, visual.press.as_ref()),
-        ButtonState::Disable => draw_with_fallback(renderer, visual.disable.as_ref()),
-    }
+    role_color(theme, role)
 }
 
-impl Theme for StandardTheme {
-    fn font_system(&self) -> &FontSystem {
-        StandardTheme::font_system(self)
+impl GuiRenderer<'_> {
+    /// The color the theme gives `role`. A role the theme doesn't define is transparent, and logs a warning.
+    pub fn color(&self, role: ColorRole) -> Rgba {
+        role_color(&self.theme, role)
     }
-    fn atlas(&self) -> &Image {
-        StandardTheme::atlas(self)
+    /// Draws `role` in `state` over `rect`: a nine-slice is stretched over it, an icon is drawn at its own size in its
+    /// center, and a fill covers it. Parts without colors are drawn in the current foreground color.
+    ///
+    /// Returns the foreground color for what is drawn on it, such as a button's label: the look's foreground, or the
+    /// current one, faded like the look in a derived state. A role the theme doesn't define draws nothing, logs a
+    /// warning, and returns the current foreground.
+    pub fn draw_visual(&mut self, role: VisualRole, state: VisualState, rect: PhysicalRect) -> Rgba {
+        let Some((look, tint)) = self.theme.look(role, state) else {
+            log::warn!("the theme has no visual for {role:?}");
+            return self.foreground;
+        };
+        let foreground = tint.apply_opacity(look.foreground.unwrap_or(self.foreground));
+        self.draw_look(&look, tint, rect.to_box2d());
+        foreground
     }
-    fn color(&self, color: Color) -> Rgba {
-        let palette = self.palette();
-        match color {
-            Color::Background => palette.background_color,
-            Color::Border => palette.border_color,
-            Color::Gutter => palette.gutter_color,
-            Color::Accent => palette.accent_color,
-            Color::Foreground => palette.text_color,
-            Color::Custom(rgba) => rgba,
+    fn draw_look(&mut self, look: &Look, tint: Tint, rect: Box2D<i32, Physical>) {
+        let colors = look
+            .colors
+            .unwrap_or(PartColors::splat(self.foreground))
+            .map(|color| tint.apply(color));
+        match look.shape {
+            Shape::Fill => self.draw_theme_quad(crate::render::Quad {
+                rect,
+                uv: GuiRenderer::UV_WHITE,
+                color: colors.fill,
+            }),
+            Shape::Image {
+                rect: image,
+                insets: Some(insets),
+            } => {
+                let insets = SideOffsets2D::new(insets.top, insets.right, insets.bottom, insets.left);
+                NineSlice::new(self.theme.atlas().size().cast_unit(), image.cast_unit(), insets)
+                    .scaled(self.image_scale())
+                    .draw(self, rect, colors);
+            }
+            Shape::Image {
+                rect: image,
+                insets: None,
+            } => self.draw_centered_image(image, rect, colors),
         }
     }
-    fn button_foreground_color(&self, state: ButtonState) -> Rgba {
-        state_color(self.palette(), self.palette().text_color, state)
+    /// How many times larger than in the atlas the theme's images are drawn: the scale divided by the atlas's.
+    fn image_scale(&self) -> f32 {
+        self.scale().get() / self.theme.texture_scale()
     }
-    fn draw_text_field(&self, renderer: &mut GuiRenderer, rect: PhysicalRect) {
-        // A flat fill in the gutter color inside a 1-pixel border, so that it doesn't look like a button. The theme
-        // format has no text field visual yet (ROADMAP Phase 5).
-        let palette = self.palette();
-        renderer.draw_theme_quad(Quad {
-            rect: rect.to_box2d(),
-            uv: GuiRenderer::UV_WHITE,
-            color: palette.gutter_color,
+    /// Draws `image` from the atlas at its own size in logical pixels, centered in `rect`.
+    fn draw_centered_image(&mut self, image: AtlasRect, rect: Box2D<i32, Physical>, colors: PartColors) {
+        let image_scale = self.image_scale();
+        let size = (image.size().to_f32() * image_scale).round().to_i32().cast_unit();
+        let atlas_size = self.theme.atlas().size().cast_unit();
+        let mut uv = Uv::normalize(image.cast_unit(), atlas_size);
+        if image_scale > 1.0 {
+            uv = half_texel_inside(uv, atlas_size);
+        }
+        self.draw_template(TemplateQuad {
+            rect: Box2D::from_origin_and_size(rect.center() - (size / 2), size),
+            uv,
+            colors,
         });
-        let width = 1.to_physical(renderer.scale());
+    }
+    /// Draws the indicator that the widget in `rect` has keyboard focus: a ring in the accent color just outside it.
+    /// Themes have no focus visual yet (ROADMAP Phase 5).
+    pub(crate) fn draw_focus_indicator(&mut self, rect: PhysicalRect) {
+        let width = 2.to_physical(self.scale());
+        let color = self.color(ColorRole::ACCENT);
         draw_border(
-            renderer,
-            rect.to_box2d().inner_box(SideOffsets2D::new_all_same(width)),
-            SideOffsets2D::new_all_same(width),
-            GuiRenderer::UV_WHITE,
-            palette.border_color,
-        );
-    }
-    fn draw_text_selection(&self, renderer: &mut GuiRenderer, rect: PhysicalRect) {
-        renderer.draw_theme_quad(Quad {
-            rect: rect.to_box2d(),
-            uv: GuiRenderer::UV_WHITE,
-            color: self.palette().accent_background_color,
-        });
-    }
-    fn draw_caret(&self, renderer: &mut GuiRenderer, rect: PhysicalRect) {
-        renderer.draw_theme_quad(Quad {
-            rect: rect.to_box2d(),
-            uv: GuiRenderer::UV_WHITE,
-            color: self.palette().text_color,
-        });
-    }
-    fn draw_focus_indicator(&self, renderer: &mut GuiRenderer, rect: PhysicalRect) {
-        // A ring in the accent color just outside the widget. The theme format has no focus visual yet (ROADMAP
-        // Phase 5).
-        let width = 2.to_physical(renderer.scale());
-        let color = self.palette().accent_color;
-        draw_border(
-            renderer,
+            self,
             rect.to_box2d(),
             SideOffsets2D::new_all_same(width),
             GuiRenderer::UV_WHITE,
             color,
         );
-    }
-    fn draw_dropdown_arrow(&self, renderer: &mut GuiRenderer, rect: PhysicalRect) {
-        draw_centered_image(self, renderer, self.dropdown_arrow(), rect.to_box2d());
-    }
-    fn draw_gutter(&self, renderer: &mut GuiRenderer, rect: PhysicalRect) {
-        let gutter = self.gutter();
-        draw_nine_slice(self, renderer, gutter, rect.to_box2d(), gutter.colors);
-    }
-    fn draw_button(
-        &self,
-        renderer: &mut GuiRenderer,
-        rect: PhysicalRect,
-        style: ButtonStyle,
-        toggled: bool,
-        state: ButtonState,
-    ) {
-        let rect = rect.to_box2d();
-        match style {
-            ButtonStyle::Normal => {
-                if toggled {
-                    draw_button_visual(self, self.button_toggled(), renderer, rect, state);
-                } else {
-                    draw_button_visual(self, self.button(), renderer, rect, state);
-                }
-            }
-            ButtonStyle::Confirm => draw_button_visual(self, self.button_confirm(), renderer, rect, state),
-            ButtonStyle::Delete => draw_button_visual(self, self.button_delete(), renderer, rect, state),
-            ButtonStyle::Flat => {
-                let palette = self.palette();
-                let color = if state == ButtonState::Hover || state == ButtonState::Press {
-                    state_color(palette, palette.accent_background_color, state)
-                } else {
-                    palette.background_color
-                };
-                renderer.draw_theme_quad(Quad {
-                    rect,
-                    uv: GuiRenderer::UV_WHITE,
-                    color,
-                });
-            }
-            ButtonStyle::Tab => {
-                if toggled {
-                    let tab = self.tab_active();
-                    draw_nine_slice(self, renderer, tab, rect, tab.colors);
-                } else {
-                    draw_button_visual(self, self.tab(), renderer, rect, state);
-                }
-            }
-            ButtonStyle::Checkbox => {
-                if toggled {
-                    draw_button_visual(self, self.button_toggled(), renderer, rect, state);
-                    draw_centered_image(self, renderer, self.checkmark(), rect);
-                } else {
-                    draw_button_visual(self, self.button(), renderer, rect, state);
-                }
-            }
-        };
     }
 }

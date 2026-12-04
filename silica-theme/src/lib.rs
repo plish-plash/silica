@@ -1,49 +1,51 @@
-//! Theme data for silica: the palette, the images in the theme's atlas, and the fonts, loaded from any
-//! [`AssetSource`].
+//! Theme data for silica: colors and visuals named by typed roles, the template images in the theme's atlas, and the
+//! fonts, loaded from any [`AssetSource`].
+//!
+//! UI code names what things are for, with roles such as [`ColorRole::ACCENT`] or [`VisualRole::BUTTON_DELETE`], and
+//! the [`Theme`] decides how each looks. A role the theme doesn't define falls back along its name: an app's
+//! `button.publish` looks like `button` until a theme defines it. Visual roles have a [`Look`] for each
+//! [`VisualState`], and the theme derives the states it doesn't define from the normal look (see [`StateRules`]).
 //!
 //! This crate has no GPU types, so a theme can be loaded (and a `silica_gui::Gui` built with it) without a wgpu
-//! device, for example in tests. `silica-gui` uploads the atlas when it first renders and draws the widgets. It depends
+//! device, for example in tests. `silica-gui` uploads the atlas when it first renders and draws the roles. It depends
 //! on `silica-asset` (for loading) and `silica-color`.
 //!
-//! The theme format is described in the docs of [`StandardTheme`]. It will be replaced when themes move to typed roles
-//! (ARCHITECTURE.md, Theming, and ROADMAP Phase 5).
-//!
-//! The light and dark themes are built in ([`StandardTheme::light`], [`StandardTheme::dark`]): they are embedded in the
-//! program, so apps need no theme files and nothing is read from the system. Their files are in this crate's `themes`
-//! directory.
+//! The theme format is described in the docs of [`Theme`]. The light and dark themes are built in ([`Theme::light`],
+//! [`Theme::dark`]): they are embedded in the program, so apps need no theme files and nothing is read from the system.
+//! Their files are in this crate's `themes` directory.
 //!
 //! # Example
 //!
 //! ```no_run
 //! use silica_asset::DirectorySource;
-//! use silica_theme::StandardTheme;
+//! use silica_theme::{ColorRole, Theme};
 //!
-//! let built_in = StandardTheme::light();
-//! println!("background: {:?}", built_in.palette().background_color);
+//! let built_in = Theme::light();
+//! println!("background: {:?}", built_in.color(ColorRole::BACKGROUND));
 //! // A theme of the app's own, from a directory.
-//! let custom = StandardTheme::load(&mut DirectorySource::new("assets/theme".into()))?;
+//! let custom = Theme::load(&mut DirectorySource::new("assets/theme".into()))?;
 //! # Ok::<(), silica_asset::AssetError>(())
 //! ```
 
 #![warn(missing_docs)]
 
+mod roles;
+
 use std::{
     cell::RefCell,
+    collections::HashMap,
     io::{Error as IoError, ErrorKind},
     rc::Rc,
 };
 
 /// The text library whose font system [`FontSystem`] wraps. It is the one `glyphon` uses.
 pub use cosmic_text;
-use euclid::{Box2D, SideOffsets2D};
+use euclid::SideOffsets2D;
 use serde::{Deserialize, Deserializer, de::Error as _};
 use silica_asset::{AssetError, AssetSource, Image, MemorySource};
 use silica_color::Rgba;
 
-/// A rectangle in a theme's atlas, in pixels: `min` is inclusive and `max` exclusive.
-pub type AtlasRect = Box2D<u32, Image>;
-/// The size of a nine-slice's corners on each side, in atlas pixels.
-pub type AtlasInsets = SideOffsets2D<u32, Image>;
+pub use crate::roles::*;
 
 /// Deserializes side offsets (such as a nine-slice's insets) from any of:
 ///
@@ -136,155 +138,89 @@ impl FontSystem {
     }
 }
 
-/// The theme's colors. See the format description on [`StandardTheme`] for what each is used for.
-#[derive(Clone, Debug, Deserialize)]
-#[allow(missing_docs)]
-pub struct Palette {
-    pub background_color: Rgba,
-    pub border_color: Rgba,
-    pub gutter_color: Rgba,
-    pub text_color: Rgba,
-    pub accent_color: Rgba,
-    pub accent_background_color: Rgba,
-    /// How much brighter a hovered button is when its visual has no `hover` image: red, green and blue are multiplied
-    /// by this.
-    pub highlight_modifier: f32,
+/// The looks of a visual role in `config.yaml`. format.md documents this format: keep it in sync.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct VisualConfig {
+    normal: LookConfig,
+    hover: Option<LookConfig>,
+    press: Option<LookConfig>,
+    disabled: Option<LookConfig>,
+    toggled: Option<LookConfig>,
+    toggled_hover: Option<LookConfig>,
+    toggled_press: Option<LookConfig>,
+    toggled_disabled: Option<LookConfig>,
 }
 
-fn transparent() -> Rgba {
-    Rgba::NONE
+fn some_side_offsets<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<AtlasInsets>, D::Error> {
+    side_offsets(deserializer).map(Some)
 }
 
-/// The colors of the parts of a template image.
-///
-/// Every image in a theme's atlas is a template: each of its channels holds how much of one part covers each pixel,
-/// without the part's color. Red is the fill, green the border, blue the highlight and alpha the shadow, and the parts
-/// don't overlap, so together they add up to the image's coverage. The image is drawn by painting each part with its
-/// color. A part without a color isn't drawn.
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
-pub struct PartColors {
-    /// The red channel: the body of a button, or the whole of a single-color image such as an icon.
-    #[serde(default = "transparent")]
-    pub fill: Rgba,
-    /// The green channel: the outline.
-    #[serde(default = "transparent")]
-    pub border: Rgba,
-    /// The blue channel: the light edge.
-    #[serde(default = "transparent")]
-    pub highlight: Rgba,
-    /// The alpha channel: the dark edge.
-    #[serde(default = "transparent")]
-    pub shadow: Rgba,
+/// A look in `config.yaml`: an image (`rect`, with `insets` for a nine-slice), or a solid `color`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LookConfig {
+    rect: Option<AtlasRect>,
+    #[serde(default, deserialize_with = "some_side_offsets")]
+    insets: Option<AtlasInsets>,
+    colors: Option<PartColors>,
+    color: Option<Rgba>,
+    foreground: Option<Rgba>,
 }
 
-impl PartColors {
-    /// Every part in `color`.
-    pub const fn splat(color: Rgba) -> Self {
-        PartColors {
-            fill: color,
-            border: color,
-            highlight: color,
-            shadow: color,
+impl LookConfig {
+    fn into_look(self) -> Result<Look, &'static str> {
+        let LookConfig {
+            rect,
+            insets,
+            colors,
+            color,
+            foreground,
+        } = self;
+        match (rect, color) {
+            (Some(rect), None) => Ok(Look {
+                shape: Shape::Image { rect, insets },
+                colors,
+                foreground,
+            }),
+            (None, Some(color)) if insets.is_none() && colors.is_none() => Ok(Look {
+                shape: Shape::Fill,
+                colors: Some(PartColors {
+                    fill: color,
+                    ..PartColors::splat(Rgba::NONE)
+                }),
+                foreground,
+            }),
+            _ => Err("a look has either a rect (with optional insets and colors) or a color"),
         }
-    }
-    /// The colors with `f` applied to each.
-    pub fn map(self, f: impl Fn(Rgba) -> Rgba) -> Self {
-        PartColors {
-            fill: f(self.fill),
-            border: f(self.border),
-            highlight: f(self.highlight),
-            shadow: f(self.shadow),
-        }
-    }
-}
-
-/// An image in the atlas, drawn at its own size, and the colors of its parts.
-#[derive(Clone, Copy, Debug, Deserialize)]
-pub struct AtlasImage {
-    /// Where the image is in the atlas.
-    pub rect: AtlasRect,
-    /// The colors its parts are drawn in.
-    pub colors: PartColors,
-}
-
-/// An image in the atlas that stretches to any size without stretching its corners, and the colors of its parts.
-#[derive(Clone, Copy, Debug, Deserialize)]
-pub struct NineSliceRect {
-    /// The whole image.
-    pub rect: AtlasRect,
-    /// The size of the corners on each side.
-    #[serde(deserialize_with = "side_offsets")]
-    pub insets: AtlasInsets,
-    /// The colors its parts are drawn in.
-    pub colors: PartColors,
-}
-
-/// A nine-slice for each state of a button-like widget. A missing state is drawn by tinting `normal` (see the format
-/// description on [`StandardTheme`]).
-#[derive(Clone, Copy, Debug, Deserialize)]
-pub struct ButtonVisual {
-    /// Enabled, with the pointer elsewhere.
-    pub normal: NineSliceRect,
-    /// The pointer is over the button.
-    pub hover: Option<NineSliceRect>,
-    /// The button is being pressed.
-    pub press: Option<NineSliceRect>,
-    /// The button is disabled.
-    pub disable: Option<NineSliceRect>,
-}
-
-impl ButtonVisual {
-    fn rects(&self) -> impl Iterator<Item = &NineSliceRect> {
-        [
-            Some(&self.normal),
-            self.hover.as_ref(),
-            self.press.as_ref(),
-            self.disable.as_ref(),
-        ]
-        .into_iter()
-        .flatten()
     }
 }
 
 /// The contents of `config.yaml`. format.md documents this format: keep it in sync.
 #[derive(Deserialize)]
-struct StandardThemeConfig {
+#[serde(deny_unknown_fields)]
+struct ThemeConfig {
     fonts: Vec<String>,
     texture: String,
     texture_scale: f32,
-    palette: Palette,
-    gutter: NineSliceRect,
-    button: ButtonVisual,
-    button_toggled: ButtonVisual,
-    button_confirm: Option<ButtonVisual>,
-    button_delete: Option<ButtonVisual>,
-    tab: ButtonVisual,
-    tab_active: NineSliceRect,
-    checkmark: AtlasImage,
-    dropdown_arrow: AtlasImage,
+    colors: HashMap<String, Rgba>,
+    states: StateRules,
+    visuals: HashMap<String, VisualConfig>,
 }
 
-/// The theme silica provides: a palette, nine-slice images from an atlas, and fonts, loaded from a theme directory
-/// with [`load`](Self::load).
+/// A theme: colors and visuals for roles, the atlas their images come from, and fonts.
 ///
-/// This is only data. `silica-gui` implements its `Theme` trait for it, which is what draws the widgets.
+/// A theme is only data. `silica-gui` draws its roles. Load one with [`load`](Self::load), or use a built-in one.
 ///
-/// The format of the theme directory follows.
+/// The format of a theme follows.
 #[doc = include_str!("format.md")]
-pub struct StandardTheme {
+pub struct Theme {
     font_system: FontSystem,
     atlas: Image,
     texture_scale: f32,
-    palette: Palette,
-    gutter: NineSliceRect,
-    button: ButtonVisual,
-    button_toggled: ButtonVisual,
-    button_confirm: ButtonVisual,
-    button_delete: ButtonVisual,
-    tab: ButtonVisual,
-    tab_active: NineSliceRect,
-    checkmark: AtlasImage,
-    dropdown_arrow: AtlasImage,
+    colors: HashMap<String, Rgba>,
+    states: StateRules,
+    visuals: HashMap<String, Visual>,
 }
 
 /// The font of the built-in themes, embedded once for both.
@@ -292,7 +228,12 @@ const BUILT_IN_FONT: &[u8] = include_bytes!("../themes/Rubik-Light.ttf");
 /// The atlas of the built-in themes. It holds templates, which have no colors, so both themes share it.
 const BUILT_IN_ATLAS: &[u8] = include_bytes!("../themes/atlas.png");
 
-impl StandardTheme {
+/// `name`, then each shorter name made by removing its last dot-separated part: `a.b.c`, `a.b`, `a`.
+fn fallbacks(name: &str) -> impl Iterator<Item = &str> {
+    std::iter::successors(Some(name), |name| name.rsplit_once('.').map(|(rest, _)| rest))
+}
+
+impl Theme {
     /// The built-in light theme. It is embedded in the program, so it needs no files and reads nothing from the
     /// system.
     pub fn light() -> Self {
@@ -313,87 +254,96 @@ impl StandardTheme {
     ///
     /// # Errors
     ///
-    /// Returns an error if a file is missing, `config.yaml` is invalid, or one of its rectangles isn't inside the
-    /// atlas. The error names the file.
+    /// Returns an error if a file is missing, `config.yaml` is invalid, a built-in role ([`ColorRole::BUILT_IN`],
+    /// [`VisualRole::BUILT_IN`]) is missing, or an image isn't inside the atlas. The error names the file and the
+    /// problem.
     pub fn load<S: AssetSource>(asset_source: &mut S) -> Result<Self, AssetError> {
-        let config: StandardThemeConfig = silica_asset::load_yaml(asset_source, "config.yaml")?;
-        let font_system = FontSystem::with_font_assets(asset_source, config.fonts.iter().map(String::as_str))?;
-        let atlas = silica_asset::load_image(asset_source, &config.texture)?;
-        let theme = StandardTheme {
-            font_system,
-            atlas,
-            texture_scale: config.texture_scale,
-            palette: config.palette,
-            gutter: config.gutter,
-            button: config.button,
-            button_toggled: config.button_toggled,
-            button_confirm: config.button_confirm.unwrap_or(config.button),
-            button_delete: config.button_delete.unwrap_or(config.button),
-            tab: config.tab,
-            tab_active: config.tab_active,
-            checkmark: config.checkmark,
-            dropdown_arrow: config.dropdown_arrow,
-        };
-        theme.check_rects().map_err(|message| {
+        let config: ThemeConfig = silica_asset::load_yaml(asset_source, "config.yaml")?;
+        let invalid = |asset_source: &S, message: String| {
             AssetError::with_path(
-                &*asset_source,
+                asset_source,
                 "config.yaml",
                 IoError::new(ErrorKind::InvalidData, message),
             )
-        })?;
+        };
+        let mut visuals = HashMap::new();
+        for (name, visual) in config.visuals {
+            let looks = [
+                Some(visual.normal),
+                visual.hover,
+                visual.press,
+                visual.disabled,
+                visual.toggled,
+                visual.toggled_hover,
+                visual.toggled_press,
+                visual.toggled_disabled,
+            ]
+            .map(|look| look.map(LookConfig::into_look).transpose());
+            let mut converted = [None; 8];
+            for (slot, look) in converted.iter_mut().zip(looks) {
+                *slot = look.map_err(|message| invalid(asset_source, format!("visual {name}: {message}")))?;
+            }
+            visuals.insert(name, Visual { looks: converted });
+        }
+        let font_system = FontSystem::with_font_assets(asset_source, config.fonts.iter().map(String::as_str))?;
+        let atlas = silica_asset::load_image(asset_source, &config.texture)?;
+        let theme = Theme {
+            font_system,
+            atlas,
+            texture_scale: config.texture_scale,
+            colors: config.colors,
+            states: config.states,
+            visuals,
+        };
+        theme.check().map_err(|message| invalid(asset_source, message))?;
         Ok(theme)
     }
-    fn check_rects(&self) -> Result<(), String> {
+    fn check(&self) -> Result<(), String> {
         if !(self.texture_scale > 0.0 && self.texture_scale.is_finite()) {
             return Err(format!(
                 "texture_scale: {} is not a positive number",
                 self.texture_scale
             ));
         }
-        let bounds = AtlasRect::from_size(self.atlas.size());
-        let check = |name: &str, rect: &AtlasRect| {
-            if rect.is_empty() || !bounds.contains_box(rect) {
-                Err(format!(
-                    "{name}: rect {rect:?} is empty or outside the {:?} atlas",
-                    self.atlas.size()
-                ))
-            } else {
-                Ok(())
-            }
-        };
-        let check_nine_slice = |name: &str, nine_slice: &NineSliceRect| {
-            check(name, &nine_slice.rect)?;
-            let insets = nine_slice.insets;
-            let size = nine_slice.rect.size();
-            if insets.horizontal() > size.width || insets.vertical() > size.height {
-                return Err(format!("{name}: insets {insets:?} are larger than the rect {size:?}"));
-            }
-            Ok(())
-        };
-        let buttons = [
-            ("button", &self.button),
-            ("button_toggled", &self.button_toggled),
-            ("button_confirm", &self.button_confirm),
-            ("button_delete", &self.button_delete),
-            ("tab", &self.tab),
-        ];
-        for (name, visual) in buttons {
-            for rect in visual.rects() {
-                check_nine_slice(name, rect)?;
+        for role in ColorRole::BUILT_IN {
+            if self.color(*role).is_none() {
+                return Err(format!("the color {} is missing", role.name()));
             }
         }
-        check_nine_slice("gutter", &self.gutter)?;
-        check_nine_slice("tab_active", &self.tab_active)?;
-        check("checkmark", &self.checkmark.rect)?;
-        check("dropdown_arrow", &self.dropdown_arrow.rect)
+        for role in VisualRole::BUILT_IN {
+            if self.visual(*role).is_none() {
+                return Err(format!("the visual {} is missing", role.name()));
+            }
+        }
+        let bounds = AtlasRect::from_size(self.atlas.size());
+        for (name, visual) in &self.visuals {
+            for look in visual.looks.iter().flatten() {
+                let Shape::Image { rect, insets } = look.shape else {
+                    continue;
+                };
+                if rect.is_empty() || !bounds.contains_box(&rect) {
+                    return Err(format!(
+                        "visual {name}: rect {rect:?} is empty or outside the {:?} atlas",
+                        self.atlas.size()
+                    ));
+                }
+                if let Some(insets) = insets
+                    && (insets.horizontal() > rect.width() || insets.vertical() > rect.height())
+                {
+                    return Err(format!(
+                        "visual {name}: insets {insets:?} are larger than the rect {rect:?}"
+                    ));
+                }
+            }
+        }
+        Ok(())
     }
 
     /// The fonts that labels are measured and drawn with.
     pub fn font_system(&self) -> &FontSystem {
         &self.font_system
     }
-    /// The atlas image, which every rectangle in the theme refers to. Each image in it is a template (see
-    /// [`PartColors`]).
+    /// The atlas image that every visual's images are in. Each image in it is a template (see [`PartColors`]).
     pub fn atlas(&self) -> &Image {
         &self.atlas
     }
@@ -402,45 +352,24 @@ impl StandardTheme {
     pub fn texture_scale(&self) -> f32 {
         self.texture_scale
     }
-    /// The colors.
-    pub fn palette(&self) -> &Palette {
-        &self.palette
+    /// The color for `role`, falling back along its name, or `None` if neither it nor any role it falls back to is
+    /// defined. Every built-in role is defined.
+    pub fn color(&self, role: ColorRole) -> Option<Rgba> {
+        fallbacks(role.name()).find_map(|name| self.colors.get(name).copied())
     }
-    /// A recessed track, such as behind a slider. Not drawn by any built-in widget yet.
-    pub fn gutter(&self) -> &NineSliceRect {
-        &self.gutter
+    /// The looks for `role`, falling back along its name, or `None` if neither it nor any role it falls back to is
+    /// defined. Every built-in role is defined.
+    pub fn visual(&self, role: VisualRole) -> Option<&Visual> {
+        fallbacks(role.name()).find_map(|name| self.visuals.get(name))
     }
-    /// Normal buttons that are off, slider and scrollbar handles, and check boxes that are off.
-    pub fn button(&self) -> &ButtonVisual {
-        &self.button
+    /// How states that visuals don't define are derived.
+    pub fn states(&self) -> &StateRules {
+        &self.states
     }
-    /// Normal buttons that are on, and the box of a check box that is on.
-    pub fn button_toggled(&self) -> &ButtonVisual {
-        &self.button_toggled
-    }
-    /// Buttons that confirm an action. The same as [`button`](Self::button) if the theme doesn't define it.
-    pub fn button_confirm(&self) -> &ButtonVisual {
-        &self.button_confirm
-    }
-    /// Buttons for destructive actions. The same as [`button`](Self::button) if the theme doesn't define it.
-    pub fn button_delete(&self) -> &ButtonVisual {
-        &self.button_delete
-    }
-    /// Tabs that aren't active.
-    pub fn tab(&self) -> &ButtonVisual {
-        &self.tab
-    }
-    /// The active tab.
-    pub fn tab_active(&self) -> &NineSliceRect {
-        &self.tab_active
-    }
-    /// The check mark, drawn at its size in the atlas.
-    pub fn checkmark(&self) -> &AtlasImage {
-        &self.checkmark
-    }
-    /// The arrow on a dropdown button, drawn at its size in the atlas.
-    pub fn dropdown_arrow(&self) -> &AtlasImage {
-        &self.dropdown_arrow
+    /// The look for `role` in `state`, and the tint to draw it with (see [`Visual::look`]), or `None` if the role isn't
+    /// defined.
+    pub fn look(&self, role: VisualRole, state: VisualState) -> Option<(Look, Tint)> {
+        self.visual(role).map(|visual| visual.look(state, &self.states))
     }
 }
 
@@ -452,14 +381,97 @@ mod tests {
 
     #[test]
     fn built_in_themes() {
-        for theme in [StandardTheme::light(), StandardTheme::dark()] {
+        for theme in [Theme::light(), Theme::dark()] {
             assert!(theme.atlas().width() > 0);
             assert!(theme.font_system().borrow_mut().db().faces().count() > 0);
         }
         assert_ne!(
-            StandardTheme::light().palette().background_color,
-            StandardTheme::dark().palette().background_color
+            Theme::light().color(ColorRole::BACKGROUND),
+            Theme::dark().color(ColorRole::BACKGROUND)
         );
+    }
+
+    #[test]
+    fn roles_fall_back_along_their_name() {
+        let theme = Theme::light();
+        assert_eq!(
+            theme.color(ColorRole::new("accent.special")),
+            theme.color(ColorRole::ACCENT)
+        );
+        assert_eq!(theme.color(ColorRole::new("unknown")), None);
+        assert_eq!(
+            theme.visual(VisualRole::new("button.publish.big")),
+            theme.visual(VisualRole::BUTTON)
+        );
+        assert_eq!(fallbacks("a.b.c").collect::<Vec<_>>(), ["a.b.c", "a.b", "a"]);
+    }
+
+    #[test]
+    fn missing_states_are_derived() {
+        let look = |shape_x: u32| {
+            LookConfig {
+                rect: Some(AtlasRect::new(
+                    euclid::point2(shape_x, 0),
+                    euclid::point2(shape_x + 1, 1),
+                )),
+                insets: None,
+                colors: None,
+                color: None,
+                foreground: None,
+            }
+            .into_look()
+            .unwrap()
+        };
+        let rules = StateRules {
+            hover: Tint {
+                multiply: 2.0,
+                opacity: 1.0,
+            },
+            press: Tint::NONE,
+            disabled: Tint {
+                multiply: 1.0,
+                opacity: 0.5,
+            },
+        };
+        let mut looks = [None; 8];
+        looks[0] = Some(look(0));
+        looks[2] = Some(look(1));
+        looks[4] = Some(look(2));
+        let visual = Visual { looks };
+        let state = VisualState::new;
+        // Defined looks are drawn as they are.
+        assert_eq!(
+            visual.look(state(Interaction::Press, false), &rules),
+            (look(1), Tint::NONE)
+        );
+        // Missing interactions are tinted from normal, or from toggled when toggled.
+        assert_eq!(
+            visual.look(state(Interaction::Hover, false), &rules),
+            (look(0), rules.hover)
+        );
+        assert_eq!(
+            visual.look(state(Interaction::Hover, true), &rules),
+            (look(2), rules.hover)
+        );
+        assert_eq!(
+            visual.look(state(Interaction::Disabled, true), &rules),
+            (look(2), rules.disabled)
+        );
+    }
+
+    #[test]
+    fn looks_are_an_image_or_a_color() {
+        let config = |rect: bool, color: bool| LookConfig {
+            rect: rect.then(|| AtlasRect::new(euclid::point2(0, 0), euclid::point2(1, 1))),
+            insets: None,
+            colors: None,
+            color: color.then_some(Rgba::WHITE),
+            foreground: None,
+        };
+        assert!(config(true, false).into_look().is_ok());
+        assert_eq!(config(false, true).into_look().unwrap().shape, Shape::Fill);
+        assert!(config(true, true).into_look().is_err());
+        assert!(config(false, false).into_look().is_err());
     }
 
     #[test]
@@ -489,7 +501,7 @@ mod tests {
     #[test]
     fn missing_theme_names_the_file() {
         let mut source = DirectorySource::new("no_such_theme".into());
-        let error = StandardTheme::load(&mut source).err().unwrap();
+        let error = Theme::load(&mut source).err().unwrap();
         assert!(error.to_string().contains("config.yaml"), "{error}");
     }
 }

@@ -277,7 +277,7 @@ impl Default for Separator {
 }
 impl Widget for Separator {
     fn draw(&mut self, context: &mut DrawContext) {
-        let color = context.theme().color(self.0);
+        let color = crate::theme::semantic_color(context.theme(), self.0);
         let rect = context.area().content_rect.to_box2d();
         context.renderer().draw_theme_quad(render::Quad {
             rect,

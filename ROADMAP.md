@@ -253,7 +253,7 @@ The tasks are grouped in the order they will be done, about one commit per group
 
 ### 2. Templates and the atlas tool
 
-- [x] Draw theme images as templates, coloring each part (highlight, fill, border, shadow) when drawing (DESIGN.md, Theme images). Until typed roles exist, each image's part colors are written next to it in the theme file; they become color roles in group 3.
+- [x] Draw theme images as templates, coloring each part (highlight, fill, border, shadow) when drawing (DESIGN.md, Theme images). Each look's part colors are written next to it in the theme file.
   The atlas's red, green, blue and alpha channels hold the coverage of the fill, border, highlight and shadow, and the quad shader paints each in its color. The atlas is uploaded without sRGB decoding, since it holds coverage.
 - [x] Write the atlas tool: it rasterizes a few SVG sources into a template atlas and its part of the theme file, and computes the part colors from a few base colors stepped in Oklch (as `button_colors.txt` described, starting from the colors in `palette.png`, which are gone). Document it as optional. The first version reproduces the current look.
   `tools/atlas` (`cargo run -p silica-atlas -- silica-theme/themes/source/themes.yaml`) reads the sources in `silica-theme/themes/source`, and writes the atlas the two built-in themes share and both `config.yaml` files. Colors are written as a hue and an Oklch lightness (`blue 0.47`), with a chroma proportional to the lightness and the same for every hue, and a button's parts are lightness offsets from a base color. Hex colors still work. The built-in themes' colors are close to the old ones, but no longer match `palette.png` exactly.
@@ -262,12 +262,18 @@ The tasks are grouped in the order they will be done, about one commit per group
 
 ### 3. Typed roles
 
-- [ ] Replace the `Theme` trait methods for specific widgets (`draw_button(style, state)`) with typed roles of four kinds: color, surface, visual and metric. Visual roles have states (normal, hover, press, disabled, focused, toggled), and missing states are derived.
-- [ ] Fall back along the role name (`button.publish` → `button`).
-- [ ] Define a new theme file format for the above, document it, and generate the light and dark themes in it with the atlas tool.
-- [ ] Make buttons role-based (`button.confirm`, `button.delete`, or an app's own role) instead of using the closed `ButtonStyle` enum.
-- [ ] Add a default button role in the accent color, for the button Enter triggers.
-- [ ] Use the theme's foreground state colors so disabled buttons dim their labels. Remove `draw_gutter` or use it.
+- [x] Replace the `Theme` trait methods for specific widgets (`draw_button(style, state)`) with typed roles of four kinds: color, surface, visual and metric. Visual roles have states (normal, hover, press, disabled, focused, toggled), and missing states are derived.
+  The `Theme` trait is gone: themes are data, `silica_theme::Theme` (formerly `StandardTheme`), and widgets draw roles with `DrawContext::draw_visual`. `ColorRole` and `VisualRole` are typed constants; surface and metric roles come with groups 4 and 5. A visual has a look for each of normal, hover, press and disabled, untoggled and toggled; missing ones are derived by the theme's `states` rules. A look is a template image (a nine-slice, or an icon drawn at its own size in the foreground color) or a solid color. Focus is still drawn as a ring in the accent color until the redraw in group 6.
+- [x] Fall back along the role name (`button.publish` → `button`).
+  Every button-like widget's role starts with `button.` (`button.tab`, `button.checkbox`, `button.handle`, ...), so a theme that defines only `button` draws all of them like buttons. Built-in roles must be defined (after falling back) when a theme loads.
+- [x] Define a new theme file format for the above, document it, and generate the light and dark themes in it with the atlas tool.
+  Each look lists its part colors as literals rather than deriving them from color roles, which keeps derived colors and the Oklch math in the atlas tool, out of silica. A theme author who adds a visual role defines any matching color role alongside it.
+- [x] Make buttons role-based (`button.confirm`, `button.delete`, or an app's own role) instead of using the closed `ButtonStyle` enum.
+  `ButtonBuilder::role` sets the visual role, and `ButtonBuilder::kind` (`ButtonKind`: button, check box, tab, menu item) what assistive technology calls the button and whether it shows a check mark.
+- [x] Add a default button role in the accent color, for the button Enter triggers.
+  `VisualRole::BUTTON_DEFAULT`. Enter doesn't trigger it yet: that comes with dialogs (Phase 7).
+- [x] Use the theme's foreground state colors so disabled buttons dim their labels. Remove `draw_gutter` or use it.
+  Widgets set the foreground for their children (`DrawContext::set_foreground`), and a button sets its look's, faded like the look when disabled. Labels, icons and text fields draw in it. `draw_gutter` is gone.
 
 ### 4. Surfaces
 

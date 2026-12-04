@@ -113,7 +113,7 @@ impl TabsBuilder {
     pub fn tab(self, gui: &mut Gui, label: &str, active: bool) -> Self {
         ButtonBuilder::new()
             .parent(self.tabs)
-            .button_style(ButtonStyle::Tab)
+            .kind(ButtonKind::Tab)
             .label(gui, label)
             .toggled(active)
             .build_exclusive(gui, &self.group);

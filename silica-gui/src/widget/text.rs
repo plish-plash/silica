@@ -745,6 +745,27 @@ fn typing_key(key: Key) -> bool {
     )
 }
 
+impl TextField {
+    /// Draws the frame and background of the field over `rect`: a flat fill in the gutter color inside a 1-pixel
+    /// border, so that it doesn't look like a button. Themes have no field surface yet (ROADMAP Phase 5).
+    fn draw_frame(renderer: &mut GuiRenderer, rect: PhysicalRect) {
+        let gutter = renderer.color(ColorRole::GUTTER);
+        let border = renderer.color(ColorRole::BORDER);
+        renderer.draw_theme_quad(render::Quad {
+            rect: rect.to_box2d(),
+            uv: GuiRenderer::UV_WHITE,
+            color: gutter,
+        });
+        let width = 1.to_physical(renderer.scale());
+        silica_wgpu::draw::draw_border(
+            renderer,
+            rect.to_box2d().inner_box(SideOffsets2D::new_all_same(width)),
+            SideOffsets2D::new_all_same(width),
+            GuiRenderer::UV_WHITE,
+            border,
+        );
+    }
+}
 impl Widget for TextField {
     fn measure(&mut self, available_space: PhysicalSizeLimit, context: &mut MeasureContext) -> PhysicalSize {
         let scale = context.scale();
@@ -853,8 +874,9 @@ impl Widget for TextField {
     fn draw(&mut self, context: &mut DrawContext) {
         let area = context.area();
         let renderer = context.renderer();
-        let theme = renderer.theme();
-        theme.draw_text_field(renderer, area.background_rect);
+        let foreground = renderer.foreground();
+        let selection = renderer.color(ColorRole::SELECTION);
+        Self::draw_frame(renderer, area.background_rect);
         let content = area.content_rect;
         let caret = self.caret();
         let (left, top) = self.text_origin(content);
@@ -866,10 +888,17 @@ impl Widget for TextField {
                 PhysicalSize::new(width.ceil() as i32, height.ceil() as i32),
             )
         };
+        let fill = |renderer: &mut GuiRenderer, rect: PhysicalRect, color: Rgba| {
+            renderer.draw_theme_quad(render::Quad {
+                rect: rect.to_box2d(),
+                uv: GuiRenderer::UV_WHITE,
+                color,
+            })
+        };
         for (rect, _) in highlights.iter().filter(|(_, underline)| !underline) {
-            theme.draw_text_selection(renderer, *rect);
+            fill(renderer, *rect, selection);
         }
-        let default_color = glyphon::Color(theme.color(Color::Foreground).into());
+        let default_color = glyphon::Color(foreground.into());
         self.editor.with_buffer(|buffer| {
             renderer.draw_text([TextArea {
                 buffer,
@@ -887,13 +916,13 @@ impl Widget for TextField {
             }]);
         });
         for (rect, _) in highlights.iter().filter(|(_, underline)| *underline) {
-            theme.draw_caret(renderer, *rect);
+            fill(renderer, *rect, foreground);
         }
         if self.focused
             && let Some((x, y)) = caret
         {
             let width = Self::CARET_WIDTH.to_physical(self.scale) as f32;
-            theme.draw_caret(renderer, rect(x, y, width, self.line_height()));
+            fill(renderer, rect(x, y, width, self.line_height()), foreground);
         }
         renderer.pop_scroll_area();
     }

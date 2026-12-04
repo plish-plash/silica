@@ -2787,6 +2787,7 @@ dependencies = [
  "bytemuck",
  "euclid",
  "glyphon",
+ "log",
  "silica-asset",
  "silica-color",
  "silica-layout",

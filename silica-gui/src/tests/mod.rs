@@ -10,12 +10,12 @@ mod tree;
 
 use std::{cell::RefCell, rc::Rc};
 
-use crate::{theme::StandardTheme, *};
+use crate::*;
 
 /// The built-in light theme. Loading it parses the font and decodes the atlas, so it is loaded once per test thread.
-fn theme() -> Rc<StandardTheme> {
+fn theme() -> Rc<Theme> {
     thread_local! {
-        static THEME: Rc<StandardTheme> = Rc::new(StandardTheme::light());
+        static THEME: Rc<Theme> = Rc::new(Theme::light());
     }
     THEME.with(Rc::clone)
 }

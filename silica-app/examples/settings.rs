@@ -20,7 +20,7 @@
 //! slider, and Space or Enter opens the dropdown and presses buttons.
 
 use silica_app::{Window, run};
-use silica_gui::{theme::StandardTheme, *};
+use silica_gui::*;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Language {
@@ -152,7 +152,7 @@ fn build_gui(gui: &mut Gui) -> NodeId {
         .child(autosave_value)
         .build(gui);
     let clear_history = ButtonBuilder::new()
-        .button_style(ButtonStyle::Delete)
+        .role(VisualRole::BUTTON_DELETE)
         .label(gui, "Clear History")
         .build(gui, move |mut context| {
             status.set_text(context.gui(), "History cleared.");
@@ -223,7 +223,7 @@ fn build_gui(gui: &mut Gui) -> NodeId {
     let spacer = NodeBuilder::new().modify_style(|style| style.grow = true).build(gui);
     let close = Button::create(gui, "Close", |mut context| context.gui().request_exit());
     let save = ButtonBuilder::new()
-        .button_style(ButtonStyle::Confirm)
+        .role(VisualRole::BUTTON_CONFIRM)
         .label(gui, "Save")
         .shortcut(Shortcut::new(Modifiers::COMMAND, Key::S))
         .build(gui, move |mut context| {
@@ -257,10 +257,5 @@ fn build_gui(gui: &mut Gui) -> NodeId {
 
 fn main() {
     let window_attributes = Window::default_attributes().with_title("Preferences");
-    run(
-        window_attributes,
-        StandardTheme::light(),
-        Settings::default(),
-        build_gui,
-    );
+    run(window_attributes, Theme::light(), Settings::default(), build_gui);
 }

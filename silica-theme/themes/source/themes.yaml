@@ -46,107 +46,135 @@ themes:
     config:
       fonts: [Rubik-Light.ttf]
       texture: atlas.png
-      palette:
-        background_color: gray 0.92
-        border_color: gray 0.58
-        gutter_color: gray 0.88
-        text_color: gray 0.15
-        accent_color: blue 0.47
-        accent_background_color: blue 0.84
-        highlight_modifier: 1.2
-      gutter:
-        image: button
-        colors: { base: gray 1.0, offsets: light }
-      button:
-        normal:
-          image: button
-          colors: { base: gray 1.0, offsets: light }
-        press:
-          image: button_inset
-          colors: { base: gray 1.0, offsets: light, shadow: none }
-      button_toggled:
-        normal:
-          image: button_inset
-          colors: { base: gray 0.87, offsets: light, shadow: none }
-      button_confirm:
-        normal:
-          image: button
-          colors: { base: green 1.0, offsets: light }
-        press:
-          image: button_inset
-          colors: { base: green 1.0, offsets: light, shadow: none }
-      button_delete:
-        normal:
-          image: button
-          colors: { base: red 1.0, offsets: light }
-        press:
-          image: button_inset
-          colors: { base: red 1.0, offsets: light, shadow: none }
-      tab:
-        normal:
-          image: tab
-          colors: { base: gray 1.0, offsets: light }
-      tab_active:
-        image: tab_active
-        colors: { base: gray 1.0, offsets: light, fill: gray 0.92 }
-      checkmark:
-        image: checkmark
-        colors: { fill: gray 0.15 }
-      dropdown_arrow:
-        image: dropdown_arrow
-        colors: { fill: gray 0.15 }
+      colors:
+        background: gray 0.92
+        foreground: gray 0.15
+        border: gray 0.58
+        gutter: gray 0.88
+        accent: blue 0.47
+        selection: blue 0.84
+      # How the looks of states that a visual doesn't define are derived from its normal (or toggled) look.
+      states:
+        hover: { multiply: 1.2 }
+        press: { multiply: 0.9 }
+        disabled: { opacity: 0.5 }
+      visuals:
+        button:
+          normal:
+            image: button
+            colors: { base: gray 1.0, offsets: light }
+          press:
+            image: button_inset
+            colors: { base: gray 1.0, offsets: light, shadow: none }
+          toggled:
+            image: button_inset
+            colors: { base: gray 0.87, offsets: light, shadow: none }
+        button.confirm:
+          normal:
+            image: button
+            colors: { base: green 1.0, offsets: light }
+          press:
+            image: button_inset
+            colors: { base: green 1.0, offsets: light, shadow: none }
+        button.delete:
+          normal:
+            image: button
+            colors: { base: red 1.0, offsets: light }
+          press:
+            image: button_inset
+            colors: { base: red 1.0, offsets: light, shadow: none }
+        button.default:
+          normal:
+            image: button
+            colors: { base: blue 1.0, offsets: light }
+          press:
+            image: button_inset
+            colors: { base: blue 1.0, offsets: light, shadow: none }
+        button.flat:
+          normal: { color: gray 0.92 }
+          hover: { color: blue 0.84 }
+          press: { color: blue 0.84 }
+        button.tab:
+          normal:
+            image: tab
+            colors: { base: gray 1.0, offsets: light }
+          # The active tab, which has the window's background color and no hover or press look.
+          toggled: &light_active_tab
+            image: tab_active
+            colors: { base: gray 1.0, offsets: light, fill: gray 0.92 }
+          toggled_hover: *light_active_tab
+          toggled_press: *light_active_tab
+        # Icons have no colors, so they are drawn in the foreground color.
+        checkmark:
+          normal: { image: checkmark }
+        arrow.down:
+          normal: { image: dropdown_arrow }
 
   dark:
     output: ../dark/config.yaml
     config:
       fonts: [Rubik-Light.ttf]
       texture: atlas.png
-      palette:
-        background_color: gray 0.21
-        border_color: gray 0.38
-        gutter_color: gray 0.18
-        text_color: gray 0.92
-        accent_color: blue 0.47
-        accent_background_color: blue 0.3
-        highlight_modifier: 1.8
-      gutter:
-        image: button
-        colors: { base: gray 0.15, offsets: dark }
-      button:
-        normal:
-          image: button
-          colors: { base: gray 0.15, offsets: dark }
-        press:
-          image: button_inset
-          colors: { base: gray 0.15, offsets: dark, shadow: none }
-      button_toggled:
-        normal:
-          image: button_inset
-          colors: { base: gray 0.22, offsets: dark, shadow: none }
-      button_confirm:
-        normal:
-          image: button
-          colors: { base: green 0.15, offsets: dark }
-        press:
-          image: button_inset
-          colors: { base: green 0.15, offsets: dark, shadow: none }
-      button_delete:
-        normal:
-          image: button
-          colors: { base: red 0.15, offsets: dark }
-        press:
-          image: button_inset
-          colors: { base: red 0.15, offsets: dark, shadow: none }
-      tab:
-        normal:
-          image: tab
-          colors: { base: gray 0.15, offsets: dark }
-      tab_active:
-        image: tab_active
-        colors: { base: gray 0.15, offsets: dark, fill: gray 0.21 }
-      checkmark:
-        image: checkmark
-        colors: { fill: gray 0.92 }
-      dropdown_arrow:
-        image: dropdown_arrow
-        colors: { fill: gray 0.92 }
+      colors:
+        background: gray 0.21
+        foreground: gray 0.92
+        border: gray 0.38
+        gutter: gray 0.18
+        accent: blue 0.47
+        selection: blue 0.3
+      # How the looks of states that a visual doesn't define are derived from its normal (or toggled) look.
+      states:
+        hover: { multiply: 1.8 }
+        press: { multiply: 0.9 }
+        disabled: { opacity: 0.5 }
+      visuals:
+        button:
+          normal:
+            image: button
+            colors: { base: gray 0.15, offsets: dark }
+          press:
+            image: button_inset
+            colors: { base: gray 0.15, offsets: dark, shadow: none }
+          toggled:
+            image: button_inset
+            colors: { base: gray 0.22, offsets: dark, shadow: none }
+        button.confirm:
+          normal:
+            image: button
+            colors: { base: green 0.15, offsets: dark }
+          press:
+            image: button_inset
+            colors: { base: green 0.15, offsets: dark, shadow: none }
+        button.delete:
+          normal:
+            image: button
+            colors: { base: red 0.15, offsets: dark }
+          press:
+            image: button_inset
+            colors: { base: red 0.15, offsets: dark, shadow: none }
+        button.default:
+          normal:
+            image: button
+            colors: { base: blue 0.15, offsets: dark }
+          press:
+            image: button_inset
+            colors: { base: blue 0.15, offsets: dark, shadow: none }
+        button.flat:
+          normal: { color: gray 0.21 }
+          hover: { color: blue 0.3 }
+          press: { color: blue 0.3 }
+        button.tab:
+          normal:
+            image: tab
+            colors: { base: gray 0.15, offsets: dark }
+          # The active tab, which has the window's background color and no hover or press look.
+          toggled: &dark_active_tab
+            image: tab_active
+            colors: { base: gray 0.15, offsets: dark, fill: gray 0.21 }
+          toggled_hover: *dark_active_tab
+          toggled_press: *dark_active_tab
+        # Icons have no colors, so they are drawn in the foreground color.
+        checkmark:
+          normal: { image: checkmark }
+        arrow.down:
+          normal: { image: dropdown_arrow }

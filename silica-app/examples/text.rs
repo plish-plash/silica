@@ -7,7 +7,7 @@
 //! ```
 
 use silica_app::{Window, run};
-use silica_gui::{theme::StandardTheme, *};
+use silica_gui::*;
 
 fn build_gui(gui: &mut Gui) -> NodeId {
     // Vertically, the scroll area measures its content unbounded, so the label can be as tall as its text. The text
@@ -26,5 +26,5 @@ fn build_gui(gui: &mut Gui) -> NodeId {
 
 fn main() {
     let window_attributes = Window::default_attributes().with_title("Text Example");
-    run(window_attributes, StandardTheme::light(), (), build_gui);
+    run(window_attributes, Theme::light(), (), build_gui);
 }

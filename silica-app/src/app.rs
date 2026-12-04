@@ -25,7 +25,7 @@ enum Request {
 
 /// What [`run`](crate::run) needs to start the app once the event loop has started.
 pub(crate) struct Start<A> {
-    pub theme: Rc<dyn Theme>,
+    pub theme: Rc<Theme>,
     pub state: A,
     pub build: Box<dyn FnOnce(&mut Gui) -> NodeId>,
 }

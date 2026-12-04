@@ -6,6 +6,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+log.workspace = true
 silica-asset.workspace = true
 silica-color.workspace = true
 silica-layout.workspace = true

@@ -18,7 +18,7 @@
 use std::sync::Arc;
 
 use silica_app::{input_events, winit_cursor};
-use silica_gui::{render::GuiResources, theme::StandardTheme, *};
+use silica_gui::{render::GuiResources, *};
 use silica_wgpu::{Gpu, TargetSize, wgpu};
 use winit::{
     application::ApplicationHandler,
@@ -232,7 +232,7 @@ impl Host {
         let gpu = Gpu::new(&device, &queue);
         let mut resources = GuiResources::new(gpu, config.format);
         resources.resize(gpu, TargetSize::new(config.width, config.height));
-        let mut gui = Gui::new(std::rc::Rc::new(StandardTheme::dark()));
+        let mut gui = Gui::new(std::rc::Rc::new(Theme::dark()));
         gui.set_scale_factor(window.scale_factor() as f32);
         gui.set_area(PhysicalRect::new(
             PhysicalPoint::origin(),

@@ -155,7 +155,6 @@ impl Widget for Slider {
     }
     fn draw(&mut self, context: &mut DrawContext) {
         let area = context.area();
-        let renderer = context.renderer();
         let handle_size = self.handle_size(area);
         let value = self.value();
         let handle_rect = if self.vertical {
@@ -173,9 +172,11 @@ impl Widget for Slider {
                 PhysicalSize::new(handle_size, area.content_rect.size.height),
             )
         };
-        renderer
-            .theme()
-            .draw_button(renderer, handle_rect, ButtonStyle::Normal, false, self.state);
+        context.draw_visual(
+            VisualRole::BUTTON_HANDLE,
+            VisualState::new(self.state.into(), false),
+            handle_rect,
+        );
     }
     fn focusable(&self) -> bool {
         self.scroll.is_none() && self.state != ButtonState::Disable

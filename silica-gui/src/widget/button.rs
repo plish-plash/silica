@@ -2,24 +2,32 @@ use std::{marker::PhantomData, rc::Rc};
 
 use crate::*;
 
-/// What a button is for, which decides how the theme draws it.
-///
-/// ARCHITECTURE.md plans to replace this closed set with visual roles, so apps can add their own (ROADMAP Phase 5).
-#[derive(Default, Clone, Copy, PartialEq, Eq)]
-pub enum ButtonStyle {
-    /// An ordinary button.
+/// What kind of control a button is: what assistive technology calls it, and whether it shows a check mark when it is
+/// on. How it looks comes from its [`VisualRole`] (see [`ButtonBuilder::role`]), which each kind has a default for.
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ButtonKind {
+    /// A push button, toggle button or radio button. Drawn as [`VisualRole::BUTTON`] by default.
     #[default]
-    Normal,
-    /// The affirmative or default action, such as OK or Save.
-    Confirm,
-    /// A destructive action, such as Delete. It must never be the default action of a dialog.
-    Delete,
-    /// No frame until hovered. Used for items in menus.
-    Flat,
-    /// A tab in a [`TabsBuilder`] tab bar.
+    Button,
+    /// A check box, which draws [`VisualRole::CHECKMARK`] when it is on. Use [`Button::create_checkbox`]. Drawn as
+    /// [`VisualRole::BUTTON_CHECKBOX`] by default.
+    CheckBox,
+    /// A tab in a [`TabsBuilder`] tab bar. Drawn as [`VisualRole::BUTTON_TAB`] by default.
     Tab,
-    /// A check box. Use [`Button::create_checkbox`].
-    Checkbox,
+    /// An item in a menu. Drawn as [`VisualRole::BUTTON_FLAT`] by default.
+    MenuItem,
+}
+
+impl ButtonKind {
+    /// The visual role a button of this kind is drawn with, unless it is given another.
+    pub fn default_role(self) -> VisualRole {
+        match self {
+            ButtonKind::Button => VisualRole::BUTTON,
+            ButtonKind::CheckBox => VisualRole::BUTTON_CHECKBOX,
+            ButtonKind::Tab => VisualRole::BUTTON_TAB,
+            ButtonKind::MenuItem => VisualRole::BUTTON_FLAT,
+        }
+    }
 }
 
 /// The interaction state of a button-like widget, used to choose how the theme draws it.
@@ -43,6 +51,17 @@ pub struct ButtonStateInput {
     pub changed: bool,
     /// The button was activated by this event.
     pub clicked: bool,
+}
+
+impl From<ButtonState> for Interaction {
+    fn from(state: ButtonState) -> Self {
+        match state {
+            ButtonState::Normal => Interaction::Normal,
+            ButtonState::Hover => Interaction::Hover,
+            ButtonState::Press => Interaction::Press,
+            ButtonState::Disable => Interaction::Disabled,
+        }
+    }
 }
 
 impl ButtonState {
@@ -164,7 +183,7 @@ enum ButtonEvent {
 /// # use silica_gui::*;
 /// # fn example(gui: &mut Gui) -> WidgetId<Button> {
 /// ButtonBuilder::new()
-///     .button_style(ButtonStyle::Delete)
+///     .role(VisualRole::BUTTON_DELETE)
 ///     .label(gui, "Delete")
 ///     .build(gui, |mut context| {
 ///         context.gui().request_exit();
@@ -197,7 +216,8 @@ enum ButtonEvent {
 #[must_use]
 pub struct ButtonBuilder<N = Unnamed> {
     node: NodeBuilder,
-    button_style: ButtonStyle,
+    kind: ButtonKind,
+    role: Option<VisualRole>,
     enabled: bool,
     toggled: bool,
     shortcut: Option<Shortcut>,
@@ -211,8 +231,8 @@ pub struct Unnamed;
 pub struct Named;
 
 impl ButtonBuilder<Unnamed> {
-    /// A builder for an enabled [`ButtonStyle::Normal`] button, with the theme's minimum button size and its
-    /// children centered vertically.
+    /// A builder for an enabled button of [`ButtonKind::Button`], with the theme's minimum button size and its children
+    /// centered vertically.
     pub fn new() -> Self {
         Self::default()
     }
@@ -243,9 +263,15 @@ impl<N> ButtonBuilder<N> {
         self.node = self.node.child(child);
         self
     }
-    /// Sets what the button is for. See [`ButtonStyle`].
-    pub fn button_style(mut self, button_style: ButtonStyle) -> Self {
-        self.button_style = button_style;
+    /// Sets what kind of control the button is. The default is [`ButtonKind::Button`].
+    pub fn kind(mut self, kind: ButtonKind) -> Self {
+        self.kind = kind;
+        self
+    }
+    /// Sets the visual role the button is drawn with, such as [`VisualRole::BUTTON_DELETE`] or an app's own role. The
+    /// default is the kind's [`default_role`](ButtonKind::default_role).
+    pub fn role(mut self, role: VisualRole) -> Self {
+        self.role = Some(role);
         self
     }
     /// Sets whether the button starts enabled. The default is `true`.
@@ -278,7 +304,8 @@ impl<N> ButtonBuilder<N> {
     fn named(self) -> ButtonBuilder<Named> {
         ButtonBuilder {
             node: self.node,
-            button_style: self.button_style,
+            kind: self.kind,
+            role: self.role,
             enabled: self.enabled,
             toggled: self.toggled,
             shortcut: self.shortcut,
@@ -287,6 +314,8 @@ impl<N> ButtonBuilder<N> {
         }
     }
     fn finish(self, gui: &mut Gui, mut button: Button) -> WidgetId<Button> {
+        button.kind = self.kind;
+        button.role = self.role.unwrap_or(self.kind.default_role());
         button.set_enabled(self.enabled);
         button.shortcut = self.shortcut;
         button.accessible_label = self.accessible_label;
@@ -299,7 +328,7 @@ impl ButtonBuilder<Named> {
     where
         F: Fn(EventContext<Button>) + 'static,
     {
-        let button = Button::new(self.button_style, on_clicked);
+        let button = Button::new(on_clicked);
         self.finish(gui, button)
     }
     /// Creates a button that switches between on and off each time it is activated, and calls `on_clicked` with the
@@ -308,13 +337,13 @@ impl ButtonBuilder<Named> {
     where
         F: Fn(EventContext<Button>, bool) + 'static,
     {
-        let button = Button::new_toggle(self.button_style, self.toggled, on_clicked);
+        let button = Button::new_toggle(self.toggled, on_clicked);
         self.finish(gui, button)
     }
     /// Creates a button in `group`, where at most one button is on. Its index in the group is the number of buttons
     /// added to the group before it.
     pub fn build_exclusive(self, gui: &mut Gui, group: &Rc<ExclusiveGroup>) -> WidgetId<Button> {
-        let button = Button::new_exclusive(self.button_style, self.toggled, group.clone());
+        let button = Button::new_exclusive(self.toggled, group.clone());
         let widget = self.finish(gui, button);
         group.buttons.borrow_mut().push(widget);
         widget
@@ -324,7 +353,8 @@ impl Default for ButtonBuilder<Unnamed> {
     fn default() -> Self {
         ButtonBuilder {
             node: NodeBuilder::new().style(Button::style()),
-            button_style: ButtonStyle::default(),
+            kind: ButtonKind::default(),
+            role: None,
             enabled: true,
             toggled: false,
             shortcut: None,
@@ -340,7 +370,8 @@ impl Default for ButtonBuilder<Unnamed> {
 /// [`create_checkbox`](Self::create_checkbox). Its content (usually a label) is its children. It is activated when the
 /// primary button is released over it, having been pressed over it, or when its shortcut is pressed.
 pub struct Button {
-    button_style: ButtonStyle,
+    kind: ButtonKind,
+    role: VisualRole,
     state: ButtonState,
     shortcut: Option<Shortcut>,
     toggled: bool,
@@ -370,13 +401,15 @@ impl Button {
             .build(gui)
     }
 
-    /// A push button widget, for use with [`NodeBuilder::build_widget`]. Prefer [`ButtonBuilder`].
-    pub fn new<F>(button_style: ButtonStyle, on_clicked: F) -> Self
+    /// A push button widget of [`ButtonKind::Button`], for use with [`NodeBuilder::build_widget`]. Prefer
+    /// [`ButtonBuilder`].
+    pub fn new<F>(on_clicked: F) -> Self
     where
         F: Fn(EventContext<Button>) + 'static,
     {
         Button {
-            button_style,
+            kind: ButtonKind::Button,
+            role: VisualRole::BUTTON,
             state: ButtonState::Normal,
             shortcut: None,
             toggled: false,
@@ -384,13 +417,15 @@ impl Button {
             accessible_label: None,
         }
     }
-    /// A toggle button widget, for use with [`NodeBuilder::build_widget`]. Prefer [`ButtonBuilder`].
-    pub fn new_toggle<F>(button_style: ButtonStyle, toggled: bool, on_clicked: F) -> Self
+    /// A toggle button widget of [`ButtonKind::Button`], for use with [`NodeBuilder::build_widget`]. Prefer
+    /// [`ButtonBuilder`].
+    pub fn new_toggle<F>(toggled: bool, on_clicked: F) -> Self
     where
         F: Fn(EventContext<Button>, bool) + 'static,
     {
         Button {
-            button_style,
+            kind: ButtonKind::Button,
+            role: VisualRole::BUTTON,
             state: ButtonState::Normal,
             shortcut: None,
             toggled,
@@ -398,13 +433,14 @@ impl Button {
             accessible_label: None,
         }
     }
-    fn new_exclusive(button_style: ButtonStyle, toggled: bool, group: Rc<ExclusiveGroup>) -> Self {
+    fn new_exclusive(toggled: bool, group: Rc<ExclusiveGroup>) -> Self {
         let index = group.buttons.borrow().len();
         if toggled {
             group.on_count.set(group.on_count.get() + 1);
         }
         Button {
-            button_style,
+            kind: ButtonKind::Button,
+            role: VisualRole::BUTTON,
             state: ButtonState::Normal,
             shortcut: None,
             toggled,
@@ -437,7 +473,7 @@ impl Button {
     {
         ButtonBuilder::new()
             .modify_style(|style| style.min_size = Size::splat(Self::MIN_SIZE.height))
-            .button_style(ButtonStyle::Checkbox)
+            .kind(ButtonKind::CheckBox)
             .toggled(toggled)
             .accessible_label(name)
             .build_toggle(gui, on_clicked)
@@ -538,11 +574,14 @@ impl Widget for Button {
         state_input.action
     }
     fn draw(&mut self, context: &mut DrawContext) {
-        let area = context.area();
-        let renderer = context.renderer();
-        renderer
-            .theme()
-            .draw_button(renderer, area.content_rect, self.button_style, self.toggled, self.state);
+        let rect = context.area().content_rect;
+        let foreground = context.draw_visual(self.role, VisualState::new(self.state.into(), self.toggled), rect);
+        // The label is drawn in the button's foreground, which is dimmed when it is disabled.
+        context.set_foreground(foreground);
+        if self.kind == ButtonKind::CheckBox && self.toggled {
+            // Drawn in that foreground too, so it is already dimmed.
+            context.draw_visual(VisualRole::CHECKMARK, VisualState::default(), rect);
+        }
     }
     fn accessibility(
         &self,
@@ -550,12 +589,12 @@ impl Widget for Button {
         _context: &mut accessibility::AccessibilityContext,
     ) {
         use accessibility::accesskit::{Action, Role, Toggled};
-        let role = match (&self.on_clicked, self.button_style) {
-            (_, ButtonStyle::Checkbox) => Role::CheckBox,
-            (_, ButtonStyle::Tab) => Role::Tab,
-            (_, ButtonStyle::Flat) => Role::MenuItem,
-            (ButtonEvent::Exclusive(..), _) => Role::RadioButton,
-            _ => Role::Button,
+        let role = match (&self.on_clicked, self.kind) {
+            (_, ButtonKind::CheckBox) => Role::CheckBox,
+            (_, ButtonKind::Tab) => Role::Tab,
+            (_, ButtonKind::MenuItem) => Role::MenuItem,
+            (ButtonEvent::Exclusive(..), ButtonKind::Button) => Role::RadioButton,
+            (_, ButtonKind::Button) => Role::Button,
         };
         node.set_role(role);
         match &self.on_clicked {

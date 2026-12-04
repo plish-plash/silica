@@ -1,0 +1,299 @@
+//! Typed roles, and the looks a theme gives visual roles.
+
+use std::fmt;
+
+use euclid::{Box2D, SideOffsets2D};
+use serde::Deserialize;
+use silica_asset::Image;
+use silica_color::Rgba;
+
+/// A rectangle in a theme's atlas, in pixels: `min` is inclusive and `max` exclusive.
+pub type AtlasRect = Box2D<u32, Image>;
+/// The size of a nine-slice's corners on each side, in atlas pixels.
+pub type AtlasInsets = SideOffsets2D<u32, Image>;
+
+macro_rules! role_type {
+    ($(#[$doc:meta])* $name:ident) => {
+        $(#[$doc])*
+        #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+        pub struct $name(&'static str);
+
+        impl $name {
+            /// A role named `name`, such as an app's own. Names are dot-separated, from general to specific
+            /// (`button.publish`). A role the theme doesn't define falls back to the role named without its last part
+            /// (`button`).
+            pub const fn new(name: &'static str) -> Self {
+                $name(name)
+            }
+            /// The role's name.
+            pub const fn name(&self) -> &'static str {
+                self.0
+            }
+        }
+        impl fmt::Debug for $name {
+            fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                write!(f, "{}({:?})", stringify!($name), self.0)
+            }
+        }
+    };
+}
+
+role_type! {
+    /// What a color is for, such as the window background. The theme gives each role a color.
+    ColorRole
+}
+role_type! {
+    /// What something drawn from the theme's atlas is for, such as a button or a check mark. The theme gives each role a
+    /// [`Look`] for each [`VisualState`].
+    VisualRole
+}
+
+impl ColorRole {
+    /// The window background. Hosts clear to it.
+    pub const BACKGROUND: ColorRole = ColorRole("background");
+    /// Text and icons, and separators.
+    pub const FOREGROUND: ColorRole = ColorRole("foreground");
+    /// Borders of nodes and text fields.
+    pub const BORDER: ColorRole = ColorRole("border");
+    /// The track behind sliders and scrollbars, and the inside of text fields.
+    pub const GUTTER: ColorRole = ColorRole("gutter");
+    /// The theme's accent: the focus indicator.
+    pub const ACCENT: ColorRole = ColorRole("accent");
+    /// The background of selected text.
+    pub const SELECTION: ColorRole = ColorRole("selection");
+    /// The color roles every theme must define.
+    pub const BUILT_IN: &[ColorRole] = &[
+        Self::BACKGROUND,
+        Self::FOREGROUND,
+        Self::BORDER,
+        Self::GUTTER,
+        Self::ACCENT,
+        Self::SELECTION,
+    ];
+}
+
+impl VisualRole {
+    /// An ordinary button. Every role whose name starts with `button.` falls back to it.
+    pub const BUTTON: VisualRole = VisualRole("button");
+    /// A button for the affirmative action, such as OK or Save.
+    pub const BUTTON_CONFIRM: VisualRole = VisualRole("button.confirm");
+    /// A button for a destructive action, such as Delete. It must never be the default action of a dialog.
+    pub const BUTTON_DELETE: VisualRole = VisualRole("button.delete");
+    /// The default button, which Enter triggers, in the accent color.
+    pub const BUTTON_DEFAULT: VisualRole = VisualRole("button.default");
+    /// A button without a frame until it is hovered, such as an item in a menu.
+    pub const BUTTON_FLAT: VisualRole = VisualRole("button.flat");
+    /// A tab. Toggled on, it is the active tab.
+    pub const BUTTON_TAB: VisualRole = VisualRole("button.tab");
+    /// The box of a check box. Toggled on, the check box is checked.
+    pub const BUTTON_CHECKBOX: VisualRole = VisualRole("button.checkbox");
+    /// A dropdown button. Toggled on while its menu is open.
+    pub const BUTTON_DROPDOWN: VisualRole = VisualRole("button.dropdown");
+    /// The handle of a slider or scrollbar.
+    pub const BUTTON_HANDLE: VisualRole = VisualRole("button.handle");
+    /// The check mark of a check box that is on.
+    pub const CHECKMARK: VisualRole = VisualRole("checkmark");
+    /// An arrow pointing down, as on a dropdown button.
+    pub const ARROW_DOWN: VisualRole = VisualRole("arrow.down");
+    /// The visual roles every theme must define. The other `button.` roles fall back to [`BUTTON`](Self::BUTTON).
+    pub const BUILT_IN: &[VisualRole] = &[Self::BUTTON, Self::CHECKMARK, Self::ARROW_DOWN];
+}
+
+/// How the user is interacting with something drawn with a visual role.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Interaction {
+    /// Enabled, with the pointer elsewhere.
+    #[default]
+    Normal,
+    /// The pointer is over it.
+    Hover,
+    /// It is being pressed.
+    Press,
+    /// It is disabled and ignores input.
+    Disabled,
+}
+
+/// The state a visual role is drawn in: the interaction, and whether it is toggled on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct VisualState {
+    /// How the user is interacting with it.
+    pub interaction: Interaction,
+    /// Whether it is on, for toggle buttons, check boxes and tabs.
+    pub toggled: bool,
+}
+
+impl VisualState {
+    /// The state for `interaction`, toggled on or not.
+    pub const fn new(interaction: Interaction, toggled: bool) -> Self {
+        VisualState { interaction, toggled }
+    }
+    /// The index of the state's look in a [`Visual`].
+    fn index(self) -> usize {
+        self.interaction as usize + if self.toggled { 4 } else { 0 }
+    }
+}
+
+fn transparent() -> Rgba {
+    Rgba::NONE
+}
+
+/// The colors of the parts of a template image.
+///
+/// Every image in a theme's atlas is a template: each of its channels holds how much of one part covers each pixel,
+/// without the part's color. Red is the fill, green the border, blue the highlight and alpha the shadow, and the parts
+/// don't overlap, so together they add up to the image's coverage. The image is drawn by painting each part with its
+/// color. A part without a color isn't drawn.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct PartColors {
+    /// The red channel: the body of a button, or the whole of a single-color image such as an icon.
+    #[serde(default = "transparent")]
+    pub fill: Rgba,
+    /// The green channel: the outline.
+    #[serde(default = "transparent")]
+    pub border: Rgba,
+    /// The blue channel: the light edge.
+    #[serde(default = "transparent")]
+    pub highlight: Rgba,
+    /// The alpha channel: the dark edge.
+    #[serde(default = "transparent")]
+    pub shadow: Rgba,
+}
+
+impl PartColors {
+    /// Every part in `color`.
+    pub const fn splat(color: Rgba) -> Self {
+        PartColors {
+            fill: color,
+            border: color,
+            highlight: color,
+            shadow: color,
+        }
+    }
+    /// The colors with `f` applied to each.
+    pub fn map(self, f: impl Fn(Rgba) -> Rgba) -> Self {
+        PartColors {
+            fill: f(self.fill),
+            border: f(self.border),
+            highlight: f(self.highlight),
+            shadow: f(self.shadow),
+        }
+    }
+}
+
+/// What a look draws.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Shape {
+    /// A template image from the atlas. With insets, it is a nine-slice stretched over the area it is drawn in;
+    /// without, it is drawn at its own size, centered.
+    Image {
+        /// Where the image is in the atlas.
+        rect: AtlasRect,
+        /// The size of its corners, for a nine-slice.
+        insets: Option<AtlasInsets>,
+    },
+    /// The whole area, in [`Look::colors`]'s fill color.
+    Fill,
+}
+
+/// How a visual role looks in one state.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Look {
+    /// What it draws.
+    pub shape: Shape,
+    /// The colors of the image's parts, or for [`Shape::Fill`], the fill color. `None` draws every part in the
+    /// foreground color that applies where it is drawn, which is how icons follow the text color.
+    pub colors: Option<PartColors>,
+    /// The color of text and icons drawn on it, such as a button's label. `None` keeps the foreground color.
+    pub foreground: Option<Rgba>,
+}
+
+/// A change a theme makes to a look to derive a state it doesn't define.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Tint {
+    /// The red, green and blue of every color are multiplied by this. Above 1 brightens. Doesn't apply to the
+    /// foreground.
+    #[serde(default = "one")]
+    pub multiply: f32,
+    /// The opacity of every color, including the foreground, is multiplied by this.
+    #[serde(default = "one")]
+    pub opacity: f32,
+}
+
+fn one() -> f32 {
+    1.0
+}
+
+impl Tint {
+    /// No change.
+    pub const NONE: Tint = Tint {
+        multiply: 1.0,
+        opacity: 1.0,
+    };
+    /// `color` with the tint applied.
+    pub fn apply(self, color: Rgba) -> Rgba {
+        (color * self.multiply).with_alpha(color.a * self.opacity)
+    }
+    /// `color` with only the tint's opacity applied, for foreground colors.
+    pub fn apply_opacity(self, color: Rgba) -> Rgba {
+        color.mul_alpha(self.opacity)
+    }
+}
+
+/// How a theme derives the looks of the states its visual roles don't define, from their normal (or toggled) look.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct StateRules {
+    /// For [`Interaction::Hover`].
+    pub hover: Tint,
+    /// For [`Interaction::Press`].
+    pub press: Tint,
+    /// For [`Interaction::Disabled`].
+    pub disabled: Tint,
+}
+
+impl StateRules {
+    fn tint(&self, interaction: Interaction) -> Tint {
+        match interaction {
+            Interaction::Normal => Tint::NONE,
+            Interaction::Hover => self.hover,
+            Interaction::Press => self.press,
+            Interaction::Disabled => self.disabled,
+        }
+    }
+}
+
+/// The looks of a visual role: one for each [`VisualState`], of which only the normal look is required.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Visual {
+    pub(crate) looks: [Option<Look>; 8],
+}
+
+impl Visual {
+    /// The look for `state` that the theme defines, if any.
+    pub fn defined(&self, state: VisualState) -> Option<&Look> {
+        self.looks[state.index()].as_ref()
+    }
+    /// The look for `state`, and the tint to draw it with.
+    ///
+    /// A state the theme doesn't define is derived: a toggled state from the toggled look (or, without one, the
+    /// untoggled state), and an interaction from the normal look of the same toggled state, tinted by `rules`.
+    pub fn look(&self, state: VisualState, rules: &StateRules) -> (Look, Tint) {
+        if let Some(look) = self.defined(state) {
+            return (*look, Tint::NONE);
+        }
+        let toggled_normal = VisualState::new(Interaction::Normal, true);
+        if state.toggled
+            && let Some(look) = self.defined(toggled_normal)
+        {
+            return (*look, rules.tint(state.interaction));
+        }
+        let untoggled = VisualState::new(state.interaction, false);
+        if let Some(look) = self.defined(untoggled) {
+            return (*look, Tint::NONE);
+        }
+        let normal = self.looks[0].expect("a visual always has a normal look");
+        (normal, rules.tint(state.interaction))
+    }
+}

@@ -2,14 +2,13 @@ use std::rc::Rc;
 
 use crate::*;
 
-/// The arrow at the right of a dropdown button, drawn by the theme.
+/// The arrow at the right of a dropdown button, drawn by the theme in the button's foreground.
 struct DropdownArrow;
 
 impl Widget for DropdownArrow {
     fn draw(&mut self, context: &mut DrawContext) {
-        let area = context.area();
-        let renderer = context.renderer();
-        renderer.theme().draw_dropdown_arrow(renderer, area.content_rect);
+        let rect = context.area().content_rect;
+        context.draw_visual(VisualRole::ARROW_DOWN, VisualState::default(), rect);
     }
     fn accessibility(
         &self,
@@ -103,18 +102,16 @@ impl<T: Clone + 'static> DropdownButton<T> {
         });
         let labels = gui.get_widget(dropdown)?.option_labels.clone();
         for (index, label) in labels.iter().enumerate() {
-            builder = builder.child(
-                ButtonBuilder::new()
-                    .button_style(ButtonStyle::Flat)
-                    .label(gui, label)
-                    .build(gui, move |mut context| {
-                        let gui = context.gui();
-                        dropdown.hide_menu(gui);
-                        if let Some((event, param)) = dropdown.set_value_event(gui, index) {
-                            context.executor().queue_from(dropdown, &event, param);
-                        }
-                    }),
-            );
+            builder = builder.child(ButtonBuilder::new().kind(ButtonKind::MenuItem).label(gui, label).build(
+                gui,
+                move |mut context| {
+                    let gui = context.gui();
+                    dropdown.hide_menu(gui);
+                    if let Some((event, param)) = dropdown.set_value_event(gui, index) {
+                        context.executor().queue_from(dropdown, &event, param);
+                    }
+                },
+            ));
         }
         Some(builder.build_widget(
             gui,
@@ -222,16 +219,11 @@ impl<T: 'static> Widget for DropdownButton<T> {
         state_input.action
     }
     fn draw(&mut self, context: &mut DrawContext) {
-        let area = context.area();
-        let renderer = context.renderer();
-        // Drawn as a button, pressed in while the menu is open.
-        renderer.theme().draw_button(
-            renderer,
-            area.content_rect,
-            ButtonStyle::Normal,
-            self.menu.is_some(),
-            self.state,
-        );
+        let rect = context.area().content_rect;
+        // Toggled on while the menu is open.
+        let state = VisualState::new(self.state.into(), self.menu.is_some());
+        let foreground = context.draw_visual(VisualRole::BUTTON_DROPDOWN, state, rect);
+        context.set_foreground(foreground);
     }
     fn focusable(&self) -> bool {
         self.enabled()

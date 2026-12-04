@@ -270,7 +270,7 @@ impl Press {
 /// The state of routing one event through the tree.
 struct Dispatch<'a> {
     nodes: &'a mut SlotMap<NodeId, Node>,
-    theme: &'a dyn Theme,
+    theme: &'a Theme,
     children: &'a SecondaryMap<NodeId, Vec<NodeId>>,
     input: GuiInput,
     executor: EventExecutor,
@@ -484,7 +484,7 @@ impl Gui {
         let focus_takes_text = self.focused.is_some_and(|id| self.takes_text(id));
         let mut dispatch = Dispatch {
             nodes: &mut self.nodes,
-            theme: &*self.theme,
+            theme: &self.theme,
             children: &self.children,
             input: GuiInput {
                 event: kind.clone(),

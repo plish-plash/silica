@@ -8,7 +8,7 @@ use silica_layout::{PhysicalPoint, PhysicalRect, PhysicalVector, ScaleFactor};
 use silica_theme::PartColors;
 use silica_wgpu::{Gpu, ResizableBuffer, TargetSize, Texture, TextureConfig, UvRect, draw::DrawQuad, wgpu};
 
-use crate::{Physical, Rgba, theme::Theme};
+use crate::{ColorRole, Physical, Rgba, Theme};
 
 /// A rectangle drawn by the GUI pipeline: a region of a texture, multiplied by a color.
 ///
@@ -444,7 +444,9 @@ impl ScrollRegion {
 /// Drawing records quads and text in order, to be drawn by [`Gui::render`](crate::Gui::render) inside the host's
 /// render pass. Everything drawn is offset and clipped by the innermost scroll area.
 pub struct GuiRenderer<'a> {
-    pub(crate) theme: Rc<dyn Theme>,
+    pub(crate) theme: Rc<Theme>,
+    /// The color of text and icons, which widgets set for what they draw on (see [`DrawContext`](crate::DrawContext)).
+    pub(crate) foreground: Rgba,
     pub(crate) theme_texture: wgpu::BindGroup,
     pub(crate) gpu: Gpu<'a>,
     pub(crate) resources: &'a mut GuiResources,
@@ -458,7 +460,7 @@ impl<'a> GuiRenderer<'a> {
     pub const UV_WHITE: UvRect = UvRect::new(point2(-2.0, 0.0), point2(-2.0, 0.0));
 
     pub(crate) fn new(
-        theme: Rc<dyn Theme>,
+        theme: Rc<Theme>,
         theme_texture: wgpu::BindGroup,
         gpu: Gpu<'a>,
         resources: &'a mut GuiResources,
@@ -468,8 +470,10 @@ impl<'a> GuiRenderer<'a> {
         frame.clear();
         // Free the space of glyphs that weren't drawn in the previous frame.
         resources.text_resources.atlas.trim();
+        let foreground = crate::theme::role_color(&theme, ColorRole::FOREGROUND);
         GuiRenderer {
             theme,
+            foreground,
             theme_texture,
             gpu,
             resources,
@@ -483,8 +487,13 @@ impl<'a> GuiRenderer<'a> {
         self.scale
     }
     /// The theme, for drawing with.
-    pub fn theme(&self) -> Rc<dyn Theme> {
-        self.theme.clone()
+    pub fn theme(&self) -> &Rc<Theme> {
+        &self.theme
+    }
+    /// The color of text and icons where the renderer is drawing: the theme's foreground, unless a widget around it set
+    /// another (see [`DrawContext::set_foreground`](crate::DrawContext::set_foreground)).
+    pub fn foreground(&self) -> Rgba {
+        self.foreground
     }
     /// Draws a solid color: `quad.uv` should be [`UV_WHITE`](Self::UV_WHITE). The theme's atlas holds templates, which
     /// are drawn with [`draw_template`](Self::draw_template).

@@ -10,11 +10,11 @@ use crate::{render::GuiRenderer, *};
 /// What [`Widget::measure`] gets besides the available space: the scale factor and the theme.
 pub struct MeasureContext {
     scale: ScaleFactor,
-    theme: Rc<dyn Theme>,
+    theme: Rc<Theme>,
 }
 
 impl MeasureContext {
-    pub(crate) fn new(scale: ScaleFactor, theme: Rc<dyn Theme>) -> Self {
+    pub(crate) fn new(scale: ScaleFactor, theme: Rc<Theme>) -> Self {
         MeasureContext { scale, theme }
     }
     /// The scale factor the tree is laid out at. Convert the widget's own logical sizes, such as a font size, with
@@ -23,8 +23,8 @@ impl MeasureContext {
         self.scale
     }
     /// The theme the widget will be drawn with.
-    pub fn theme(&self) -> &dyn Theme {
-        &*self.theme
+    pub fn theme(&self) -> &Theme {
+        &self.theme
     }
 }
 
@@ -36,11 +36,11 @@ impl MeasureContext {
 pub struct InputContext<'a> {
     area: &'a Area,
     executor: &'a mut EventExecutor,
-    theme: &'a dyn Theme,
+    theme: &'a Theme,
 }
 
 impl<'a> InputContext<'a> {
-    pub(crate) fn new(area: &'a Area, executor: &'a mut EventExecutor, theme: &'a dyn Theme) -> Self {
+    pub(crate) fn new(area: &'a Area, executor: &'a mut EventExecutor, theme: &'a Theme) -> Self {
         InputContext { area, executor, theme }
     }
     /// The widget's area, in the same coordinates as the pointer in [`GuiInput`].
@@ -48,7 +48,7 @@ impl<'a> InputContext<'a> {
         self.area
     }
     /// The theme the widget is drawn with.
-    pub fn theme(&self) -> &'a dyn Theme {
+    pub fn theme(&self) -> &'a Theme {
         self.theme
     }
     /// Queues `event`, raised by this widget, with `param`. See [`EventExecutor::queue`].
@@ -74,7 +74,8 @@ impl<'a> InputContext<'a> {
     }
 }
 
-/// What [`Widget::draw`] gets: the renderer to draw with, and the widget's area.
+/// What [`Widget::draw`] gets: the renderer to draw with, the widget's area, and the foreground color for text and
+/// icons.
 pub struct DrawContext<'r, 'a> {
     renderer: &'r mut GuiRenderer<'a>,
     area: &'r Area,
@@ -93,11 +94,29 @@ impl<'r, 'a> DrawContext<'r, 'a> {
         self.renderer
     }
     /// The theme to draw with.
-    pub fn theme(&self) -> Rc<dyn Theme> {
+    pub fn theme(&self) -> &Theme {
         self.renderer.theme()
     }
     /// The scale factor the GUI is drawn at.
     pub fn scale(&self) -> ScaleFactor {
         self.renderer.scale()
+    }
+    /// The color the theme gives `role`. A role the theme doesn't define is transparent, and logs a warning.
+    pub fn color(&self, role: ColorRole) -> Rgba {
+        self.renderer.color(role)
+    }
+    /// The color of text and icons here: the theme's foreground, unless a widget around this one set another.
+    pub fn foreground(&self) -> Rgba {
+        self.renderer.foreground
+    }
+    /// Sets the color of text and icons for the widget's children, such as the label of a button, usually to what
+    /// [`draw_visual`](Self::draw_visual) returned. It applies until the widget's children are drawn.
+    pub fn set_foreground(&mut self, color: Rgba) {
+        self.renderer.foreground = color;
+    }
+    /// Draws `role` in `state` over `rect`, and returns the foreground color for what is drawn on it. See
+    /// [`GuiRenderer::draw_visual`].
+    pub fn draw_visual(&mut self, role: VisualRole, state: VisualState, rect: PhysicalRect) -> Rgba {
+        self.renderer.draw_visual(role, state, rect)
     }
 }
