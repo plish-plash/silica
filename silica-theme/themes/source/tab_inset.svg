@@ -1,0 +1,8 @@
+<svg width="16" height="16" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg">
+  <!-- A pressed tab that isn't active: tab.svg with its highlight replaced by a shadow inside the border at the top.
+       Its open bottom joins the panel below, so it has no light bottom edge. The colors only make the file readable;
+       the theme's colors replace them. -->
+  <path id="border" d="M0,16 V8 A6,6 0 0 1 6,2 H10 A6,6 0 0 1 16,8 V16 Z" fill="#797979"/>
+  <path id="shadow" d="M1,16 V8 A5,5 0 0 1 6,3 H10 A5,5 0 0 1 15,8 V16 Z" fill="#a0a0a0"/>
+  <path id="fill" d="M1,16 V9 A5,5 0 0 1 6,4 H10 A5,5 0 0 1 15,9 V16 Z" fill="#cbcbcb"/>
+</svg>

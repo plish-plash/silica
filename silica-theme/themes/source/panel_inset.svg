@@ -1,0 +1,10 @@
+<svg width="6" height="6" viewBox="0 0 6 6" xmlns="http://www.w3.org/2000/svg">
+  <!-- An inset panel, for text fields: the border all around, with the shadow inside it at the top (the inner wall the
+       rim shades) and the highlight inside it at the bottom, since a recess casts no shadow outside it. The insets,
+       which are the field's border in layout, are the border plus the shadow at the top and the highlight at the
+       bottom. The colors only make the file readable; the theme's colors replace them. -->
+  <rect id="border" x="0" y="0" width="6" height="6" fill="#797979"/>
+  <rect id="shadow" x="1" y="1" width="4" height="4" fill="#b8b8b8"/>
+  <rect id="highlight" x="1" y="2" width="4" height="3" fill="#ffffff"/>
+  <rect id="fill" x="1" y="2" width="4" height="2" fill="#e5e5e5"/>
+</svg>

@@ -69,7 +69,7 @@ A theme must define these roles, or roles they fall back to. Apps can use roles 
 | `field.padding` | Side offsets: the space between a text field's border and its text. |
 | `caret.width` | The width of a text field's caret. |
 | `tab.gap` | The space between tabs. |
-| `segment.overlap` | Side offsets: the width of the edge of `button.segment`'s inner image on each side, usually its border, plus its shadow at the bottom. Each segment of a segmented control after the first is drawn over the one before it by that segment's right value in a row, or its bottom value in a column, so that the edges they share are drawn once. Pressed looks are the normal ones upside down, so a pressed segment in a column is drawn higher by the bottom value less the top, which lines its borders up with its neighbors'. |
+| `segment.overlap` | Side offsets: the width of the edge of `button.segment`'s inner image on each side, usually its border, plus its shadow at the bottom. Each segment of a segmented control after the first is drawn over the one before it by that segment's right value in a row, or its bottom value in a column, so that the edges they share are drawn once. A pressed look must keep its border where the normal look's is, so that it lines up with its neighbors. |
 | `separator.width` | The thickness of a separator. |
 
 All metrics except `button.padding`, `field.padding` and `segment.overlap` must be one number. Minimum sizes are a floor: an app can make a widget larger, but not smaller.

@@ -524,4 +524,13 @@ fn segments_are_joined_to_their_neighbors() {
     let first = gui.get_area(segments[0]).unwrap().content_rect;
     let second = gui.get_area(segments[1]).unwrap().content_rect;
     assert_eq!(first.max_x(), second.min_x());
+    // The focus indicator follows what a segment draws, which extends over the edge it shares with the one before.
+    let overlap = gui.theme().metric_sides(MetricRole::SEGMENT_OVERLAP).unwrap().sides[1] as i32;
+    let focus_rect = |gui: &Gui, segment: NodeId| {
+        let button = gui.get_widget(WidgetId::<Button>(segment, PhantomData)).unwrap();
+        button.focus_rect(gui.get_area(segment).unwrap(), gui.theme())
+    };
+    assert_eq!(focus_rect(&gui, segments[0]), first);
+    assert_eq!(focus_rect(&gui, segments[1]).min_x(), second.min_x() - overlap);
+    assert_eq!(focus_rect(&gui, segments[1]).max_x(), second.max_x());
 }

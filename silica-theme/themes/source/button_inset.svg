@@ -1,0 +1,10 @@
+<svg width="16" height="16" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg">
+  <!-- A pressed button: inset, with its border where button.svg's is. A recess casts no shadow outside it, so both
+       its shadow (the top inner wall, shaded by the rim) and its highlight (the bottom inner wall, facing the light)
+       are inside the border, and the row below it, where a raised button's shadow is, is empty. The colors only make
+       the file readable; the theme's colors replace them. -->
+  <rect id="border" x="0" y="0" width="16" height="15" rx="6" fill="#797979"/>
+  <rect id="shadow" x="1" y="1" width="14" height="13" rx="5" fill="#a0a0a0"/>
+  <rect id="highlight" x="1" y="2" width="14" height="12" rx="5" fill="#fffffe"/>
+  <rect id="fill" x="1" y="2" width="14" height="11" rx="5" fill="#cbcbcb"/>
+</svg>

@@ -132,7 +132,8 @@ impl Widget for Switch {
     // disabled switch looks right in every theme. Literal colors are only for content, such as a color swatch's color,
     // never for the widget's own appearance; for a color, use a `ColorRole` with `context.color`.
     //
-    // The theme draws the focus indicator over the widget's border box, so the widget doesn't draw it.
+    // The theme draws the focus indicator over the widget's border box, so the widget doesn't draw it. (A widget that
+    // draws beyond its border box returns what it draws from `focus_rect`, so the indicator follows it.)
     //
     // `draw_visual` returns the foreground color for text and icons drawn on what it drew. A widget with children,
     // such as a button with a label, passes it on with `context.set_foreground`. The switch has none.

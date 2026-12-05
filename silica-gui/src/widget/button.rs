@@ -529,6 +529,24 @@ impl Button {
             }
         }
     }
+    /// The rectangle a segment over `rect` is drawn in. Each segment after the first is drawn over the edge it shares
+    /// with the one before it: the previous segment's right edge in a row, or its bottom edge in a column
+    /// ([`MetricRole::SEGMENT_OVERLAP`]).
+    fn segment_rect(&self, mut rect: PhysicalRect, theme: &Theme, scale: ScaleFactor) -> PhysicalRect {
+        let [_, right, bottom, _] = theme
+            .metric_sides(MetricRole::SEGMENT_OVERLAP)
+            .map(|metric| metric.sides.map(|side| (side.round() as i32).to_physical(scale)))
+            .unwrap_or_default();
+        if self.joined.left {
+            rect.origin.x -= right;
+            rect.size.width += right;
+        }
+        if self.joined.top {
+            rect.origin.y -= bottom;
+            rect.size.height += bottom;
+        }
+        rect
+    }
     /// Sets the name assistive technology reads for the button, instead of the text of its labels.
     pub fn set_accessible_label(&mut self, label: Option<String>) {
         self.accessible_label = label;
@@ -605,28 +623,8 @@ impl Widget for Button {
             let border = context.theme().surface_border(SurfaceRole::PANEL).unwrap_or_default()[0];
             rect.size.height += border.to_physical(scale);
         }
-        // Each segment after the first is drawn over the edge it shares with the one before it: the previous segment's
-        // right edge in a row, or its bottom edge in a column.
         if self.kind == ButtonKind::Segment {
-            let [top, right, bottom, _] = context
-                .theme()
-                .metric_sides(MetricRole::SEGMENT_OVERLAP)
-                .map(|metric| metric.sides.map(|side| (side.round() as i32).to_physical(scale)))
-                .unwrap_or_default();
-            if self.joined.left {
-                rect.origin.x -= right;
-                rect.size.width += right;
-            }
-            if self.joined.top {
-                rect.origin.y -= bottom;
-                rect.size.height += bottom;
-            }
-            // A pressed look is the normal one upside down, so its top and bottom edges trade places. In a column, it
-            // is drawn higher by the difference, so that its borders line up with the lines its neighbors share with
-            // it, and the segment below doesn't cover its light bottom edge.
-            if (self.joined.top || self.joined.bottom) && self.state == ButtonState::Press {
-                rect.origin.y -= bottom - top;
-            }
+            rect = self.segment_rect(rect, context.theme(), scale);
         }
         let toggled_look = active_tab || (self.kind == ButtonKind::Segment && self.toggled);
         let state = VisualState::new(self.state.into(), toggled_look);
@@ -679,12 +677,12 @@ impl Widget for Button {
             false
         }
     }
-    fn focus_role(&self) -> VisualRole {
-        // Segments are joined, so most of their corners are square.
+    fn focus_rect(&self, area: &Area, theme: &Theme) -> PhysicalRect {
+        // Around what a segment draws, which extends over its neighbor.
         if self.kind == ButtonKind::Segment {
-            VisualRole::FOCUS_SQUARE
+            self.segment_rect(area.border_rect(), theme, area.scale)
         } else {
-            VisualRole::FOCUS
+            area.border_rect()
         }
     }
     fn focusable(&self) -> bool {

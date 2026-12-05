@@ -11,18 +11,20 @@ atlas:
   scale: 2
   images:
     button: { svg: button.svg, insets: 7 }
-    # Pressed in: the button upside down, so the light edge is at the bottom.
-    button_inset: { svg: button.svg, insets: 7, flip: true }
+    # Pressed in: the shadow inside at the top and the highlight inside at the bottom, with the border in place.
+    button_inset: { svg: button_inset.svg, insets: 7 }
     tab: { svg: tab.svg, insets: [9, 7, 5, 7] }
     tab_active: { svg: tab_active.svg, insets: [9, 7, 5, 7] }
+    # A pressed tab: the highlight becomes a shadow inside the border.
+    tab_inset: { svg: tab_inset.svg, insets: [9, 7, 5, 7] }
     checkmark: { svg: checkmark.svg }
     dropdown_arrow: { svg: dropdown_arrow.svg }
-    # Raised panels, and flipped, the inset frame of text fields. The insets are their border in layout.
+    # Raised panels, and the inset frame of text fields. The insets are their border in layout.
     panel: { svg: panel.svg, insets: [2, 1, 2, 1] }
-    panel_inset: { svg: panel.svg, insets: [2, 1, 2, 1], flip: true }
-    # The square inner image of segments, where they join their neighbors, and pressed, upside down.
+    panel_inset: { svg: panel_inset.svg, insets: [2, 1, 2, 1] }
+    # The square inner image of segments, where they join their neighbors, and pressed.
     button_inner: { svg: button_inner.svg, insets: 7 }
-    button_inner_inset: { svg: button_inner.svg, insets: 7, flip: true }
+    button_inner_inset: { svg: button_inner_inset.svg, insets: 7 }
     track: { svg: track.svg, insets: 7 }
     focus: { svg: focus.svg, insets: 7 }
     focus_square: { svg: focus_square.svg, insets: [4, 3, 3, 3] }
@@ -48,6 +50,8 @@ offsets:
   light: { highlight: 0, fill: -0.12, border: -0.42, shadow: -0.62 }
   # Hovered: the fill is lighter (DESIGN.md, States).
   light_hover: { highlight: 0, fill: -0.08, border: -0.42, shadow: -0.62 }
+  # Pressed: the shadow is inside, on the top inner wall, so it is lighter than the border, like a text field's.
+  light_inset: { highlight: 0, fill: -0.12, border: -0.42, shadow: -0.28 }
   # In a dark theme, the base color is the shadow, and the other parts are lighter. The border is the lightest part,
   # so that controls stand out from the dark background (3:1, WCAG 1.4.11).
   dark: { highlight: 0.3, fill: 0.12, border: 0.37, shadow: 0 }
@@ -88,7 +92,7 @@ themes:
         font.heading: { size: 16, line_height: 24, weight: 600 }
         font.title: { size: 20, line_height: 28, weight: 600 }
       # Containers: drawn behind their content, with their border in layout. Panels and popups are raised; fields are
-      # inset (the panel flipped).
+      # inset, with their shadow and highlight inside the border.
       surfaces:
         panel: &light_panel
           image: panel
@@ -113,7 +117,7 @@ themes:
             colors: { base: gray 1.0, offsets: light_hover }
           press:
             image: button_inset
-            colors: { base: gray 1.0, offsets: light, shadow: none }
+            colors: { base: gray 1.0, offsets: light_inset }
         button.confirm:
           normal:
             image: button
@@ -123,7 +127,7 @@ themes:
             colors: { base: green 1.0, offsets: light_hover }
           press:
             image: button_inset
-            colors: { base: green 1.0, offsets: light, shadow: none }
+            colors: { base: green 1.0, offsets: light_inset }
         button.delete:
           normal:
             image: button
@@ -133,7 +137,7 @@ themes:
             colors: { base: red 1.0, offsets: light_hover }
           press:
             image: button_inset
-            colors: { base: red 1.0, offsets: light, shadow: none }
+            colors: { base: red 1.0, offsets: light_inset }
         button.default:
           normal:
             image: button
@@ -143,7 +147,7 @@ themes:
             colors: { base: blue 1.0, offsets: light_hover }
           press:
             image: button_inset
-            colors: { base: blue 1.0, offsets: light, shadow: none }
+            colors: { base: blue 1.0, offsets: light_inset }
         button.flat:
           normal: { color: "#00000000" }
           hover: { color: blue 0.84 }
@@ -155,6 +159,9 @@ themes:
           hover:
             image: tab
             colors: { base: gray 1.0, offsets: light_hover }
+          press:
+            image: tab_inset
+            colors: { base: gray 1.0, offsets: light_inset }
           # The active tab: the panel's colors, and no hover or press look.
           toggled: &light_active_tab
             image: tab_active
@@ -169,12 +176,12 @@ themes:
           press:
             image: button_inset
             inner: button_inner_inset
-            colors: { base: gray 1.0, offsets: light, shadow: none }
+            colors: { base: gray 1.0, offsets: light_inset }
           toggled: { image: button, inner: button_inner, colors: { fill: blue 0.84, border: gray 0.58, highlight: gray 1.0, shadow: gray 0.38 } }
           toggled_press:
             image: button_inset
             inner: button_inner_inset
-            colors: { fill: blue 0.84, border: gray 0.58, highlight: gray 1.0, shadow: none }
+            colors: { fill: blue 0.84, border: gray 0.58, highlight: gray 1.0, shadow: gray 0.72 }
         track:
           normal:
             image: track
@@ -208,7 +215,7 @@ themes:
       metrics: *metrics
       fonts: *fonts
       # Containers: drawn behind their content, with their border in layout. Panels and popups are raised; fields are
-      # inset (the panel flipped).
+      # inset, with their shadow and highlight inside the border.
       surfaces:
         panel: &dark_panel
           image: panel
@@ -233,7 +240,7 @@ themes:
             colors: { base: gray 0.2, offsets: dark_hover }
           press:
             image: button_inset
-            colors: { base: gray 0.2, offsets: dark, shadow: none }
+            colors: { base: gray 0.2, offsets: dark }
         button.confirm:
           normal:
             image: button
@@ -243,7 +250,7 @@ themes:
             colors: { base: green 0.2, offsets: dark_hover }
           press:
             image: button_inset
-            colors: { base: green 0.2, offsets: dark, shadow: none }
+            colors: { base: green 0.2, offsets: dark }
         button.delete:
           normal:
             image: button
@@ -253,7 +260,7 @@ themes:
             colors: { base: red 0.2, offsets: dark_hover }
           press:
             image: button_inset
-            colors: { base: red 0.2, offsets: dark, shadow: none }
+            colors: { base: red 0.2, offsets: dark }
         button.default:
           normal:
             image: button
@@ -263,7 +270,7 @@ themes:
             colors: { base: blue 0.2, offsets: dark_hover }
           press:
             image: button_inset
-            colors: { base: blue 0.2, offsets: dark, shadow: none }
+            colors: { base: blue 0.2, offsets: dark }
         button.flat:
           normal: { color: "#00000000" }
           hover: { color: blue 0.3 }
@@ -275,6 +282,9 @@ themes:
           hover:
             image: tab
             colors: { base: gray 0.2, offsets: dark_hover }
+          press:
+            image: tab_inset
+            colors: { base: gray 0.2, offsets: dark }
           # The active tab: the panel's colors, and no hover or press look.
           toggled: &dark_active_tab
             image: tab_active
@@ -289,12 +299,12 @@ themes:
           press:
             image: button_inset
             inner: button_inner_inset
-            colors: { base: gray 0.2, offsets: dark, shadow: none }
+            colors: { base: gray 0.2, offsets: dark }
           toggled: { image: button, inner: button_inner, colors: { fill: blue 0.36, border: gray 0.57, highlight: blue 0.5, shadow: gray 0.2 } }
           toggled_press:
             image: button_inset
             inner: button_inner_inset
-            colors: { fill: blue 0.36, border: gray 0.57, highlight: blue 0.5, shadow: none }
+            colors: { fill: blue 0.36, border: gray 0.57, highlight: blue 0.5, shadow: gray 0.2 }
         track:
           normal:
             image: track

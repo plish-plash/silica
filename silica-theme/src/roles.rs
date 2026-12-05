@@ -138,8 +138,7 @@ impl MetricRole {
     /// The width of the edge of a segment's inner image on each side, as side offsets: its border, and at the bottom
     /// usually its shadow too. Each segment of a segmented control after the first is drawn over the one before it by
     /// that segment's right value in a row, or its bottom value in a column, so that the edges they share are drawn
-    /// once. A pressed look is the normal one upside down (DESIGN.md, Depth), so a pressed segment in a column is drawn
-    /// higher by the bottom value less the top, to line its borders up with its neighbors'.
+    /// once. A pressed look must keep its border where the normal look's is, so that it lines up with its neighbors.
     pub const SEGMENT_OVERLAP: MetricRole = MetricRole("segment.overlap");
     /// The metric roles every theme must define.
     pub const BUILT_IN: &[MetricRole] = &[

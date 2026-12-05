@@ -146,10 +146,18 @@ pub trait Widget: Upcast + 'static {
     /// that keeps something from the theme, such as a label's font system, takes the new theme's here. Roles need
     /// nothing: they are resolved when the widget measures and draws. The default does nothing.
     fn theme_changed(&mut self, theme: &Theme) {}
-    /// The visual the theme draws over the widget's border box while it has keyboard focus, matching its shape:
-    /// [`VisualRole::FOCUS`] for rounded corners (the default), or [`VisualRole::FOCUS_SQUARE`] for square ones.
+    /// The visual the theme draws over the widget's [`focus_rect`](Self::focus_rect) while it has keyboard focus,
+    /// matching its shape: [`VisualRole::FOCUS`] for rounded corners (the default), or [`VisualRole::FOCUS_SQUARE`]
+    /// for square ones.
     fn focus_role(&self) -> VisualRole {
         VisualRole::FOCUS
+    }
+    /// Where the theme draws the focus indicator while the widget has keyboard focus, in the same coordinates as
+    /// `area`. The default is the widget's border box. A widget that draws itself beyond its border box, such as a
+    /// segment of a segmented control drawn over the edge it shares with its neighbor, returns the rectangle it draws,
+    /// so that the indicator follows its shape.
+    fn focus_rect(&self, area: &Area, theme: &Theme) -> PhysicalRect {
+        area.border_rect()
     }
     /// The cursor to show while the pointer is over the widget at `pointer` (in the same coordinates as `area`), or
     /// while the widget has captured the pointer. Asked after each pointer event the widget consumes.

@@ -1,0 +1,8 @@
+<svg width="16" height="16" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg">
+  <!-- button_inset.svg with square corners: the inner image of a pressed segment, drawn along the sides where it is
+       joined to its neighbors. The colors only make the file readable; the theme's colors replace them. -->
+  <rect id="border" x="0" y="0" width="16" height="15" fill="#797979"/>
+  <rect id="shadow" x="1" y="1" width="14" height="13" fill="#a0a0a0"/>
+  <rect id="highlight" x="1" y="2" width="14" height="12" fill="#fffffe"/>
+  <rect id="fill" x="1" y="2" width="14" height="11" fill="#cbcbcb"/>
+</svg>

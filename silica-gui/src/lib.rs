@@ -541,11 +541,13 @@ impl Gui {
         renderer.foreground = foreground;
         if focus == Some(id) {
             let node = &nodes[id];
-            let role = node
+            let (role, rect) = node
                 .widget
                 .as_ref()
-                .map_or(VisualRole::FOCUS, |widget| widget.focus_role());
-            renderer.draw_visual(role, VisualState::default(), node.area.border_rect());
+                .map_or((VisualRole::FOCUS, node.area.border_rect()), |widget| {
+                    (widget.focus_role(), widget.focus_rect(&node.area, &renderer.theme))
+                });
+            renderer.draw_visual(role, VisualState::default(), rect);
         }
     }
     /// Prepares a frame, outside any render pass: lays out the tree if needed, then records the drawing of the root
