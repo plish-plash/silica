@@ -10,7 +10,7 @@ A theme is a directory (or a zip archive, or a subdirectory of either) holding:
 
 A theme gives colors and visuals to **roles**, named by what they are for, such as `accent` or `button.delete`. Names are dot-separated, from general to specific. A role the theme doesn't define falls back to the role named without its last part: `button.publish`, an app's own role, looks like `button` until a theme defines it.
 
-Loading fails if a file is missing, the theme has no fonts, a [system font](#fonts) is named but system fonts aren't enabled or the font isn't installed, a key is missing, unknown or has the wrong type, a [built-in role](#built-in-roles) is missing (after falling back), `texture_scale` isn't positive, an image's rectangle is empty or not inside the atlas, a nine-slice's insets are larger than its rectangle, or a [surface](#surface) isn't a solid color or a nine-slice whose insets are whole logical pixels.
+Loading fails if a file is missing, the theme has no fonts, a [system font](#fonts) is named but system fonts aren't enabled or the font isn't installed, a key is missing, unknown or has the wrong type, a [built-in role](#built-in-roles) is missing (after falling back), `texture_scale` isn't positive, an image's rectangle is empty or not inside the atlas, a nine-slice's insets are larger than its rectangle, an inner image isn't the size of its look's image, or a [surface](#surface) isn't a solid color or a nine-slice whose insets are whole logical pixels.
 
 Keep this file in sync with the config structs in `silica-theme/src/lib.rs`.
 
@@ -69,9 +69,10 @@ A theme must define these roles, or roles they fall back to. Apps can use roles 
 | `field.padding` | Side offsets: the space between a text field's border and its text. |
 | `caret.width` | The width of a text field's caret. |
 | `tab.gap` | The space between tabs. |
+| `segment.overlap` | Side offsets: the width of the edge of `button.segment`'s inner image on each side, usually its border, plus its shadow at the bottom. Each segment of a segmented control after the first is drawn over the one before it by that segment's right value in a row, or its bottom value in a column, so that the edges they share are drawn once. Pressed looks are the normal ones upside down, so a pressed segment in a column is drawn higher by the bottom value less the top, which lines its borders up with its neighbors'. |
 | `separator.width` | The thickness of a separator. |
 
-All metrics except `button.padding` and `field.padding` must be one number. Minimum sizes are a floor: an app can make a widget larger, but not smaller.
+All metrics except `button.padding`, `field.padding` and `segment.overlap` must be one number. Minimum sizes are a floor: an app can make a widget larger, but not smaller.
 
 | Surface role | Used for |
 |---|---|
@@ -81,7 +82,7 @@ All metrics except `button.padding` and `field.padding` must be one number. Mini
 
 | Visual role | Used for |
 |---|---|
-| `button` | Ordinary buttons, toggle buttons and radio buttons. Every role below starting with `button.` falls back to it. Toggle and radio buttons show `pip` when on, not a toggled look. |
+| `button` | Ordinary buttons. Every role below starting with `button.` falls back to it. |
 | `button.confirm` | Buttons for the affirmative action, such as OK or Save. |
 | `button.delete` | Buttons for destructive actions, such as Delete. |
 | `button.default` | The default button, which Enter triggers, in the accent color. |
@@ -90,14 +91,14 @@ All metrics except `button.padding` and `field.padding` must be one number. Mini
 | `button.checkbox` | The box of a check box, which shows `checkmark` when on rather than a toggled look. |
 | `button.dropdown` | Dropdown buttons. |
 | `button.handle` | The handles of sliders and scrollbars. |
+| `button.segment` | The segments of a segmented control. Their looks need an `inner` image, which is drawn along the sides where a segment is joined to its neighbors, so those edges are square; each segment after the first is drawn over the one before it by `segment.overlap`. Toggled on is a selected segment, which should have the `selection` color and must not look pressed. |
 | `checkmark` | The check mark drawn on a check box that is on, at its size in the atlas, centered. |
-| `pip` | The pip drawn at the leading edge of a toggle or radio button that is on, centered in a square the control height wide. |
 | `arrow.down` | The arrow at the right of a dropdown button, at its size in the atlas, centered. |
 | `track` | The track of a slider or scrollbar, behind the handle, over the whole slider. |
 | `focus` | The focus indicator of widgets with rounded corners, drawn over the focused widget's border box. |
 | `focus.square` | The focus indicator of widgets with square corners, such as text fields. Falls back to `focus`. |
 
-Of these, `button`, `checkmark`, `pip`, `arrow.down`, `track` and `focus` must be defined; the others fall back to them.
+Of these, `button`, `checkmark`, `arrow.down`, `track` and `focus` must be defined; the others fall back to them.
 
 ## Metric
 
@@ -176,6 +177,7 @@ How a visual looks in one state: an image from the atlas, or a solid color.
 |---|---|---|
 | `rect` | [rectangle](#rectangle) | The image, a [template](#templates) in the atlas. Without `insets`, it is drawn at its own size, centered. |
 | `insets` | [side offsets](#side-offsets), optional | Makes the image a nine-slice, stretched over the whole area: the size of its corners, in atlas pixels. The edges stretch along one axis and the center along both. |
+| `inner` | [rectangle](#rectangle), optional | For a nine-slice, another image of the same size, with the same insets. Where a widget joins the shape to its neighbors, such as the segments of a segmented control, the cells along the joined sides are drawn from it instead, and the other cells from `rect`. |
 | `colors` | [part colors](#part-colors), optional | The colors of the image's parts. Without them, every part is drawn in the foreground color, which is how icons follow the text color. |
 | `color` | [color](#color) | Instead of `rect`, `insets` and `colors`: a solid color over the whole area. |
 | `foreground` | [color](#color), optional | The color of text and icons drawn on it, such as a button's label. Without it, they keep the foreground color. |

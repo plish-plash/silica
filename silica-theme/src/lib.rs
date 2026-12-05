@@ -126,13 +126,15 @@ fn some_side_offsets<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Optio
     side_offsets(deserializer).map(Some)
 }
 
-/// A look in `config.yaml`: an image (`rect`, with `insets` for a nine-slice), or a solid `color`.
+/// A look in `config.yaml`: an image (`rect`, with `insets` for a nine-slice, and an `inner` image for its joined
+/// sides), or a solid `color`.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct LookConfig {
     rect: Option<AtlasRect>,
     #[serde(default, deserialize_with = "some_side_offsets")]
     insets: Option<AtlasInsets>,
+    inner: Option<AtlasRect>,
     colors: Option<PartColors>,
     color: Option<Rgba>,
     foreground: Option<Rgba>,
@@ -143,17 +145,19 @@ impl LookConfig {
         let LookConfig {
             rect,
             insets,
+            inner,
             colors,
             color,
             foreground,
         } = self;
         match (rect, color) {
+            (Some(_), None) if inner.is_some() && insets.is_none() => Err("an inner image needs insets"),
             (Some(rect), None) => Ok(Look {
-                shape: Shape::Image { rect, insets },
+                shape: Shape::Image { rect, insets, inner },
                 colors,
                 foreground,
             }),
-            (None, Some(color)) if insets.is_none() && colors.is_none() => Ok(Look {
+            (None, Some(color)) if insets.is_none() && inner.is_none() && colors.is_none() => Ok(Look {
                 shape: Shape::Fill,
                 colors: Some(PartColors {
                     fill: color,
@@ -161,7 +165,7 @@ impl LookConfig {
                 }),
                 foreground,
             }),
-            _ => Err("a look has either a rect (with optional insets and colors) or a color"),
+            _ => Err("a look has either a rect (with optional insets, inner and colors) or a color"),
         }
     }
 }
@@ -455,15 +459,22 @@ impl Theme {
         Ok(())
     }
     fn check_look(&self, look: &Look) -> Result<(), String> {
-        let Shape::Image { rect, insets } = look.shape else {
+        let Shape::Image { rect, insets, inner } = look.shape else {
             return Ok(());
         };
         let bounds = AtlasRect::from_size(self.atlas.size());
-        if rect.is_empty() || !bounds.contains_box(&rect) {
-            return Err(format!(
-                "rect {rect:?} is empty or outside the {:?} atlas",
-                self.atlas.size()
-            ));
+        for rect in std::iter::once(rect).chain(inner) {
+            if rect.is_empty() || !bounds.contains_box(&rect) {
+                return Err(format!(
+                    "rect {rect:?} is empty or outside the {:?} atlas",
+                    self.atlas.size()
+                ));
+            }
+        }
+        if let Some(inner) = inner
+            && inner.size() != rect.size()
+        {
+            return Err(format!("inner {inner:?} isn't the same size as the rect {rect:?}"));
         }
         if let Some(insets) = insets
             && (insets.horizontal() > rect.width() || insets.vertical() > rect.height())
@@ -850,6 +861,7 @@ mod tests {
                     euclid::point2(shape_x + 1, 1),
                 )),
                 insets: None,
+                inner: None,
                 colors: None,
                 color: None,
                 foreground: None,
@@ -899,6 +911,7 @@ mod tests {
         let config = |rect: bool, color: bool| LookConfig {
             rect: rect.then(|| AtlasRect::new(euclid::point2(0, 0), euclid::point2(1, 1))),
             insets: None,
+            inner: None,
             colors: None,
             color: color.then_some(Rgba::WHITE),
             foreground: None,
@@ -907,6 +920,12 @@ mod tests {
         assert_eq!(config(false, true).into_look().unwrap().shape, Shape::Fill);
         assert!(config(true, true).into_look().is_err());
         assert!(config(false, false).into_look().is_err());
+        // An inner image is only for a nine-slice.
+        let inner = LookConfig {
+            inner: Some(AtlasRect::new(euclid::point2(1, 0), euclid::point2(2, 1))),
+            ..config(true, false)
+        };
+        assert!(inner.into_look().is_err());
     }
 
     #[test]

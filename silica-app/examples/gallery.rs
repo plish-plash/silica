@@ -1,5 +1,5 @@
-//! A showcase of every built-in widget: push, toggle, confirm and delete buttons, text fields, a dropdown, tabs, a
-//! check box and a slider. Each one reports what happened in the label at the top.
+//! A showcase of every built-in widget: push, confirm and delete buttons, text fields, a dropdown, segmented controls,
+//! tabs, a check box and a slider. Each one reports what happened in the label at the top.
 //!
 //! Run it with:
 //!
@@ -41,16 +41,6 @@ fn build_gui(gui: &mut Gui) -> NodeId {
                         .modify_style(|style| style.grow = true)
                         .build(gui, move |mut context| {
                             label.set_text(context.gui(), "Pressed Normal Button");
-                        }),
-                )
-                .child(
-                    Button::toggle_builder("Toggle Button")
-                        .modify_style(|style| style.grow = true)
-                        .build(gui, move |mut context, toggled| {
-                            label.set_text(
-                                context.gui(),
-                                &format!("Toggle Button {}", if toggled { "On" } else { "Off" }),
-                            );
                         }),
                 )
                 .child(
@@ -130,16 +120,40 @@ fn build_gui(gui: &mut Gui) -> NodeId {
             )
             .build(gui, |_, _| {}),
         )
-        // Tabs are buttons in an exclusive group: selecting one deselects the others. A tab bar always comes with its
-        // panel, which holds the content. It doesn't switch content yet, so all four tabs share it here. The `settings`
-        // example switches pages.
+        // Segmented controls: joined buttons, in a row or a column. With single selection, one segment is selected,
+        // like radio buttons; with multiple selection, each is on or off on its own.
+        .child(
+            Gui::node_builder()
+                .modify_style(|style| {
+                    style.gap = 16;
+                    style.cross_align = Align::Start;
+                })
+                .child(
+                    SegmentedControl::builder("Alignment")
+                        .segments(["Left", "Center", "Right"])
+                        .build(gui, move |mut context, index| {
+                            label.set_text(context.gui(), &format!("Selected Segment {}", index + 1));
+                        }),
+                )
+                .child(
+                    SegmentedControl::multiple_builder("Style")
+                        .segments(["Bold", "Italic", "Underline"])
+                        .build(gui, move |mut context, index, selected| {
+                            let state = if selected { "On" } else { "Off" };
+                            label.set_text(context.gui(), &format!("Style {} {state}", index + 1));
+                        }),
+                )
+                .child(
+                    SegmentedControl::builder("Size")
+                        .segments(["Small", "Medium", "Large"])
+                        .vertical(true)
+                        .build(gui, |_, _| {}),
+                )
+                .build(gui),
+        )
+        // A tab bar always comes with its panel, which holds the content. Here all four tabs share it, and the handler
+        // is told which tab is selected; the `settings` example gives each tab its own page instead.
         .child({
-            let group = ExclusiveGroup::new(false, move |mut context, index| {
-                label.set_text(
-                    context.gui(),
-                    &format!("Selected Tab {}", index.map(|i| i + 1).unwrap_or_default()),
-                );
-            });
             let content = Gui::node_builder()
                 .modify_style(|style| {
                     style.padding = SideOffsets::new_all_same(8);
@@ -160,9 +174,12 @@ fn build_gui(gui: &mut Gui) -> NodeId {
                     },
                 ))
                 .build(gui);
-            TabsBuilder::new(gui, group, content)
-                .tabs(gui, ["One", "Two", "Three", "Four"], 1)
-                .build(gui)
+            TabView::event_builder(content)
+                .tabs(["One", "Two", "Three", "Four"])
+                .selected(1)
+                .build(gui, move |mut context, index| {
+                    label.set_text(context.gui(), &format!("Selected Tab {}", index + 1));
+                })
         })
         .build(gui)
 }

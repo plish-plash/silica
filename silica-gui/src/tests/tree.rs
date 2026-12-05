@@ -157,9 +157,9 @@ fn clear_makes_every_id_stale() {
 fn stale_widget_ids_do_nothing() {
     let mut gui = test_gui();
     let label = Label::create(&mut gui, "Label");
-    let button = Button::content_builder("Toggle")
+    let button = Button::checkbox_builder("Check")
         .toggled(true)
-        .build_toggle(&mut gui, |_, _| {});
+        .build(&mut gui, |_, _| {});
     let slider = Slider::builder("Value").build(&mut gui, |_, _| {});
     gui.delete(label);
     gui.delete(button);
@@ -477,19 +477,51 @@ fn insert_child_at_index() {
 }
 
 #[test]
-fn toggle_buttons_keep_a_slot_for_the_pip() {
+fn segments_are_joined_to_their_neighbors() {
     let mut gui = test_gui();
-    let push = Button::create(&mut gui, "Push", |_| {});
-    let toggle = Button::create_toggle(&mut gui, "Toggle", false, |_, _| {});
-    let checkbox = Button::checkbox_builder("Check").build(&mut gui, |_, _| {});
-    assert_eq!(gui.children(push).len(), 1);
-    assert_eq!(gui.children(checkbox).len(), 0);
-    // A toggle button's first child is the slot, a square the control height wide, before its label.
-    let slot = gui.children(toggle)[0];
-    let control = metric(&gui, MetricRole::CONTROL_HEIGHT);
-    assert_eq!(gui.children(toggle).len(), 2);
-    assert_eq!(gui.metric_style(slot), MetricStyle::square(MetricRole::CONTROL_HEIGHT));
-    gui.set_root(toggle);
+    let joined = |gui: &mut Gui, labels: &[&str], vertical: bool| {
+        // The segments touch, even if the style asks for a gap.
+        let control = SegmentedControl::builder("Choice")
+            .segments(labels.iter().copied())
+            .vertical(vertical)
+            .modify_style(|style| style.gap = 10)
+            .build(gui, |_, _| {});
+        let segments = gui.children(control).to_vec();
+        let joined: Vec<Sides> = segments
+            .iter()
+            .map(|segment| {
+                gui.get_widget(WidgetId::<Button>(*segment, PhantomData))
+                    .unwrap()
+                    .joined()
+            })
+            .collect();
+        (control, segments, joined)
+    };
+    let sides = |top, right, bottom, left| Sides {
+        top,
+        right,
+        bottom,
+        left,
+    };
+    let (row, segments, row_joined) = joined(&mut gui, &["A", "B", "C"], false);
+    assert_eq!(
+        row_joined,
+        [
+            sides(false, true, false, false),
+            sides(false, true, false, true),
+            sides(false, false, false, true)
+        ]
+    );
+    let (_, _, column_joined) = joined(&mut gui, &["A", "B"], true);
+    assert_eq!(
+        column_joined,
+        [sides(false, false, true, false), sides(true, false, false, false)]
+    );
+    let (_, _, single_joined) = joined(&mut gui, &["A"], false);
+    assert_eq!(single_joined, [Sides::NONE]);
+    gui.set_root(row);
     gui.layout();
-    assert_eq!(gui.get_area(slot).unwrap().content_rect.width(), control);
+    let first = gui.get_area(segments[0]).unwrap().content_rect;
+    let second = gui.get_area(segments[1]).unwrap().content_rect;
+    assert_eq!(first.max_x(), second.min_x());
 }

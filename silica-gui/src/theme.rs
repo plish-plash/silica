@@ -42,12 +42,24 @@ impl GuiRenderer<'_> {
     /// current one, faded like the look in a derived state. A role the theme doesn't define draws nothing, logs a
     /// warning, and returns the current foreground.
     pub fn draw_visual(&mut self, role: VisualRole, state: VisualState, rect: PhysicalRect) -> Rgba {
+        self.draw_visual_joined(role, state, rect, Sides::NONE)
+    }
+    /// Draws `role` like [`draw_visual`](Self::draw_visual), joined to its neighbors on the `joined` sides: the cells of
+    /// a nine-slice along those sides come from its look's [inner image](Shape::Image::inner), if it has one. This is
+    /// how the segments of a segmented control are drawn.
+    pub fn draw_visual_joined(
+        &mut self,
+        role: VisualRole,
+        state: VisualState,
+        rect: PhysicalRect,
+        joined: Sides,
+    ) -> Rgba {
         let Some((look, tint)) = self.theme.look(role, state) else {
             log::warn!("the theme has no visual for {role:?}");
             return self.foreground;
         };
         let foreground = tint.apply_opacity(look.foreground.unwrap_or(self.foreground));
-        self.draw_look(&look, tint, rect.to_box2d());
+        self.draw_look(&look, tint, rect.to_box2d(), joined);
         foreground
     }
     /// Draws `role` over `rect`, a node's border box, and sets the foreground for the node's content if the surface has
@@ -57,12 +69,12 @@ impl GuiRenderer<'_> {
             log::warn!("the theme has no surface for {role:?}");
             return;
         };
-        self.draw_look(&look, Tint::NONE, rect.to_box2d());
+        self.draw_look(&look, Tint::NONE, rect.to_box2d(), Sides::NONE);
         if let Some(foreground) = look.foreground {
             self.foreground = foreground;
         }
     }
-    fn draw_look(&mut self, look: &Look, tint: Tint, rect: Box2D<i32, Physical>) {
+    fn draw_look(&mut self, look: &Look, tint: Tint, rect: Box2D<i32, Physical>, joined: Sides) {
         let colors = look.colors.unwrap_or(PartColors::splat(self.foreground));
         let colors = tint.apply_parts(colors);
         match look.shape {
@@ -74,15 +86,24 @@ impl GuiRenderer<'_> {
             Shape::Image {
                 rect: image,
                 insets: Some(insets),
+                inner,
             } => {
                 let insets = SideOffsets2D::new(insets.top, insets.right, insets.bottom, insets.left);
-                NineSlice::new(self.theme.atlas().size().cast_unit(), image.cast_unit(), insets)
-                    .scaled(self.image_scale())
-                    .draw(self, rect, colors);
+                let atlas_size = self.theme.atlas().size().cast_unit();
+                let scale = self.image_scale();
+                let nine_slice = NineSlice::new(atlas_size, image.cast_unit(), insets).scaled(scale);
+                match inner {
+                    Some(inner) if joined != Sides::NONE => {
+                        let inner = NineSlice::new(atlas_size, inner.cast_unit(), insets).scaled(scale);
+                        nine_slice.draw_joined(&inner, joined, self, rect, colors);
+                    }
+                    _ => nine_slice.draw(self, rect, colors),
+                }
             }
             Shape::Image {
                 rect: image,
                 insets: None,
+                ..
             } => self.draw_centered_image(image, rect, colors),
         }
     }

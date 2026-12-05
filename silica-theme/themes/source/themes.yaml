@@ -20,7 +20,9 @@ atlas:
     # Raised panels, and flipped, the inset frame of text fields. The insets are their border in layout.
     panel: { svg: panel.svg, insets: [2, 1, 2, 1] }
     panel_inset: { svg: panel.svg, insets: [2, 1, 2, 1], flip: true }
-    pip: { svg: pip.svg }
+    # The square inner image of segments, where they join their neighbors, and pressed, upside down.
+    button_inner: { svg: button_inner.svg, insets: 7 }
+    button_inner_inset: { svg: button_inner.svg, insets: 7, flip: true }
     track: { svg: track.svg, insets: 7 }
     focus: { svg: focus.svg, insets: 7 }
     focus_square: { svg: focus_square.svg, insets: [4, 3, 3, 3] }
@@ -75,6 +77,9 @@ themes:
         field.padding: [2, 7]
         caret.width: 1
         tab.gap: 4
+        # The width of the inner image's edge on each side: its border, and at the bottom its shadow too. Each segment is
+        # drawn over the one before it by that segment's right edge in a row, or its bottom edge in a column.
+        segment.overlap: [1, 1, 2, 1]
         separator.width: 1
       # The type scale: size and line height in logical pixels, and weight.
       fonts: &fonts
@@ -156,6 +161,20 @@ themes:
             colors: { fill: gray 0.95, border: gray 0.58, highlight: gray 1.0 }
           toggled_hover: *light_active_tab
           toggled_press: *light_active_tab
+        # Segments of a segmented control: the button, with the square inner image where they join. The selected
+        # segment has the selection color.
+        button.segment:
+          normal: { image: button, inner: button_inner, colors: { base: gray 1.0, offsets: light } }
+          hover: { image: button, inner: button_inner, colors: { base: gray 1.0, offsets: light_hover } }
+          press:
+            image: button_inset
+            inner: button_inner_inset
+            colors: { base: gray 1.0, offsets: light, shadow: none }
+          toggled: { image: button, inner: button_inner, colors: { fill: blue 0.84, border: gray 0.58, highlight: gray 1.0, shadow: gray 0.38 } }
+          toggled_press:
+            image: button_inset
+            inner: button_inner_inset
+            colors: { fill: blue 0.84, border: gray 0.58, highlight: gray 1.0, shadow: none }
         track:
           normal:
             image: track
@@ -171,8 +190,6 @@ themes:
         # Icons have no colors, so they are drawn in the foreground color.
         checkmark:
           normal: { image: checkmark }
-        pip:
-          normal: { image: pip }
         arrow.down:
           normal: { image: dropdown_arrow }
 
@@ -264,6 +281,20 @@ themes:
             colors: { fill: gray 0.25, border: gray 0.57, highlight: gray 0.45 }
           toggled_hover: *dark_active_tab
           toggled_press: *dark_active_tab
+        # Segments of a segmented control: the button, with the square inner image where they join. The selected
+        # segment has the selection color.
+        button.segment:
+          normal: { image: button, inner: button_inner, colors: { base: gray 0.2, offsets: dark } }
+          hover: { image: button, inner: button_inner, colors: { base: gray 0.2, offsets: dark_hover } }
+          press:
+            image: button_inset
+            inner: button_inner_inset
+            colors: { base: gray 0.2, offsets: dark, shadow: none }
+          toggled: { image: button, inner: button_inner, colors: { fill: blue 0.36, border: gray 0.57, highlight: blue 0.5, shadow: gray 0.2 } }
+          toggled_press:
+            image: button_inset
+            inner: button_inner_inset
+            colors: { fill: blue 0.36, border: gray 0.57, highlight: blue 0.5, shadow: none }
         track:
           normal:
             image: track
@@ -279,7 +310,5 @@ themes:
         # Icons have no colors, so they are drawn in the foreground color.
         checkmark:
           normal: { image: checkmark }
-        pip:
-          normal: { image: pip }
         arrow.down:
           normal: { image: dropdown_arrow }

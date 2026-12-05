@@ -54,7 +54,14 @@ fn widgets_report_roles_names_and_state() {
     let mut gui = test_gui();
     let label = Label::create(&mut gui, "Settings");
     let save = Button::create(&mut gui, "Save", |_| {});
-    let bold = Button::create_toggle(&mut gui, "Bold", true, |_, _| {});
+    let alignment = SegmentedControl::builder("Alignment")
+        .segments(["Left", "Right"])
+        .selected(1)
+        .build(&mut gui, |_, _| {});
+    let style = SegmentedControl::multiple_builder("Style")
+        .segment("Bold")
+        .selected([0])
+        .build(&mut gui, |_, _, _| {});
     let updates = Button::checkbox_builder("Check for updates").build(&mut gui, |_, _| {});
     let volume = Slider::builder("Volume").build(&mut gui, |_, _| {});
     volume.set_value(&mut gui, 0.25);
@@ -67,7 +74,8 @@ fn widgets_report_roles_names_and_state() {
         &[
             label.into(),
             save.into(),
-            bold.into(),
+            alignment.into(),
+            style.into(),
             updates.into(),
             volume.into(),
             language.into(),
@@ -88,7 +96,18 @@ fn widgets_report_roles_names_and_state() {
     let save = node(&nodes, save);
     assert_eq!((save.role(), save.label()), (Role::Button, Some("Save")));
     assert!(save.supports_action(Action::Click) && save.supports_action(Action::Focus));
-    assert_eq!(node(&nodes, bold).toggled(), Some(Toggled::True));
+    // A single-selection segmented control is a radio group of radio buttons, each named by its label.
+    let group = node(&nodes, alignment);
+    assert_eq!((group.role(), group.label()), (Role::RadioGroup, Some("Alignment")));
+    let right = node(&nodes, gui.children(alignment)[1]);
+    assert_eq!(
+        (right.role(), right.label(), right.toggled()),
+        (Role::RadioButton, Some("Right"), Some(Toggled::True))
+    );
+    // With multiple selection, it is a group of toggle buttons.
+    assert_eq!(node(&nodes, style).role(), Role::Group);
+    let bold = node(&nodes, gui.children(style)[0]);
+    assert_eq!((bold.role(), bold.toggled()), (Role::Button, Some(Toggled::True)));
     let updates = node(&nodes, updates);
     assert_eq!(
         (updates.role(), updates.label(), updates.toggled()),

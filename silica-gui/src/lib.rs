@@ -128,6 +128,7 @@ pub use silica_theme::{
     ColorRole, Extension, ExtensionError, Font, FontRole, FontSystem, Interaction, Metric, MetricRole, MissingRoles,
     PartColors, RoleSet, SurfaceRole, SystemFonts, Theme, Themes, Variant, VariantMismatch, VisualRole, VisualState,
 };
+pub use silica_wgpu::draw::Sides;
 use silica_wgpu::{Gpu, Texture, wgpu};
 use slotmap::{SecondaryMap, SlotMap, new_key_type};
 

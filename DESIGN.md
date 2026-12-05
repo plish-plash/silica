@@ -100,7 +100,7 @@ Themes should prefer **consistent visuals over deep customization**. Silica's bu
 
 **Anything that isn't interactive never looks like it is.** This is the stronger rule. Something that isn't interactive never has all three cues: a badge or a status tag is styled like a panel, not like a button.
 
-**Corners are square by default.** Only button-like widgets (buttons, toggle buttons, check boxes, dropdown buttons, tabs, slider and scrollbar handles) have rounded corners. Panels, popups, menus and text fields are square.
+**Corners are square by default.** Only button-like widgets (buttons, check boxes, dropdown buttons, tabs, slider and scrollbar handles, and the outer corners of segmented controls) have rounded corners. Panels, popups, menus and text fields are square.
 
 Some interactive things may be flat (list rows, menu items), because the context makes clear that they can be clicked. They still show hover and press.
 
@@ -121,7 +121,7 @@ Depth is a convention for how the edges of things are drawn. It suggests a sligh
 - **Hover** lightens a control's fill.
 - **Pressing** sinks a raised control to inset.
 - **Disabled** controls are flat, and their labels are dimmed.
-- **Toggled on** is shown by a **pip** in the text color, never by staying pressed, since a control that looks pressed looks like it is being pressed. The pip sits at the leading edge inside the button, in a square the size of the control height, and the square is kept when the button is off, so the label doesn't move. A toggle button and a check box therefore look nearly the same: a check box is that square on its own. Exclusive buttons (radio buttons) show the pip too. Tabs are the exception: the active tab joins its panel instead. A dropdown whose menu is open keeps its normal look; the menu shows that it is open.
+- **Toggled on** is never shown by staying pressed, since a control that looks pressed looks like it is being pressed. A check box shows a check mark, a selected segment of a segmented control has the selection color, and the active tab joins its panel. There are no toggle buttons or radio buttons: a setting that is on or off is a check box, a choice of a few options is a segmented control, and a few related on/off settings shown together (bold, italic, underline) are a segmented control with multiple selection. A dropdown whose menu is open keeps its normal look; the menu shows that it is open.
 - **Focus** is an inner border in the accent color, 2 pixels wide, inside the control's normal border if it has one, and following its shape: rounded inside button-like widgets, square inside fields. It is drawn after keyboard navigation.
 - **Selection** (list rows, selected text) is a fill in the accent color.
 
@@ -130,6 +130,7 @@ Borders carry meaning, so they come only from **surfaces** and **separators**. N
 
 - **Panels** are raised, with square corners and the window's background color. The square corners and the background color set them apart from controls, which are raised too. Because panels are raised, a tab view's active tab joins its panel.
 - **Tabs are buttons.** An inactive tab looks like a normal button: raised, with rounded corners, and flat when disabled. The active tab can't be clicked, so it stops looking like a button: it takes the panel's background color and joins the panel with no edge between them. Tabs always come with their panel: there is no tab bar on its own. The tabs sit directly on the panel, and the active tab's look extends down over the panel's top border, so its open bottom and straight sides replace the border under it. A theme's active tab must therefore be open at the bottom, with the panel's fill.
+- **Segmented controls** are buttons joined in a row or a column: one raised shape with rounded outer corners, divided into segments by single lines. Each segment is a button with square corners where it joins its neighbors, and each segment after the first is drawn over the edge it shares with the one before, so the line between them is drawn once.
 - **Popups and menus** are raised with square corners, like panels.
 - **Group boxes** are a widget: like a tab view with one tab, except that the title is a tab styled like a panel rather than like a button.
 - **Separators** are widgets, drawn as a flat line in their own color role, not borders on a node.
@@ -138,7 +139,7 @@ Borders carry meaning, so they come only from **surfaces** and **separators**. N
 
 ### Color and contrast
 - **Color shows a button's role.** A role such as `button.confirm` or `button.delete` tints the button's fill, and its border slightly. The **default button** (the one Enter triggers) is a role too, in the accent color. A delete button is never the default (principle 9).
-- **The accent color** is for the default button, focus and selection. Pips use the text color, not the accent.
+- **The accent color** is for the default button, focus and selection. Check marks use the text color, not the accent, and selected segments the selection color.
 - Text meets WCAG's 4.5:1 contrast against its background, including on a selection.
 - **Each control as a whole stands out:** its border or its background meets 3:1 against what is around it (WCAG 1.4.11), though not necessarily both. Depth alone, in particular, doesn't have to.
 
@@ -168,6 +169,6 @@ A theme defines a short type scale, as font roles with a size, a line height and
 
 ### Open questions
 
-- The stroke weight of icons, for Phase 6's icon widget. Icons are templates in the theme's atlas, drawn on a 16-unit canvas centered in a square the size of the control height. The pip is the check mark for now, as its own image so that a theme can draw them differently.
+- The stroke weight of icons, for Phase 6's icon widget. Icons are templates in the theme's atlas, drawn on a 16-unit canvas centered in a square the size of the control height.
 
 High contrast themes are left for later.

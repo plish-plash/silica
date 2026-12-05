@@ -121,7 +121,7 @@ fn context_names_the_raising_widget() {
     let seen = Rc::new(Cell::new(None));
     let button = {
         let seen = seen.clone();
-        Button::create_toggle(&mut gui, "Bold", false, move |mut context, _| {
+        Button::checkbox_builder("Bold").build(&mut gui, move |mut context, _| {
             let button = context.widget();
             let toggled = button.toggled(context.gui());
             seen.set(Some((button, toggled)));
@@ -261,33 +261,118 @@ fn wrong_app_state_type_panics() {
 }
 
 #[test]
-fn exclusive_group_selects_one() {
+fn segmented_control_selects_one() {
     let mut gui = test_gui();
     let selected = Rc::new(Cell::new(None));
-    let group = {
+    let control = {
         let selected = selected.clone();
-        ExclusiveGroup::new(false, move |_, index| selected.set(index))
+        SegmentedControl::builder("Choice")
+            .segments(["A", "B"])
+            .build(&mut gui, move |context, index| {
+                selected.set(Some((context.widget(), index)))
+            })
     };
-    let a = Button::radio_builder("A").toggled(true).build(&mut gui, &group);
-    let b = Button::radio_builder("B").build(&mut gui, &group);
-    let root = Gui::node_builder()
-        .modify_style(|style| style.cross_align = Align::Start)
-        .child(a)
-        .child(b)
-        .build(&mut gui);
-    gui.set_root(root);
+    gui.set_root(control);
     gui.layout();
+    let b = gui.children(control)[1];
 
     click(&mut gui, b);
-    // Turning `b` on queues an event that turns the others off, which runs in the same `execute`.
-    assert_eq!(selected.get(), Some(1));
-    assert!(!a.toggled(&gui));
-    assert!(b.toggled(&gui));
-    // Without `allow_deselect`, activating the button that is on does nothing.
+    // Selecting `b` queues an event that deselects the others, which runs in the same `execute`.
+    assert_eq!(selected.get(), Some((control, 1)));
+    assert_eq!(control.selected(&gui), Some(1));
+    // Activating the selected segment does nothing.
     selected.set(None);
     click(&mut gui, b);
     assert_eq!(selected.get(), None);
-    assert!(b.toggled(&gui));
+    assert_eq!(control.selected(&gui), Some(1));
+    // Selecting from the app doesn't call the handler.
+    control.set_selected(&mut gui, 0);
+    assert_eq!(control.selected(&gui), Some(0));
+    assert_eq!(selected.get(), None);
+}
+
+#[test]
+fn segmented_control_toggles_each_segment() {
+    let mut gui = test_gui();
+    let toggles = Rc::new(RefCell::new(Vec::new()));
+    let control = {
+        let toggles = toggles.clone();
+        SegmentedControl::multiple_builder("Style")
+            .segments(["Bold", "Italic"])
+            .selected([1])
+            .build(&mut gui, move |_, index, selected| {
+                toggles.borrow_mut().push((index, selected))
+            })
+    };
+    gui.set_root(control);
+    gui.layout();
+    let segments = gui.children(control).to_vec();
+    click(&mut gui, segments[0]);
+    click(&mut gui, segments[1]);
+    assert_eq!(*toggles.borrow(), [(0, true), (1, false)]);
+    assert!(control.is_selected(&gui, 0));
+    assert!(!control.is_selected(&gui, 1));
+}
+
+#[test]
+fn tab_view_switches_pages() {
+    let mut gui = test_gui();
+    let small = gui.create_node(Style {
+        min_size: Size::new(50, 20),
+        ..Default::default()
+    });
+    let large = gui.create_node(Style {
+        min_size: Size::new(100, 40),
+        ..Default::default()
+    });
+    let view = TabView::builder()
+        .page("Small", small)
+        .page("Large", large)
+        .build(&mut gui);
+    let root = Gui::node_builder()
+        .modify_style(|style| style.cross_align = Align::Start)
+        .child(view)
+        .build(&mut gui);
+    gui.set_root(root);
+    gui.layout();
+    let visible = |gui: &Gui, page: NodeId| gui.get_style(page).unwrap().visibility == Visibility::Visible;
+    assert!(visible(&gui, small) && !visible(&gui, large));
+    // The panel is as large as the largest page, whichever is shown, and each page fills it.
+    let panel = gui.children(view)[0];
+    let panel_size = gui.get_area(panel).unwrap().content_rect.size;
+    assert_eq!(panel_size.height, 40);
+    assert_eq!(gui.get_area(small).unwrap().content_rect.size, panel_size);
+
+    let tabs = gui.children(gui.children(view)[1]).to_vec();
+    click(&mut gui, tabs[1]);
+    assert!(!visible(&gui, small) && visible(&gui, large));
+    assert_eq!(view.selected(&gui), Some(1));
+    assert_eq!(gui.get_area(panel).unwrap().content_rect.size, panel_size);
+    view.set_selected(&mut gui, 0);
+    assert!(visible(&gui, small) && !visible(&gui, large));
+}
+
+#[test]
+fn tab_view_with_shared_content_calls_its_handler() {
+    let mut gui = test_gui();
+    let selected = Rc::new(Cell::new(None));
+    let content = Label::create(&mut gui, "Content");
+    let view = {
+        let selected = selected.clone();
+        TabView::event_builder(content)
+            .tabs(["One", "Two"])
+            .build(&mut gui, move |context, index| {
+                selected.set(Some((context.widget(), index)))
+            })
+    };
+    gui.set_root(view);
+    gui.layout();
+    let tabs = gui.children(gui.children(view)[1]).to_vec();
+    click(&mut gui, tabs[1]);
+    assert_eq!(selected.get(), Some((view, 1)));
+    assert_eq!(view.selected(&gui), Some(1));
+    // The content is shared, and stays visible.
+    assert_eq!(gui.get_style(content).unwrap().visibility, Visibility::Visible);
 }
 
 #[test]

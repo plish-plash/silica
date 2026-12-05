@@ -135,6 +135,12 @@ impl MetricRole {
     pub const TAB_GAP: MetricRole = MetricRole("tab.gap");
     /// The thickness of a separator.
     pub const SEPARATOR_WIDTH: MetricRole = MetricRole("separator.width");
+    /// The width of the edge of a segment's inner image on each side, as side offsets: its border, and at the bottom
+    /// usually its shadow too. Each segment of a segmented control after the first is drawn over the one before it by
+    /// that segment's right value in a row, or its bottom value in a column, so that the edges they share are drawn
+    /// once. A pressed look is the normal one upside down (DESIGN.md, Depth), so a pressed segment in a column is drawn
+    /// higher by the bottom value less the top, to line its borders up with its neighbors'.
+    pub const SEGMENT_OVERLAP: MetricRole = MetricRole("segment.overlap");
     /// The metric roles every theme must define.
     pub const BUILT_IN: &[MetricRole] = &[
         Self::GRID,
@@ -146,9 +152,10 @@ impl MetricRole {
         Self::CARET_WIDTH,
         Self::TAB_GAP,
         Self::SEPARATOR_WIDTH,
+        Self::SEGMENT_OVERLAP,
     ];
     /// The built-in roles whose metric is side offsets rather than one number.
-    pub const BUILT_IN_SIDES: &[MetricRole] = &[Self::BUTTON_PADDING, Self::FIELD_PADDING];
+    pub const BUILT_IN_SIDES: &[MetricRole] = &[Self::BUTTON_PADDING, Self::FIELD_PADDING, Self::SEGMENT_OVERLAP];
 }
 
 /// A size in logical pixels: one number, or a value for each side (top, right, bottom, left) for spacing such as
@@ -198,10 +205,12 @@ impl VisualRole {
     pub const BUTTON_DROPDOWN: VisualRole = VisualRole("button.dropdown");
     /// The handle of a slider or scrollbar.
     pub const BUTTON_HANDLE: VisualRole = VisualRole("button.handle");
+    /// A segment of a segmented control. Its look's [inner image](Shape::Image::inner) is drawn along the sides where
+    /// the segment is joined to its neighbors, and each segment after the first is drawn over the one before it by
+    /// [`MetricRole::SEGMENT_OVERLAP`]. Toggled on, the segment is selected.
+    pub const BUTTON_SEGMENT: VisualRole = VisualRole("button.segment");
     /// The check mark of a check box that is on.
     pub const CHECKMARK: VisualRole = VisualRole("checkmark");
-    /// The pip of a toggle or exclusive button that is on, at its leading edge.
-    pub const PIP: VisualRole = VisualRole("pip");
     /// An arrow pointing down, as on a dropdown button.
     pub const ARROW_DOWN: VisualRole = VisualRole("arrow.down");
     /// The track a slider or scrollbar handle moves along, drawn behind the handle over the whole slider.
@@ -216,7 +225,6 @@ impl VisualRole {
     pub const BUILT_IN: &[VisualRole] = &[
         Self::BUTTON,
         Self::CHECKMARK,
-        Self::PIP,
         Self::ARROW_DOWN,
         Self::TRACK,
         Self::FOCUS,
@@ -242,7 +250,7 @@ pub enum Interaction {
 pub struct VisualState {
     /// How the user is interacting with it.
     pub interaction: Interaction,
-    /// Whether it is on, for toggle buttons, check boxes and tabs.
+    /// Whether it is on, for check boxes, selected segments and the active tab.
     pub toggled: bool,
 }
 
@@ -315,6 +323,10 @@ pub enum Shape {
         rect: AtlasRect,
         /// The size of its corners, for a nine-slice.
         insets: Option<AtlasInsets>,
+        /// For a nine-slice, another image of the same size and insets, whose cells are drawn instead along the sides
+        /// where the shape is joined to its neighbors, such as the square edges between the segments of a segmented
+        /// control.
+        inner: Option<AtlasRect>,
     },
     /// The whole area, in [`Look::colors`]'s fill color.
     Fill,

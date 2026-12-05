@@ -127,7 +127,7 @@ The host converts platform events into silica input events and passes them to `G
 ### Events and callbacks
 Widgets don't call application code directly. They queue an event, and the host runs the queue after dispatch.
 
-- **Typed events.** An event handler has a parameter type known at compile time: `EventFn<P>`. A slider's handler receives an `f32`, a toggle's receives a `bool`, and a dropdown's receives the app's own option type `T`. When an event is queued, the handler and its parameter are bound together, so there is no run-time downcast.
+- **Typed events.** An event handler has a parameter type known at compile time: `EventFn<P>`. A slider's handler receives an `f32`, a check box's receives a `bool`, and a dropdown's receives the app's own option type `T`. When an event is queued, the handler and its parameter are bound together, so there is no run-time downcast.
 - **The event context.** Each handler receives an `EventContext`, which provides:
   - `gui()`: mutable access to the `Gui`;
   - a typed handle to the widget that raised the event;
@@ -164,7 +164,7 @@ A theme is data: a configuration file, a texture atlas of templates and fonts, l
 
 **Roles in code are typed constants**, such as `ColorRole::ACCENT` or `VisualRole::BUTTON_DELETE`. Each kind has its own type, so a color role can't be passed where a visual is expected.
 
-**States.** A visual role defines its look for normal, hover, press, disabled and focused, with toggled as a modifier that adds the pip. A missing state is derived from the normal look by rules the theme sets, following DESIGN.md, States (hover lightens the fill, pressed is inset, disabled is flat).
+**States.** A visual role defines its look for normal, hover, press, disabled and focused, with toggled as a modifier (a checked check box, a selected segment, the active tab). A missing state is derived from the normal look by rules the theme sets, following DESIGN.md, States (hover lightens the fill, pressed is inset, disabled is flat).
 
 **Fallback along the role name.** A role whose name extends a built-in role falls back to it. For example, an app can use `button.publish`, which looks like `button` until a theme or extension defines it.
 
@@ -284,7 +284,9 @@ The step-by-step guide is the `custom_widget` example ([source](silica-app/examp
 | Panels are raised, with square corners and the window's background color. | A tab view's active tab joins its panel. The corners and the color keep panels from looking like controls, which are raised too. |
 | No drop shadows. | Shadows are left to the compositor, to show which window is on top. Drawing them would also mean drawing outside a node's layout box. |
 | A control meets 3:1 contrast through its border or its background, not necessarily both. | WCAG 1.4.11 asks that a control be distinguishable. Requiring both would rule out subtle depth cues that the design relies on. |
-| Toggled on is shown by a pip, not by staying pressed. | A control that looks pressed looks like it is being pressed. With a pip, toggle buttons and check boxes look nearly the same, as controls that do the same thing should. |
+| Toggled on is never shown by staying pressed, and there are no toggle buttons. | A control that looks pressed looks like it is being pressed. A toggle button does what a check box does, and silica has one widget for each job; a few related on/off settings shown together are a segmented control with multiple selection. |
+| A choice of a few options is a segmented control (joined buttons), not radio buttons. | All the options are visible in one compact control, which reuses the buttons' look and keyboard behavior (one Tab stop, the arrow keys select). A choice from many options is a dropdown. |
+| A tab view can switch pages itself; the inactive pages are hidden, not detached. | Hidden pages keep their space, so the panel doesn't change size when the tab changes, and they stay in the tree, so they keep their state and are deleted with the tab view. Apps that compute the content use a tab view that calls a handler instead. |
 | The default button is a role, in the accent color. | Buttons already show their role by color, and the default is a role like confirm or delete. |
 | Corners are square by default, and rounded only on button-like widgets. | Rounded corners are one of the three cues that mark something as a button, so nothing else may use them. |
 | The built-in themes use Inter. | It was designed for screen interfaces and is clear at small sizes, and it is open source (OFL), so it can be bundled. |

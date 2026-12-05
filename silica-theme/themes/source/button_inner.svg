@@ -1,0 +1,10 @@
+<svg width="16" height="16" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg">
+  <!-- button.svg with square corners: the inner image of a segmented control's segments, drawn along the sides where
+       a segment is joined to its neighbors. It has the same border and shadow as the button, so a segment drawn
+       over the one before it by segment.overlap (the border, and at the bottom the shadow too) covers the edge they
+       share. The colors only make the file readable; the theme's colors replace them. -->
+  <rect id="shadow" x="0" y="1" width="16" height="15" fill="#414141"/>
+  <rect id="border" x="0" y="0" width="16" height="15" fill="#797979"/>
+  <rect id="highlight" x="1" y="1" width="14" height="13" fill="#fffffe"/>
+  <rect id="fill" x="1" y="2" width="14" height="12" fill="#cbcbcb"/>
+</svg>

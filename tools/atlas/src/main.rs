@@ -26,7 +26,8 @@
 //!   color, in lightness.
 //! - `themes`: a map from names to themes. Each has an `output` (the `config.yaml` to write) and a `config`, which is
 //!   written out as it is except:
-//!   - a map with an `image` key gets that image's `rect` (and `insets`, for a nine-slice) in place of the key;
+//!   - a map with an `image` key gets that image's `rect` (and `insets`, for a nine-slice) in place of the key, and an
+//!     `inner` key naming another image gets that image's rectangle, if both are nine-slices with the same insets;
 //!   - a `colors` map below the top level (a look's part colors) with a `base` color and an `offsets` list name gets a
 //!     color for each part in the list; its other keys override single parts, and `none` makes a part transparent;
 //!   - palette colors such as `blue 0.47` become hex colors, and other strings, such as hex colors, are kept;
@@ -520,6 +521,7 @@ impl Resolver<'_> {
                 for (key, value) in entries {
                     match (key.as_str(), value) {
                         ("image", Value::Str(name)) => out.extend(self.image(name)?),
+                        ("inner", Value::Str(name)) => out.push((key.clone(), self.inner(entries, name)?)),
                         ("colors", Value::Map(colors)) if !top => {
                             out.push((key.clone(), self.colors(colors).map_err(|e| format!("colors: {e}"))?))
                         }
@@ -560,6 +562,30 @@ impl Resolver<'_> {
             out.push(("insets".to_string(), insets));
         }
         Ok(out)
+    }
+    /// The rectangle of image `name`, the inner image of a look whose keys are `entries`. Both must be nine-slices with
+    /// the same insets.
+    fn inner(&self, entries: &[(String, Value)], name: &str) -> Result<Value> {
+        let find = |name: &str| {
+            self.images
+                .get(name)
+                .ok_or_else(|| format!("no image named {name} in the atlas"))
+        };
+        let inner = find(name)?;
+        let outer = match entries.iter().find(|(key, _)| key == "image") {
+            Some((_, Value::Str(outer))) => find(outer)?,
+            _ => return Err(format!("inner: {name} needs an image")),
+        };
+        if inner.insets.is_none() || inner.insets != outer.insets {
+            return Err(format!(
+                "inner: {name} must be a nine-slice with the same insets as its image"
+            ));
+        }
+        let [x0, y0, x1, y1] = inner.rect.map(i64::from);
+        Ok(Value::map(vec![
+            ("min", Value::ints([x0, y0])),
+            ("max", Value::ints([x1, y1])),
+        ]))
     }
     /// A `colors` map: a color for each part, from a base color and a list of offsets, and overrides.
     fn colors(&self, entries: &[(String, Value)]) -> Result<Value> {

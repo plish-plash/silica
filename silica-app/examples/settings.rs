@@ -9,7 +9,8 @@
 //! It shows how to:
 //! - lay out a form with nested boxes, using `grow` to push controls to the right and buttons to the end;
 //! - keep application state outside the GUI, passed to `run`, and update it from event handlers with `context.app()`;
-//! - switch tab pages by detaching one page and attaching another (detached nodes stay allocated);
+//! - give each tab of a tab view a page, which the tab view switches between itself;
+//! - offer a choice of a few options with a segmented control;
 //! - change a label from a handler, and request layout when its size may change;
 //! - use the `Confirm` style for the main action and the `Delete` style for a destructive one;
 //! - give the main action a keyboard shortcut (Ctrl+S, or Command+S on macOS);
@@ -18,8 +19,8 @@
 //! - add a role of the app's own (`status.ok`, the color of the saved message) with a theme extension, and check that
 //!   the themes define every role the app uses before it starts.
 //!
-//! Everything works from the keyboard too: Tab moves between the controls, the arrow keys switch tabs and move the
-//! slider, and Space or Enter opens the dropdown and presses buttons.
+//! Everything works from the keyboard too: Tab moves between the controls, the arrow keys switch tabs, select a segment
+//! and move the slider, and Space or Enter opens the dropdown and presses buttons.
 
 use silica_app::{Window, run};
 use silica_gui::*;
@@ -44,6 +45,18 @@ enum Language {
     French,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum TextSize {
+    Small,
+    Medium,
+    Large,
+}
+
+impl TextSize {
+    /// Every text size, in the order of the segments that show them.
+    const ALL: [TextSize; 3] = [TextSize::Small, TextSize::Medium, TextSize::Large];
+}
+
 /// The application's state, passed to `run`. The GUI only displays it; handlers keep it up to date.
 #[derive(Debug)]
 struct Settings {
@@ -53,6 +66,7 @@ struct Settings {
     autosave_minutes: u32,
     show_toolbar: bool,
     compact_layout: bool,
+    text_size: TextSize,
 }
 
 impl Default for Settings {
@@ -64,6 +78,7 @@ impl Default for Settings {
             autosave_minutes: 10,
             show_toolbar: true,
             compact_layout: false,
+            text_size: TextSize::Medium,
         }
     }
 }
@@ -100,12 +115,13 @@ fn row(gui: &mut Gui, label: &str, control: impl Into<NodeId>) -> NodeId {
         .build(gui)
 }
 
-/// A page of rows, stacked vertically.
+/// A page of rows, stacked vertically, inset from the tab view's panel.
 fn page(rows: impl IntoIterator<Item = NodeId>) -> NodeBuilder {
     Gui::node_builder()
         .modify_style(|style| {
             style.direction = Direction::Column;
             style.gap = 12;
+            style.padding = SideOffsets::new_all_same(16);
         })
         .children(rows)
 }
@@ -189,36 +205,33 @@ fn build_gui(gui: &mut Gui) -> NodeId {
     let compact_layout = Button::checkbox_builder("Compact layout")
         .toggled(initial.compact_layout)
         .build(gui, update(|settings, value| settings.compact_layout = value));
+    // A choice of a few options, all visible at once. The segments are named by their labels, and the control as a
+    // whole by its name.
+    let initial_size = TextSize::ALL
+        .iter()
+        .position(|size| *size == initial.text_size)
+        .unwrap();
+    let text_size = SegmentedControl::builder("Text size")
+        .segments(["Small", "Medium", "Large"])
+        .selected(initial_size)
+        .build(gui, move |mut context, index| {
+            context.app::<Settings>().text_size = TextSize::ALL[index];
+            status.set_text_and_color(context.gui(), "You have unsaved changes.", None);
+        });
     let appearance_rows = [
         row(gui, "Show toolbar", show_toolbar),
         row(gui, "Compact layout", compact_layout),
+        row(gui, "Text size", text_size),
     ];
     let appearance = page(appearance_rows).build(gui);
 
-    // The tab content starts with the first page. Switching tabs detaches the current page and attaches the
-    // selected one. Detached pages keep their state, so nothing is rebuilt.
-    let pages = [general, appearance];
-    let content = Gui::node_builder()
-        .modify_style(|style| {
-            style.direction = Direction::Column;
-            style.grow = true;
-            style.padding = SideOffsets::new_all_same(16);
-        })
-        .child(general)
+    // Each tab has its own page, and the tab view shows the active tab's. Its panel is as large as the largest page,
+    // so the window doesn't change size when the tab changes.
+    let tabs = TabView::builder()
+        .page("General", general)
+        .page("Appearance", appearance)
+        .modify_style(|style| style.grow = true)
         .build(gui);
-    let group = ExclusiveGroup::new(false, move |mut context, index| {
-        let gui = context.gui();
-        for page in pages {
-            gui.remove_child(content, page);
-        }
-        if let Some(index) = index {
-            gui.add_child(content, pages[index]);
-        }
-    });
-    let tabs = TabsBuilder::new(gui, group, content)
-        .tabs(gui, ["General", "Appearance"], 0)
-        .build(gui);
-    gui.modify_style(tabs, |style| style.grow = true);
 
     // Dialog buttons, at the end of the row. The main action uses the Confirm style, and has the platform's usual
     // shortcut.

@@ -1,5 +1,0 @@
-<svg width="16" height="16" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg">
-  <!-- The pip of a toggle button that is on. For now the same as the check mark, but a separate image so that a theme
-       can draw them differently. A single shape, drawn in the foreground color. -->
-  <polyline points="2,8.5 6,12.5 14,2.8" fill="none" stroke="#000" stroke-width="3"/>
-</svg>

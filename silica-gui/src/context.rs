@@ -119,4 +119,15 @@ impl<'r, 'a> DrawContext<'r, 'a> {
     pub fn draw_visual(&mut self, role: VisualRole, state: VisualState, rect: PhysicalRect) -> Rgba {
         self.renderer.draw_visual(role, state, rect)
     }
+    /// Draws `role` in `state` over `rect`, joined to its neighbors on the `joined` sides, and returns the foreground
+    /// color for what is drawn on it. See [`GuiRenderer::draw_visual_joined`].
+    pub fn draw_visual_joined(
+        &mut self,
+        role: VisualRole,
+        state: VisualState,
+        rect: PhysicalRect,
+        joined: Sides,
+    ) -> Rgba {
+        self.renderer.draw_visual_joined(role, state, rect, joined)
+    }
 }

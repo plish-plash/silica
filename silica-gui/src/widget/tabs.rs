@@ -1,155 +1,242 @@
-use std::{
-    cell::{Cell, RefCell},
-    rc::Rc,
-};
+use std::marker::PhantomData;
 
 use crate::*;
 
-/// A group of buttons where at most one is on at a time, like radio buttons or tabs.
+/// A tab bar on top of a panel: each tab shows a page of related controls in the panel, and one tab is active.
 ///
-/// Add buttons with [`Button::radio_builder`] or [`TabsBuilder`]. Activating a button turns it on and the
-/// others off, then calls the group's handler with the button's index. The handler's
-/// [`widget`](EventContext::widget) is the button that was activated.
+/// Create one with [`TabView::builder`], which gives each tab its own page and switches between them itself, or with
+/// [`TabView::event_builder`], whose tabs share one content and call a handler, which updates the content, when the
+/// user selects one. From the keyboard, the tab bar is a single stop for Tab, and the arrow keys select the previous or
+/// next tab.
 ///
-/// From the keyboard, the group is a single stop for Tab, and the arrow keys select the previous or next button, which
-/// calls the handler too.
-pub struct ExclusiveGroup {
-    pub(super) allow_deselect: bool,
-    pub(super) deselect_others: EventFn<(Rc<ExclusiveGroup>, usize), Button>,
-    pub(super) select_neighbor: EventFn<(Rc<ExclusiveGroup>, usize, isize), Button>,
-    pub(super) on_selected: EventFn<Option<usize>, Button>,
-    pub(super) buttons: RefCell<Vec<WidgetId<Button>>>,
-    /// How many buttons are on, so that buttons know whether they are focusable. A button deleted while on isn't
-    /// counted off.
-    pub(super) on_count: Cell<usize>,
+/// The tabs sit directly on the panel, and are drawn after it, so the active tab's look covers the panel's top border
+/// beneath it (see [`VisualRole::BUTTON_TAB`]).
+pub struct TabView {
+    tabs: Vec<WidgetId<Button>>,
+    /// The page of each tab, if the tab view switches pages itself. Empty if the tabs share one content.
+    pages: Vec<NodeId>,
 }
 
-impl ExclusiveGroup {
-    /// Creates an empty group.
-    ///
-    /// If `allow_deselect` is true, activating the button that is on turns it off, and the handler receives `None`.
-    /// Otherwise activating it does nothing.
-    pub fn new<F>(allow_deselect: bool, on_selected: F) -> Rc<Self>
-    where
-        F: Fn(EventContext<Button>, Option<usize>) + 'static,
-    {
-        let deselect_others = EventFn::new(|mut context: EventContext<Button>, (group, index): (Rc<Self>, usize)| {
-            for (other_index, other_button) in group.buttons.borrow().iter().enumerate() {
-                if other_index != index {
-                    other_button.set_toggled(context.gui(), false);
-                }
-            }
-        });
-        // Selects the nearest enabled button `step` away from the one at `index`, wrapping around, and focuses it.
-        let select_neighbor = EventFn::new(
-            |mut context: EventContext<Button>, (group, index, step): (Rc<Self>, usize, isize)| {
-                let buttons = group.buttons.borrow().clone();
-                let count = buttons.len() as isize;
-                let gui = context.gui();
-                let target = (1..count)
-                    .map(|offset| (index as isize + step * offset).rem_euclid(count) as usize)
-                    .find(|other| buttons[*other].enabled(gui) && gui.get_widget(buttons[*other]).is_some());
-                let Some(target) = target else {
-                    return;
-                };
-                for (other_index, button) in buttons.iter().enumerate() {
-                    button.set_toggled(gui, other_index == target);
-                }
-                gui.set_focus_from_keyboard(buttons[target]);
-                context
-                    .executor()
-                    .queue_from(buttons[target], &group.on_selected, Some(target));
-            },
-        );
-        Rc::new(ExclusiveGroup {
-            allow_deselect,
-            deselect_others,
-            select_neighbor,
-            on_selected: EventFn::new(on_selected),
-            buttons: RefCell::new(Vec::new()),
-            on_count: Cell::new(0),
-        })
+impl TabView {
+    /// A builder for a tab view with no tabs yet, which gives each tab a page of its own and shows the active tab's
+    /// page. Add tabs with [`page`](TabViewBuilder::<PageTabs>::page).
+    pub fn builder() -> TabViewBuilder<PageTabs> {
+        TabViewBuilder::new(None)
+    }
+    /// A builder for a tab view with no tabs yet, whose tabs share `content`. Selecting a tab calls the handler given
+    /// to its `build`, which updates the content. Add tabs with
+    /// [`tab`](TabViewBuilder::<EventTabs>::tab).
+    pub fn event_builder(content: impl Into<NodeId>) -> TabViewBuilder<EventTabs> {
+        TabViewBuilder::new(Some(content.into()))
     }
 }
 
-/// Builds a tab view: a tab bar on top of a panel that holds the content.
-///
-/// The tabs are exclusive buttons in the given group. A tab bar always comes with its panel, so the content is a
-/// parameter of [`new`](Self::new). The tab view doesn't switch content itself yet (ROADMAP Phase 6), so change the
-/// content in the group's handler.
-#[must_use]
-pub struct TabsBuilder {
-    parent: Option<NodeId>,
-    group: Rc<ExclusiveGroup>,
-    tabs: NodeId,
-    content: NodeId,
+/// Turns the tab at `index` on and the other `tabs` off, and shows its page of `pages` (if any) and hides the others.
+fn show(gui: &mut Gui, tabs: &[WidgetId<Button>], pages: &[NodeId], index: usize) {
+    for (tab_index, tab) in tabs.iter().enumerate() {
+        tab.set_toggled(gui, tab_index == index);
+    }
+    for (page_index, page) in pages.iter().enumerate() {
+        // Hidden pages keep their space, so the panel is as large as the largest page, and doesn't change size when the
+        // tab changes.
+        let visibility = if page_index == index {
+            Visibility::Visible
+        } else {
+            Visibility::Hidden
+        };
+        gui.modify_style(*page, |style| style.visibility = visibility);
+    }
 }
 
-impl TabsBuilder {
-    /// A builder with no tabs, whose tabs will join `group`, above `content`, which is drawn as a
-    /// [`SurfaceRole::PANEL`].
-    pub fn new(gui: &mut Gui, group: Rc<ExclusiveGroup>, content: impl Into<NodeId>) -> Self {
-        let tabs = Gui::node_builder()
-            .style(Style {
-                main_align: Align::Start,
-                ..Default::default()
+impl Widget for TabView {
+    fn draw(&mut self, _context: &mut DrawContext) {}
+}
+impl WidgetId<TabView> {
+    /// The index of the active tab. `None` if the tab view has been deleted.
+    pub fn selected(&self, gui: &Gui) -> Option<usize> {
+        let view = gui.get_widget(*self)?;
+        view.tabs.iter().position(|tab| tab.toggled(gui))
+    }
+    /// Makes the tab at `index` active and shows its page, without calling the handler. Does nothing if the tab view
+    /// has been deleted.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `index` is out of range.
+    pub fn set_selected(&self, gui: &mut Gui, index: usize) {
+        let Some(view) = gui.get_widget(*self) else {
+            return;
+        };
+        assert!(
+            index < view.tabs.len(),
+            "tab index {index} is out of range for {} tabs",
+            view.tabs.len()
+        );
+        let (tabs, pages) = (view.tabs.clone(), view.pages.clone());
+        show(gui, &tabs, &pages, index);
+    }
+}
+
+/// Builds a [`TabView`]. Create one with [`TabView::builder`] or [`TabView::event_builder`].
+///
+/// The builder's style is the tab view's, the node placed in the parent. The builder arranges the tab bar and the panel
+/// inside it, so the style's direction is replaced. The panel grows to fill the tab view below the tab bar.
+///
+/// ```no_run
+/// # use silica_gui::*;
+/// # fn example(gui: &mut Gui, general: NodeId, appearance: NodeId) -> WidgetId<TabView> {
+/// TabView::builder()
+///     .page("General", general)
+///     .page("Appearance", appearance)
+///     .build(gui)
+/// # }
+/// ```
+#[must_use]
+pub struct TabViewBuilder<M> {
+    node: NodeBuilder,
+    labels: Vec<String>,
+    pages: Vec<NodeId>,
+    /// The content the tabs share, for a tab view built with [`TabView::event_builder`].
+    content: Option<NodeId>,
+    selected: usize,
+    mode: PhantomData<M>,
+}
+
+/// A [`TabViewBuilder`] for a tab view that gives each tab a page of its own and switches between them itself.
+pub struct PageTabs;
+/// A [`TabViewBuilder`] for a tab view whose tabs share one content, and call a handler when selected.
+pub struct EventTabs;
+
+impl<M> TabViewBuilder<M> {
+    fn new(content: Option<NodeId>) -> Self {
+        TabViewBuilder {
+            node: Gui::node_builder(),
+            labels: Vec::new(),
+            pages: Vec::new(),
+            content,
+            selected: 0,
+            mode: PhantomData,
+        }
+    }
+    /// Makes the tab at `index` active at first. The default is the first tab.
+    pub fn selected(mut self, index: usize) -> Self {
+        self.selected = index;
+        self
+    }
+    fn finish(self, gui: &mut Gui, on_selected: Option<EventFn<usize, TabView>>) -> WidgetId<TabView> {
+        let TabViewBuilder {
+            node,
+            labels,
+            pages,
+            content,
+            selected,
+            ..
+        } = self;
+        assert!(!labels.is_empty(), "a tab view needs at least one tab");
+        assert!(
+            selected < labels.len(),
+            "tab index {selected} is out of range for {} tabs",
+            labels.len()
+        );
+        let view = node
+            .modify_style(|style| style.direction = Direction::ColumnReverse)
+            .build_widget(
+                gui,
+                TabView {
+                    tabs: Vec::new(),
+                    pages: pages.clone(),
+                },
+            );
+        // The pages overlap in the panel, and only the active tab's is visible.
+        let panel = Gui::node_builder()
+            .surface(SurfaceRole::PANEL)
+            .modify_style(|style| {
+                style.layout = Layout::Stack;
+                style.grow = true;
             })
+            .children(content.into_iter().chain(pages.iter().copied()))
+            .build_widget(gui, TabPanel);
+        let bar = Gui::node_builder()
+            .modify_style(|style| style.main_align = Align::Start)
             .metric_style(MetricStyle {
                 gap: Some(MetricRole::TAB_GAP),
                 ..Default::default()
             })
-            .build_widget(gui, TabBar)
-            .into();
-        TabsBuilder {
-            parent: None,
-            group,
-            tabs,
-            content: content.into(),
-        }
-    }
-    /// Appends the tab view to `parent` when it is built.
-    pub fn parent(mut self, parent: impl Into<NodeId>) -> Self {
-        self.parent = Some(parent.into());
-        self
-    }
-    /// Adds a tab with a text label. At most one tab should be active.
-    pub fn tab(self, gui: &mut Gui, label: &str, active: bool) -> Self {
-        Button::tab_builder(label)
-            .parent(self.tabs)
-            .toggled(active)
-            .build(gui, &self.group);
-        self
-    }
-    /// Adds a tab for each label, with the one at `active_index` active.
-    pub fn tabs<'a, I>(mut self, gui: &mut Gui, labels: I, active_index: usize) -> Self
-    where
-        I: IntoIterator<Item = &'a str>,
-    {
-        for (index, label) in labels.into_iter().enumerate() {
-            self = self.tab(gui, label, index == active_index);
-        }
-        self
-    }
-    /// Creates the tab view: the tab bar on top of the content's panel.
-    ///
-    /// The tabs sit directly on the panel, and are drawn after it, so the active tab's look covers the panel's top
-    /// border beneath it (see [`VisualRole::BUTTON_TAB`]).
-    pub fn build(self, gui: &mut Gui) -> NodeId {
-        let container = gui.create_node(Style {
-            direction: Direction::ColumnReverse,
-            ..Default::default()
+            .build_widget(gui, TabBar);
+        gui.add_child(view, panel);
+        gui.add_child(view, bar);
+        // The group has already turned the other tabs off.
+        let group_pages = pages.clone();
+        let group = ExclusiveGroup::new(move |mut context, index| {
+            show(context.gui(), &[], &group_pages, index);
+            if let Some(on_selected) = &on_selected {
+                context.executor().queue_from(view, on_selected, index);
+            }
         });
-        gui.set_surface(self.content, Some(SurfaceRole::PANEL));
-        gui.add_child(container, self.content);
-        gui.add_child(container, self.tabs);
-        if let Some(parent) = self.parent {
-            gui.add_child(parent, container);
+        let tabs: Vec<WidgetId<Button>> = labels
+            .iter()
+            .enumerate()
+            .map(|(index, label)| {
+                Button::tab_builder(label)
+                    .parent(bar)
+                    .toggled(index == selected)
+                    .build(gui, &group)
+            })
+            .collect();
+        show(gui, &tabs, &pages, selected);
+        if let Some(view) = gui.get_widget_mut(view) {
+            view.tabs = tabs;
         }
-        container
+        view
+    }
+}
+impl TabViewBuilder<PageTabs> {
+    /// Adds a tab with a text label, which shows `page` when it is active. The page must be detached; the tab view
+    /// shows and hides it with its [`Style::visibility`].
+    pub fn page(mut self, label: &str, page: impl Into<NodeId>) -> Self {
+        self.labels.push(label.to_string());
+        self.pages.push(page.into());
+        self
+    }
+    /// Creates the tab view.
+    ///
+    /// # Panics
+    ///
+    /// Panics if it has no tabs, if the selected index is out of range, or if a page already has a parent.
+    pub fn build(self, gui: &mut Gui) -> WidgetId<TabView> {
+        self.finish(gui, None)
+    }
+}
+impl TabViewBuilder<EventTabs> {
+    /// Adds a tab with a text label.
+    pub fn tab(mut self, label: &str) -> Self {
+        self.labels.push(label.to_string());
+        self
+    }
+    /// Adds a tab for each label, in order.
+    pub fn tabs<'a>(mut self, labels: impl IntoIterator<Item = &'a str>) -> Self {
+        self.labels.extend(labels.into_iter().map(str::to_string));
+        self
+    }
+    /// Creates the tab view, which calls `on_selected` with the index of the tab the user selects.
+    ///
+    /// # Panics
+    ///
+    /// Panics if it has no tabs, if the selected index is out of range, or if the content already has a parent.
+    pub fn build<F>(self, gui: &mut Gui, on_selected: F) -> WidgetId<TabView>
+    where
+        F: Fn(EventContext<TabView>, usize) + 'static,
+    {
+        self.finish(gui, Some(EventFn::new(on_selected)))
+    }
+}
+impl<M> Builder for TabViewBuilder<M> {
+    fn node_builder(&mut self) -> &mut NodeBuilder {
+        &mut self.node
     }
 }
 
-/// The row of tabs in a [`TabsBuilder`] tab view, which tells assistive technology that the buttons in it are tabs.
+/// The row of tabs in a [`TabView`], which tells assistive technology that the buttons in it are tabs.
 struct TabBar;
 
 impl Widget for TabBar {
@@ -160,5 +247,19 @@ impl Widget for TabBar {
         _context: &mut accessibility::AccessibilityContext,
     ) {
         node.set_role(accessibility::accesskit::Role::TabList);
+    }
+}
+
+/// The panel of a [`TabView`], which holds the pages and tells assistive technology that it is a tab panel.
+struct TabPanel;
+
+impl Widget for TabPanel {
+    fn draw(&mut self, _context: &mut DrawContext) {}
+    fn accessibility(
+        &self,
+        node: &mut accessibility::accesskit::Node,
+        _context: &mut accessibility::AccessibilityContext,
+    ) {
+        node.set_role(accessibility::accesskit::Role::TabPanel);
     }
 }

@@ -6,12 +6,15 @@ use crate::*;
 /// and the visual role it is drawn with unless it is given another. Chosen by the function that creates the builder.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ButtonKind {
-    /// A push button, toggle button or radio button, drawn as [`VisualRole::BUTTON`].
+    /// A push button, drawn as [`VisualRole::BUTTON`].
     Button,
     /// A check box, which draws [`VisualRole::CHECKMARK`] when it is on, drawn as [`VisualRole::BUTTON_CHECKBOX`].
     CheckBox,
-    /// A tab in a [`TabsBuilder`] tab bar, drawn as [`VisualRole::BUTTON_TAB`].
+    /// A tab in a [`TabView`], drawn as [`VisualRole::BUTTON_TAB`]. Toggled on, it is the active tab.
     Tab,
+    /// A segment of a [`SegmentedControl`], drawn as [`VisualRole::BUTTON_SEGMENT`], joined to its neighbors.
+    /// Toggled on, it is selected.
+    Segment,
     /// An item in a menu, drawn as [`VisualRole::BUTTON_FLAT`].
     MenuItem,
 }
@@ -24,6 +27,7 @@ impl ButtonKind {
             ButtonKind::CheckBox => VisualRole::BUTTON_CHECKBOX,
             ButtonKind::Tab => VisualRole::BUTTON_TAB,
             ButtonKind::MenuItem => VisualRole::BUTTON_FLAT,
+            ButtonKind::Segment => VisualRole::BUTTON_SEGMENT,
         }
     }
 }
@@ -176,10 +180,11 @@ enum ButtonEvent {
 /// | Function | Builds | Then |
 /// |---|---|---|
 /// | [`Button::builder`] | a push button | `build(gui, on_clicked)` |
-/// | [`Button::toggle_builder`] | a toggle button | `build(gui, on_toggled)` |
 /// | [`Button::checkbox_builder`] | a check box | `build(gui, on_toggled)` |
-/// | [`Button::radio_builder`] | a radio button | `build(gui, group)` |
-/// | [`Button::content_builder`] | a button whose content is its children | `build(gui, on_clicked)` or `build_toggle` |
+/// | [`Button::content_builder`] | a push button whose content is its children | `build(gui, on_clicked)` |
+///
+/// Something that is on or off is a check box. For one of several choices, or for several related on/off settings
+/// shown together, use a [`SegmentedControl`]; for a choice from a long list, a [`DropdownButton`].
 ///
 /// The type parameter is the kind of button, so each kind has only the methods that make sense for it. Everything a
 /// button needs is a parameter: its label or accessible name, which assistive technology reads, is a parameter of the
@@ -225,6 +230,8 @@ pub struct ButtonBuilder<K> {
     label: Option<String>,
     /// The name of a button without a label.
     accessible_label: Option<String>,
+    /// The sides where a segment is joined to its neighbors.
+    joined: Sides,
     role: Option<VisualRole>,
     enabled: bool,
     toggled: bool,
@@ -234,18 +241,16 @@ pub struct ButtonBuilder<K> {
 
 /// A [`ButtonBuilder`] for a push button, which calls its handler each time it is activated.
 pub struct PushButton;
-/// A [`ButtonBuilder`] for a toggle button, which switches between on and off each time it is activated.
-pub struct ToggleButton;
 /// A [`ButtonBuilder`] for a check box: a square toggle button that shows a check mark when on.
 pub struct CheckBox;
-/// A [`ButtonBuilder`] for a radio button, one of an [`ExclusiveGroup`] where at most one is on.
-pub struct RadioButton;
 /// A [`ButtonBuilder`] for a button whose content is its children, such as an icon, instead of a label.
 pub struct ContentButton;
 /// A [`ButtonBuilder`] for a tab, which only a tab view creates.
 pub(crate) struct Tab;
 /// A [`ButtonBuilder`] for a menu item, which only a menu creates.
 pub(crate) struct MenuItem;
+/// A [`ButtonBuilder`] for a segment, which only a segmented control creates.
+pub(crate) struct Segment;
 
 impl<K> ButtonBuilder<K> {
     fn new(kind: ButtonKind, label: Option<&str>, accessible_label: Option<&str>) -> Self {
@@ -263,6 +268,7 @@ impl<K> ButtonBuilder<K> {
             enabled: true,
             toggled: false,
             shortcut: None,
+            joined: Sides::NONE,
             button_kind: PhantomData,
         }
     }
@@ -294,18 +300,11 @@ impl<K> ButtonBuilder<K> {
         button.set_enabled(self.enabled);
         button.shortcut = self.shortcut;
         button.accessible_label = self.accessible_label;
-        let has_pip = button.has_pip();
+        button.joined = self.joined;
         let widget = self.node.build_widget(gui, button);
         if let Some(text) = self.label {
             let label = Button::create_label(gui, &text);
             gui.add_child(widget, label);
-        }
-        if has_pip {
-            // The space the pip is drawn in, kept when it is off so the label doesn't move.
-            let slot = Gui::node_builder()
-                .metric_style(MetricStyle::square(MetricRole::CONTROL_HEIGHT))
-                .build(gui);
-            gui.insert_child(widget, 0, slot);
         }
         widget
     }
@@ -351,19 +350,6 @@ impl ButtonBuilder<PushButton> {
         self.build_push(gui, on_clicked)
     }
 }
-impl ButtonBuilder<ToggleButton> {
-    /// Sets whether the button starts on. The default is `false`.
-    pub fn toggled(self, toggled: bool) -> Self {
-        self.set_toggled(toggled)
-    }
-    /// Creates the toggle button, which calls `on_toggled` with its new state each time it is activated.
-    pub fn build<F>(self, gui: &mut Gui, on_toggled: F) -> WidgetId<Button>
-    where
-        F: Fn(EventContext<Button>, bool) + 'static,
-    {
-        self.build_toggled(gui, on_toggled)
-    }
-}
 impl ButtonBuilder<CheckBox> {
     /// Sets whether the check box starts checked. The default is `false`.
     pub fn toggled(self, toggled: bool) -> Self {
@@ -377,36 +363,13 @@ impl ButtonBuilder<CheckBox> {
         self.build_toggled(gui, on_toggled)
     }
 }
-impl ButtonBuilder<RadioButton> {
-    /// Sets whether the radio button starts on. At most one button in a group should. The default is `false`.
-    pub fn toggled(self, toggled: bool) -> Self {
-        self.set_toggled(toggled)
-    }
-    /// Creates the radio button in `group`, whose handler is called when it is selected. Its index in the group is
-    /// the number of buttons added to the group before it.
-    pub fn build(self, gui: &mut Gui, group: &Rc<ExclusiveGroup>) -> WidgetId<Button> {
-        self.build_exclusive(gui, group)
-    }
-}
 impl ButtonBuilder<ContentButton> {
-    /// Sets whether the button starts on, if it is built with [`build_toggle`](Self::build_toggle). The default is
-    /// `false`.
-    pub fn toggled(self, toggled: bool) -> Self {
-        self.set_toggled(toggled)
-    }
-    /// Creates a push button, which calls `on_clicked` each time it is activated.
+    /// Creates the push button, which calls `on_clicked` each time it is activated.
     pub fn build<F>(self, gui: &mut Gui, on_clicked: F) -> WidgetId<Button>
     where
         F: Fn(EventContext<Button>) + 'static,
     {
         self.build_push(gui, on_clicked)
-    }
-    /// Creates a toggle button, which calls `on_toggled` with its new state each time it is activated.
-    pub fn build_toggle<F>(self, gui: &mut Gui, on_toggled: F) -> WidgetId<Button>
-    where
-        F: Fn(EventContext<Button>, bool) + 'static,
-    {
-        self.build_toggled(gui, on_toggled)
     }
 }
 impl ButtonBuilder<Tab> {
@@ -419,6 +382,23 @@ impl ButtonBuilder<Tab> {
         self.build_exclusive(gui, group)
     }
 }
+impl ButtonBuilder<Segment> {
+    /// Sets whether the segment starts selected. The default is `false`.
+    pub(crate) fn toggled(self, toggled: bool) -> Self {
+        self.set_toggled(toggled)
+    }
+    /// Creates the segment in `group`, for a segmented control where one segment is selected.
+    pub(crate) fn build_in_group(self, gui: &mut Gui, group: &Rc<ExclusiveGroup>) -> WidgetId<Button> {
+        self.build_exclusive(gui, group)
+    }
+    /// Creates the segment on its own, for a segmented control where each segment is selected or not.
+    pub(crate) fn build_toggle<F>(self, gui: &mut Gui, on_toggled: F) -> WidgetId<Button>
+    where
+        F: Fn(EventContext<Button>, bool) + 'static,
+    {
+        self.build_toggled(gui, on_toggled)
+    }
+}
 impl ButtonBuilder<MenuItem> {
     /// Creates the menu item, which calls `on_clicked` when it is activated.
     pub(crate) fn build<F>(self, gui: &mut Gui, on_clicked: F) -> WidgetId<Button>
@@ -429,12 +409,10 @@ impl ButtonBuilder<MenuItem> {
     }
 }
 
-/// A push button, toggle button, check box, radio button or tab.
+/// A push button or check box, or a tab, segment or menu item inside another widget.
 ///
-/// Create one with one of the builders ([`builder`](Self::builder), [`toggle_builder`](Self::toggle_builder),
-/// [`checkbox_builder`](Self::checkbox_builder), [`radio_builder`](Self::radio_builder),
-/// [`content_builder`](Self::content_builder); see [`ButtonBuilder`]), or with [`create`](Self::create) or
-/// [`create_toggle`](Self::create_toggle). Its content (usually a label) is its children. It is activated when the
+/// Create one with one of the builders ([`builder`](Self::builder), [`checkbox_builder`](Self::checkbox_builder),
+/// [`content_builder`](Self::content_builder); see [`ButtonBuilder`]), or with [`create`](Self::create). Its content (usually a label) is its children. It is activated when the
 /// primary button is released over it, having been pressed over it, or when its shortcut is pressed.
 pub struct Button {
     kind: ButtonKind,
@@ -444,6 +422,8 @@ pub struct Button {
     toggled: bool,
     on_clicked: ButtonEvent,
     accessible_label: Option<String>,
+    /// The sides where a segment is joined to its neighbors.
+    joined: Sides,
 }
 
 impl Button {
@@ -476,21 +456,10 @@ impl Button {
     pub fn builder(label: &str) -> ButtonBuilder<PushButton> {
         ButtonBuilder::new(ButtonKind::Button, Some(label), None)
     }
-    /// A builder for a toggle button with a centered text `label`, which is also its accessible name. It is off
-    /// unless `toggled`, and shows a pip at its leading edge when on.
-    pub fn toggle_builder(label: &str) -> ButtonBuilder<ToggleButton> {
-        ButtonBuilder::new(ButtonKind::Button, Some(label), None)
-    }
     /// A builder for a check box, unchecked unless `toggled`. A check box has no
     /// text of its own, so `name` is what assistive technology reads for it, usually the same as the text next to it.
     pub fn checkbox_builder(name: &str) -> ButtonBuilder<CheckBox> {
         ButtonBuilder::new(ButtonKind::CheckBox, None, Some(name))
-    }
-    /// A builder for a radio button with a centered text `label`, which is also its accessible name. It joins a group
-    /// when it is built, is off unless `toggled`, and shows a pip at its
-    /// leading edge when on.
-    pub fn radio_builder(label: &str) -> ButtonBuilder<RadioButton> {
-        ButtonBuilder::new(ButtonKind::Button, Some(label), None)
     }
     /// A builder for a button whose content is its children, such as an icon, instead of a label. `name` is what
     /// assistive technology reads for it.
@@ -500,6 +469,13 @@ impl Button {
     /// A builder for a tab with a text `label`, for a tab view.
     pub(crate) fn tab_builder(label: &str) -> ButtonBuilder<Tab> {
         ButtonBuilder::new(ButtonKind::Tab, Some(label), None)
+    }
+    /// A builder for a segment with a text `label`, joined to its neighbors on the `joined` sides, for a segmented
+    /// control.
+    pub(crate) fn segment_builder(label: &str, joined: Sides) -> ButtonBuilder<Segment> {
+        let mut builder = ButtonBuilder::new(ButtonKind::Segment, Some(label), None);
+        builder.joined = joined;
+        builder
     }
     /// A builder for a menu item with a text `label`, for a menu.
     pub(crate) fn menu_item_builder(label: &str) -> ButtonBuilder<MenuItem> {
@@ -515,6 +491,7 @@ impl Button {
             toggled,
             on_clicked,
             accessible_label: None,
+            joined: Sides::NONE,
         }
     }
     /// Creates a detached push button with a text label. A shortcut for `Button::builder(label).build(gui,
@@ -525,27 +502,16 @@ impl Button {
     {
         Button::builder(label).build(gui, on_clicked)
     }
-    /// Creates a detached toggle button with a text label. A shortcut for
-    /// `Button::toggle_builder(label).toggled(toggled).build(gui, on_toggled)`.
-    pub fn create_toggle<F>(gui: &mut Gui, label: &str, toggled: bool, on_toggled: F) -> WidgetId<Self>
-    where
-        F: Fn(EventContext<Button>, bool) + 'static,
-    {
-        Button::toggle_builder(label).toggled(toggled).build(gui, on_toggled)
-    }
-
     #[cfg(test)]
     pub(crate) fn state(&self) -> ButtonState {
         self.state
     }
-    /// Whether the button shows a pip at its leading edge when it is on: a toggle or exclusive button that is an
-    /// ordinary button (not a tab, check box or menu item).
-    fn has_pip(&self) -> bool {
-        self.kind == ButtonKind::Button
-            && matches!(self.on_clicked, ButtonEvent::Toggle(_) | ButtonEvent::Exclusive(..))
+    #[cfg(test)]
+    pub(crate) fn joined(&self) -> Sides {
+        self.joined
     }
-    /// Does what activating the button does: calls its handler, after switching a toggle button, or selects it in its
-    /// group.
+    /// Does what activating the button does: calls its handler, after switching a check box or segment, or selects it
+    /// in its group.
     fn activate(&mut self, context: &mut InputContext) {
         match &self.on_clicked {
             ButtonEvent::Normal(event) => context.queue(event, ()),
@@ -554,17 +520,11 @@ impl Button {
                 context.queue(event, self.toggled);
             }
             ButtonEvent::Exclusive(group, index) => {
-                if !self.toggled || group.allow_deselect {
-                    let group = group.clone();
-                    let index = *index;
-                    self.set_toggled(!self.toggled);
-                    let param = if self.toggled {
-                        context.queue(&group.deselect_others, (group.clone(), index));
-                        Some(index)
-                    } else {
-                        None
-                    };
-                    context.queue(&group.on_selected, param);
+                if !self.toggled {
+                    let (group, index) = (group.clone(), *index);
+                    self.set_toggled(true);
+                    context.queue(&group.deselect_others, (group.clone(), index));
+                    context.queue(&group.on_selected, index);
                 }
             }
         }
@@ -587,7 +547,7 @@ impl Button {
             self.state = ButtonState::Disable;
         }
     }
-    /// Whether a toggle, exclusive or check box button is on.
+    /// Whether a check box is checked, a segment selected or a tab active.
     pub fn toggled(&self) -> bool {
         self.toggled
     }
@@ -614,7 +574,8 @@ impl Widget for Button {
         if state_input.clicked {
             self.activate(context);
         }
-        // In an exclusive group, such as tabs, the arrow keys select the previous or next button.
+        // In an exclusive group, such as tabs or the segments of a segmented control, the arrow keys select the
+        // previous or next button.
         if let ButtonEvent::Exclusive(group, index) = &self.on_clicked
             && input.focused
             && self.enabled()
@@ -637,33 +598,44 @@ impl Widget for Button {
     fn draw(&mut self, context: &mut DrawContext) {
         let mut rect = context.area().content_rect;
         let scale = context.scale();
-        // Only tabs look different when on: the active tab joins the panel below it, so its look extends over the
-        // panel's top border. Other buttons show that they are on with a pip or a check mark.
+        // Tabs and segments look different when on: a selected segment has the selection color, and the active tab
+        // joins the panel below it, so its look extends over the panel's top border. A check box shows a check mark.
         let active_tab = self.kind == ButtonKind::Tab && self.toggled;
         if active_tab {
             let border = context.theme().surface_border(SurfaceRole::PANEL).unwrap_or_default()[0];
             rect.size.height += border.to_physical(scale);
         }
-        let foreground = context.draw_visual(self.role, VisualState::new(self.state.into(), active_tab), rect);
-        // The label is drawn in the button's foreground, which is dimmed when it is disabled. So are the pip and the
-        // check mark.
-        context.set_foreground(foreground);
-        let content = context.area().content_rect;
-        if self.kind == ButtonKind::CheckBox && self.toggled {
-            context.draw_visual(VisualRole::CHECKMARK, VisualState::default(), content);
-        }
-        if self.has_pip() && self.toggled {
-            // In the slot at the leading edge, which is the control height wide.
-            let side = context
+        // Each segment after the first is drawn over the edge it shares with the one before it: the previous segment's
+        // right edge in a row, or its bottom edge in a column.
+        if self.kind == ButtonKind::Segment {
+            let [top, right, bottom, _] = context
                 .theme()
-                .metric(MetricRole::CONTROL_HEIGHT)
-                .unwrap_or(0.0)
-                .round() as i32;
-            let slot = PhysicalRect::new(
-                content.origin,
-                PhysicalSize::new(side.to_physical(scale), content.height()),
-            );
-            context.draw_visual(VisualRole::PIP, VisualState::default(), slot);
+                .metric_sides(MetricRole::SEGMENT_OVERLAP)
+                .map(|metric| metric.sides.map(|side| (side.round() as i32).to_physical(scale)))
+                .unwrap_or_default();
+            if self.joined.left {
+                rect.origin.x -= right;
+                rect.size.width += right;
+            }
+            if self.joined.top {
+                rect.origin.y -= bottom;
+                rect.size.height += bottom;
+            }
+            // A pressed look is the normal one upside down, so its top and bottom edges trade places. In a column, it
+            // is drawn higher by the difference, so that its borders line up with the lines its neighbors share with
+            // it, and the segment below doesn't cover its light bottom edge.
+            if (self.joined.top || self.joined.bottom) && self.state == ButtonState::Press {
+                rect.origin.y -= bottom - top;
+            }
+        }
+        let toggled_look = active_tab || (self.kind == ButtonKind::Segment && self.toggled);
+        let state = VisualState::new(self.state.into(), toggled_look);
+        let foreground = context.draw_visual_joined(self.role, state, rect, self.joined);
+        // The label is drawn in the button's foreground, which is dimmed when it is disabled. So is the check mark.
+        context.set_foreground(foreground);
+        if self.kind == ButtonKind::CheckBox && self.toggled {
+            let content = context.area().content_rect;
+            context.draw_visual(VisualRole::CHECKMARK, VisualState::default(), content);
         }
     }
     fn accessibility(
@@ -676,8 +648,8 @@ impl Widget for Button {
             (_, ButtonKind::CheckBox) => Role::CheckBox,
             (_, ButtonKind::Tab) => Role::Tab,
             (_, ButtonKind::MenuItem) => Role::MenuItem,
-            (ButtonEvent::Exclusive(..), ButtonKind::Button) => Role::RadioButton,
-            (_, ButtonKind::Button) => Role::Button,
+            (ButtonEvent::Exclusive(..), ButtonKind::Segment) => Role::RadioButton,
+            (_, ButtonKind::Button | ButtonKind::Segment) => Role::Button,
         };
         node.set_role(role);
         match &self.on_clicked {
@@ -707,6 +679,14 @@ impl Widget for Button {
             false
         }
     }
+    fn focus_role(&self) -> VisualRole {
+        // Segments are joined, so most of their corners are square.
+        if self.kind == ButtonKind::Segment {
+            VisualRole::FOCUS_SQUARE
+        } else {
+            VisualRole::FOCUS
+        }
+    }
     fn focusable(&self) -> bool {
         // An exclusive group is a single stop for Tab: only the button that is on is focusable, or every button if none
         // is. The arrow keys move between the buttons.
@@ -728,7 +708,8 @@ impl WidgetId<Button> {
             button.set_enabled(enabled);
         }
     }
-    /// Whether the button is on. `false` if the button has been deleted.
+    /// Whether the check box is checked (or the segment selected, or the tab active). `false` if the button has been
+    /// deleted.
     pub fn toggled(&self, gui: &Gui) -> bool {
         gui.get_widget(*self).map(|button| button.toggled()).unwrap_or(false)
     }

@@ -1,13 +1,16 @@
 mod builder;
 mod button;
 mod dropdown;
+mod exclusive;
 mod label;
 mod scroll;
+mod segmented;
 mod slider;
 mod tabs;
 mod text;
 
-pub use self::{builder::*, button::*, dropdown::*, label::*, scroll::*, slider::*, tabs::*, text::*};
+pub(crate) use self::exclusive::*;
+pub use self::{builder::*, button::*, dropdown::*, label::*, scroll::*, segmented::*, slider::*, tabs::*, text::*};
 use crate::*;
 
 /// Conversion to [`Any`], so that [`Gui`] can downcast widgets to their concrete type.

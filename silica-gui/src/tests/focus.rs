@@ -204,32 +204,30 @@ fn slider_keys() {
 }
 
 #[test]
-fn tabs_are_one_stop_and_arrow_keys_select() {
+fn single_selection_is_one_stop_and_arrow_keys_select() {
     let mut gui = test_gui();
     let selected = Rc::new(Cell::new(None));
-    let group = {
+    let control = {
         let selected = selected.clone();
-        ExclusiveGroup::new(false, move |_, index| selected.set(index))
+        SegmentedControl::builder("Choice")
+            .segments(["0", "1", "2"])
+            .build(&mut gui, move |_, index| selected.set(Some(index)))
     };
-    let tabs: Vec<_> = (0..3)
-        .map(|index| {
-            Button::radio_builder(&index.to_string())
-                .toggled(index == 0)
-                .build(&mut gui, &group)
-        })
+    let tabs: Vec<WidgetId<Button>> = gui
+        .children(control)
+        .iter()
+        .map(|segment| WidgetId(*segment, std::marker::PhantomData))
         .collect();
     let (after, _) = counting_button(&mut gui, "After");
-    let mut children: Vec<NodeId> = tabs.iter().map(|tab| NodeId::from(*tab)).collect();
-    children.push(after.into());
-    column(&mut gui, &children);
+    column(&mut gui, &[control.into(), after.into()]);
 
-    // Only the selected tab is a Tab stop.
+    // Only the selected segment is a Tab stop.
     send(&mut gui, tap(Key::Tab));
     assert_eq!(focused(&gui), Some(tabs[0].into()));
     send(&mut gui, tap(Key::Tab));
     assert_eq!(focused(&gui), Some(after.into()));
     send(&mut gui, key(Modifiers::SHIFT, Key::Tab));
-    // The arrow keys select the next tab and move the focus to it, wrapping around.
+    // The arrow keys select the next segment and move the focus to it, wrapping around.
     send(&mut gui, tap(Key::ArrowRight));
     assert_eq!(selected.get(), Some(1));
     assert_eq!(focused(&gui), Some(tabs[1].into()));
@@ -350,11 +348,10 @@ fn focus_order_follows_reversed_directions() {
     let mut gui = test_gui();
     let (inside, _) = counting_button(&mut gui, "Inside");
     let content = Gui::node_builder().child(inside).build(&mut gui);
-    let group = ExclusiveGroup::new(false, |_, _| {});
-    let tabs = TabsBuilder::new(&mut gui, group, content)
-        .tabs(&mut gui, ["One", "Two"], 0)
-        .build(&mut gui);
-    column(&mut gui, &[tabs]);
+    let tabs = TabView::event_builder(content)
+        .tabs(["One", "Two"])
+        .build(&mut gui, |_, _| {});
+    column(&mut gui, &[tabs.into()]);
     send(&mut gui, tap(Key::Tab));
     let first = focused(&gui).unwrap();
     assert!(

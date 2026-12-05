@@ -188,23 +188,6 @@ fn disabled_button_blocks_without_reacting() {
 }
 
 #[test]
-fn toggle_button() {
-    let mut gui = test_gui();
-    let toggled = Rc::new(Cell::new(None));
-    let button = {
-        let toggled = toggled.clone();
-        Button::create_toggle(&mut gui, "Bold", false, move |_, on| toggled.set(Some(on)))
-    };
-    column_gui(&mut gui, &[button.into()]);
-    click(&mut gui, button);
-    assert_eq!(toggled.get(), Some(true));
-    assert!(button.toggled(&gui));
-    click(&mut gui, button);
-    assert_eq!(toggled.get(), Some(false));
-    assert!(!button.toggled(&gui));
-}
-
-#[test]
 fn shortcut() {
     let mut gui = test_gui();
     let save = Shortcut::new(Modifiers::COMMAND, Key::S);
