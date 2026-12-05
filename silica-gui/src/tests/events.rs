@@ -105,7 +105,9 @@ fn toggle_and_slider_parameters() {
     let checked = Rc::new(Cell::new(None));
     let checkbox = {
         let checked = checked.clone();
-        Button::create_checkbox(&mut gui, "Check", true, move |_, on| checked.set(Some(on)))
+        Button::checkbox_builder("Check")
+            .toggled(true)
+            .build(&mut gui, move |_, on| checked.set(Some(on)))
     };
     gui.set_root(checkbox);
     gui.layout();
@@ -193,7 +195,7 @@ fn handlers_change_the_gui() {
     let button = Button::create(&mut gui, "Go", move |mut context| {
         label.set_text(context.gui(), "After");
     });
-    let root = NodeBuilder::new().child(label).child(button).build(&mut gui);
+    let root = Gui::node_builder().child(label).child(button).build(&mut gui);
     gui.set_root(root);
     gui.layout();
     assert!(!gui.needs_layout());
@@ -266,14 +268,9 @@ fn exclusive_group_selects_one() {
         let selected = selected.clone();
         ExclusiveGroup::new(false, move |_, index| selected.set(index))
     };
-    let a = ButtonBuilder::new()
-        .label(&mut gui, "A")
-        .toggled(true)
-        .build_exclusive(&mut gui, &group);
-    let b = ButtonBuilder::new()
-        .label(&mut gui, "B")
-        .build_exclusive(&mut gui, &group);
-    let root = NodeBuilder::new()
+    let a = Button::radio_builder("A").toggled(true).build(&mut gui, &group);
+    let b = Button::radio_builder("B").build(&mut gui, &group);
+    let root = Gui::node_builder()
         .modify_style(|style| style.cross_align = Align::Start)
         .child(a)
         .child(b)
@@ -377,17 +374,11 @@ fn dropdown_selects_an_option() {
     let selected = Rc::new(Cell::new(None));
     let dropdown = {
         let selected = selected.clone();
-        DropdownButton::create(
-            &mut gui,
-            "Choice",
-            [(1, "One"), (2, "Two")],
-            0,
-            move |context, value| {
-                selected.set(Some((context.widget(), value)));
-            },
-        )
+        DropdownButton::builder("Choice", [(1, "One"), (2, "Two")]).build(&mut gui, move |context, value| {
+            selected.set(Some((context.widget(), value)));
+        })
     };
-    let root = NodeBuilder::new()
+    let root = Gui::node_builder()
         .modify_style(|style| style.cross_align = Align::Start)
         .child(dropdown)
         .build(&mut gui);
@@ -405,13 +396,13 @@ fn dropdown_selects_an_option() {
 #[test]
 fn click_outside_dropdown_menu_closes_it() {
     let mut gui = test_gui();
-    let dropdown = DropdownButton::create(&mut gui, "Choice", [(1, "One"), (2, "Two")], 0, |_, _| {});
+    let dropdown = DropdownButton::builder("Choice", [(1, "One"), (2, "Two")]).build(&mut gui, |_, _| {});
     let clicks = Rc::new(Cell::new(0));
     let button = {
         let clicks = clicks.clone();
         Button::create(&mut gui, "Other", move |_| clicks.set(clicks.get() + 1))
     };
-    let root = NodeBuilder::new()
+    let root = Gui::node_builder()
         .modify_style(|style| {
             style.cross_align = Align::Start;
             style.gap = 200;

@@ -23,7 +23,7 @@ This document describes how silica's parts work: the crates, the core concepts, 
 ### Nodes and the tree
 - A **node** is an entry in the tree. It has a layout style, an optional surface role (its background and border), a computed `Area`, and optionally a **widget**. A node without a widget is a plain container.
 - Nodes are stored in a `SlotMap` and identified by `NodeId`. `WidgetId<T>` is a typed `NodeId` that can only point at a widget of type `T`. Only `Gui` creates `WidgetId`s, so their type is always correct.
-- Trees are built with builders (`NodeBuilder`, `ButtonBuilder`, `LabelBuilder`, …) and changed through `Gui` (`add_child`, `remove_child`, `delete`, style changes).
+- Trees are built with builders and changed through `Gui` (`add_child`, `remove_child`, `delete`, style changes). Each widget type creates its builder (`Button::builder()`, `Label::builder(text)`, …), and `Gui::node_builder()` creates a plain container's. The builder is the only way to create a widget: widgets' own constructors aren't public, so a built-in widget is always a node of the tree, never a value held inside another widget. The methods every builder shares come from two traits: `Builder` (`style`, `modify_style`, `metric_style`, `parent`), which a builder implements by returning the `NodeBuilder` it wraps, and `ContainerBuilder` (`child`, `children`), only for builders whose node holds children.
 - **Ownership:** a node removed from its parent is *detached*, not destroyed. It stays allocated, and the app may attach it again later. This is how content is swapped, for example between tabs. `Gui::delete` destroys a node and its whole subtree.
 - When a node is deleted or detached, `Gui` clears every reference it holds to it: focus, pointer capture, popups.
 - **Stale handles:** `Gui` accessors return `Option`, which is `None` for a deleted node. The convenience methods on `WidgetId<T>` (such as `label.set_text(gui, …)`) do nothing for a deleted node. This is deliberate: deferred callbacks can legitimately outlive the widget they refer to, as when a popup closes.
@@ -241,7 +241,7 @@ Custom widgets follow the same rules as the built-in ones:
 - **Mutation:** expose changes as methods on `WidgetId<YourWidget>` that take `&mut Gui`, so invalidation and stale handles are handled consistently. Outside `silica-gui`, Rust doesn't allow inherent methods on `WidgetId`, so put them in a trait implemented for `WidgetId<YourWidget>`.
 - **Events:** expose callbacks as typed `EventFn<P, YourWidget>`, queued from input rather than called.
 - **Keyboard and accessibility:** declare focusability, handle the keyboard equivalents of every pointer action, and report the role, name and state.
-- **Builders:** make every required input a parameter of `build` (for example, the click handler, or the accessible label of an icon-only button), so it can't be forgotten.
+- **Builders:** create the builder with a `builder` function on the widget's type, and keep the widget's own constructor private. Make every required input a parameter of `builder` or `build` (for example, the click handler, or the accessible label of an icon-only button), so it can't be forgotten. Wrap a `NodeBuilder` and implement `Builder` (and `ContainerBuilder` if the widget has children) rather than writing the style and tree methods again.
 
 The step-by-step guide is the `custom_widget` example ([source](silica-app/examples/custom_widget.rs)), which builds a toggle switch: composing built-in widgets first, then the widget's state, `measure` from metrics, drawing with its own visual roles that fall back to built-in ones, input through `ButtonState`, accessibility, the methods on its `WidgetId`, and its builder. Read it from top to bottom; it runs with `cargo run -p silica-app --example custom_widget`.
 
@@ -260,6 +260,8 @@ The step-by-step guide is the `custom_widget` example ([source](silica-app/examp
 | `Gui` accessors return `Option`; `WidgetId` convenience methods do nothing for deleted widgets. | Deferred callbacks can legitimately outlive their widget, so this isn't treated as an error. |
 | Corrupting tree operations (cycles) panic. | These are construction bugs, found immediately in development, and silently ignoring them would hide them. |
 | Detached nodes stay allocated until `delete`. | Lets apps swap content (tabs, pages) without rebuilding it. |
+| Builders are created by their widget's type (`Button::builder()`), and are the only way to create a widget. | One way to create each widget, which is easy to find from the widget's docs. Built-in widgets can't be embedded inside other widgets, so every widget is a node that the tree lays out, routes input to and describes to assistive technology. |
+| Builders share their style and tree methods through traits (`Builder`, `ContainerBuilder`), not a macro. | A trait is ordinary Rust that custom widgets in other crates implement with one method, and its methods are documented once. A separate trait for children keeps `child` off builders whose node can't hold any, such as a label's. |
 | Tab order is tree order; there are no manual tab indices. | Keeps keyboard order consistent with the visual layout. |
 | Shortcuts without a modifier are suppressed while a text input has focus. | Typing must never trigger commands. |
 | Buttons activate on release. | Platform convention; dragging off cancels. |

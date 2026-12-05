@@ -13,8 +13,10 @@
 //!   a [`Widget`]. A node without a widget is a plain container. Nodes are identified by [`NodeId`], and nodes with a
 //!   widget also by a typed [`WidgetId<T>`]. Apps never hold references to widgets; they change them through methods on
 //!   `WidgetId<T>` that take `&mut Gui`.
-//! - **Builders.** Trees are built bottom-up with builders ([`NodeBuilder`], [`ButtonBuilder`], [`LabelBuilder`], ...).
-//!   A builder's `build` creates the node and returns its id, so it can be passed to a parent's `child`.
+//! - **Builders.** Trees are built bottom-up with builders, which each widget type creates (`Button::builder(label)`,
+//!   `Label::builder(text)`, ...), and [`Gui::node_builder`] for plain containers. A builder's `build` creates the node
+//!   and returns its id, so it can be passed to a parent's `child`. The methods every builder shares, such as
+//!   `modify_style` and `parent`, come from the [`Builder`] and [`ContainerBuilder`] traits.
 //! - **Layout** is constraint-based, with no absolute positioning: see `silica_layout` for [`Style`] and [`Layout`].
 //!   The whole tree is laid out again before rendering whenever something changed.
 //! - **Input.** [`Gui::handle_input`] routes an event to the widgets, topmost first. Each returns an [`InputAction`].
@@ -36,14 +38,13 @@
 //!
 //! fn build_gui(gui: &mut Gui) -> NodeId {
 //!     let status = Label::create(gui, "Not saved yet");
-//!     let save = ButtonBuilder::new()
+//!     let save = Button::builder("Save")
 //!         .role(VisualRole::BUTTON_CONFIRM)
-//!         .label(gui, "Save")
 //!         .build(gui, move |mut context| {
 //!             // Runs after input dispatch, with mutable access to the whole GUI.
 //!             status.set_text(context.gui(), "Saved");
 //!         });
-//!     NodeBuilder::new()
+//!     Gui::node_builder()
 //!         .modify_style(|style| {
 //!             style.direction = Direction::Column;
 //!             style.padding = SideOffsets::new_all_same(16);

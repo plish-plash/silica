@@ -9,7 +9,7 @@ use super::*;
 
 /// A column of `children` at their measured sizes, as the root. Laid out.
 fn column(gui: &mut Gui, children: &[NodeId]) -> NodeId {
-    let root = NodeBuilder::new()
+    let root = Gui::node_builder()
         .modify_style(|style| {
             style.direction = Direction::Column;
             style.cross_align = Align::Start;
@@ -169,9 +169,8 @@ fn shortcuts_work_with_the_pointer_outside_the_window() {
     let clicks = Rc::new(Cell::new(0));
     let button = {
         let clicks = clicks.clone();
-        ButtonBuilder::new()
+        Button::builder("Save")
             .shortcut(Shortcut::new(Modifiers::COMMAND, Key::S))
-            .label(&mut gui, "Save")
             .build(&mut gui, move |_| clicks.set(clicks.get() + 1))
     };
     column(&mut gui, &[button.into()]);
@@ -186,9 +185,7 @@ fn slider_keys() {
     let changes = Rc::new(RefCell::new(Vec::new()));
     let slider = {
         let changes = changes.clone();
-        Slider::create(&mut gui, "Value", false, move |_, value| {
-            changes.borrow_mut().push(value)
-        })
+        Slider::builder("Value").build(&mut gui, move |_, value| changes.borrow_mut().push(value))
     };
     column(&mut gui, &[slider.into()]);
     send(&mut gui, tap(Key::Tab));
@@ -216,10 +213,9 @@ fn tabs_are_one_stop_and_arrow_keys_select() {
     };
     let tabs: Vec<_> = (0..3)
         .map(|index| {
-            ButtonBuilder::new()
-                .label(&mut gui, &index.to_string())
+            Button::radio_builder(&index.to_string())
                 .toggled(index == 0)
-                .build_exclusive(&mut gui, &group)
+                .build(&mut gui, &group)
         })
         .collect();
     let (after, _) = counting_button(&mut gui, "After");
@@ -250,13 +246,9 @@ fn dropdown_from_the_keyboard() {
     let selected = Rc::new(Cell::new(None));
     let dropdown = {
         let selected = selected.clone();
-        DropdownButton::create(
-            &mut gui,
-            "Choice",
-            [(1, "One"), (2, "Two"), (3, "Three")],
-            1,
-            move |_, value| selected.set(Some(value)),
-        )
+        DropdownButton::builder("Choice", [(1, "One"), (2, "Two"), (3, "Three")])
+            .selected_index(1)
+            .build(&mut gui, move |_, value| selected.set(Some(value)))
     };
     column(&mut gui, &[dropdown.into()]);
     send(&mut gui, tap(Key::Tab));
@@ -309,18 +301,14 @@ fn arrow_keys_scroll_the_area_holding_the_focus() {
         .map(|i| Button::create(&mut gui, &i.to_string(), |_| {}))
         .collect();
     let size = Size::new(200, 100);
-    let container = ScrollAreaBuilder::new(
-        &mut gui,
-        Style {
-            min_size: size,
-            max_size: size.into(),
-            direction: Direction::Column,
-            ..Default::default()
-        },
-    )
-    .children(buttons.iter().map(|button| NodeId::from(*button)))
-    .vertical_scroll(&mut gui)
-    .build(&mut gui);
+    let container = ScrollArea::builder()
+        .modify_style(|style| {
+            style.min_size = size;
+            style.max_size = size.into();
+        })
+        .children(buttons.iter().map(|button| NodeId::from(*button)))
+        .vertical_scroll()
+        .build(&mut gui);
     column(&mut gui, &[container]);
     let area: WidgetId<ScrollArea> = WidgetId(gui.get_parent(buttons[0]).unwrap(), std::marker::PhantomData);
 
@@ -343,7 +331,9 @@ fn arrow_keys_scroll_the_area_holding_the_focus() {
 #[test]
 fn space_toggles_a_check_box_despite_the_text_it_types() {
     let mut gui = test_gui();
-    let checkbox = Button::create_checkbox(&mut gui, "Check", true, |_, _| {});
+    let checkbox = Button::checkbox_builder("Check")
+        .toggled(true)
+        .build(&mut gui, |_, _| {});
     column(&mut gui, &[checkbox.into()]);
     gui.set_focus(checkbox);
     // Hosts send the text a key types between its press and its release.
@@ -359,7 +349,7 @@ fn focus_order_follows_reversed_directions() {
     // panel's top border. The tabs come first visually, so they come first for Tab too.
     let mut gui = test_gui();
     let (inside, _) = counting_button(&mut gui, "Inside");
-    let content = NodeBuilder::new().child(inside).build(&mut gui);
+    let content = Gui::node_builder().child(inside).build(&mut gui);
     let group = ExclusiveGroup::new(false, |_, _| {});
     let tabs = TabsBuilder::new(&mut gui, group, content)
         .tabs(&mut gui, ["One", "Two"], 0)

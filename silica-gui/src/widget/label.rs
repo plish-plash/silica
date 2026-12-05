@@ -20,14 +20,12 @@ impl BufferExt for Buffer {
     }
 }
 
-/// Builds a [`Label`].
+/// Builds a [`Label`]. Create one with [`Label::builder`].
 ///
 /// ```no_run
 /// # use silica_gui::*;
 /// # fn example(gui: &mut Gui) -> WidgetId<Label> {
-/// LabelBuilder::new("Settings")
-///     .font(FontRole::TITLE)
-///     .build(gui)
+/// Label::builder("Settings").font(FontRole::TITLE).build(gui)
 /// # }
 /// ```
 #[must_use]
@@ -41,39 +39,15 @@ pub struct LabelBuilder<'a> {
 }
 
 impl<'a> LabelBuilder<'a> {
-    /// A builder for a label showing `text` at the default size, left-aligned.
-    pub fn new(text: &'a str) -> Self {
+    fn new(text: &'a str) -> Self {
         LabelBuilder {
-            node: NodeBuilder::new(),
+            node: Gui::node_builder(),
             text,
             font: FontRole::BODY,
             attrs: Attrs::new(),
             color: None,
             align: None,
         }
-    }
-    /// Replaces the whole style.
-    pub fn style(mut self, style: Style) -> Self {
-        self.node = self.node.style(style);
-        self
-    }
-    /// Changes the style in place.
-    pub fn modify_style<F>(mut self, f: F) -> Self
-    where
-        F: FnOnce(&mut Style),
-    {
-        self.node = self.node.modify_style(f);
-        self
-    }
-    /// Sets which style lengths come from the theme's metrics. See [`MetricStyle`].
-    pub fn metric_style(mut self, metric_style: MetricStyle) -> Self {
-        self.node = self.node.metric_style(metric_style);
-        self
-    }
-    /// Appends the label to `parent` when it is built.
-    pub fn parent(mut self, parent: impl Into<NodeId>) -> Self {
-        self.node = self.node.parent(parent);
-        self
     }
     /// Sets the font role of the text, such as [`FontRole::TITLE`], which gives its size, line height and weight. The
     /// default is [`FontRole::BODY`].
@@ -106,17 +80,16 @@ impl<'a> LabelBuilder<'a> {
         self.align = Some(align);
         self
     }
-    /// Creates the label widget without a node, for use inside another widget.
-    pub fn build_label(self, gui: &Gui) -> Label {
+    /// Creates the label node.
+    pub fn build(self, gui: &mut Gui) -> WidgetId<Label> {
         let mut label = Label::new(gui.font_system(), self.font, self.attrs, self.align, self.text);
         label.color = self.color;
-        label
+        self.node.build_widget(gui, label)
     }
-    /// Creates the label node.
-    pub fn build(mut self, gui: &mut Gui) -> WidgetId<Label> {
-        let node = std::mem::take(&mut self.node);
-        let label = self.build_label(gui);
-        node.build_widget(gui, label)
+}
+impl Builder for LabelBuilder<'_> {
+    fn node_builder(&mut self) -> &mut NodeBuilder {
+        &mut self.node
     }
 }
 
@@ -124,6 +97,8 @@ impl<'a> LabelBuilder<'a> {
 /// role): the theme's foreground, or what a widget around it set, such as a disabled button's dimmed color.
 ///
 /// The text wraps to the width its node is given. The label's measured size is the size of its text.
+///
+/// Create one with [`Label::builder`], or with [`create`](Self::create) for body text.
 pub struct Label {
     font_system: FontSystem,
     buffer: Buffer,
@@ -149,9 +124,12 @@ enum Content {
 }
 
 impl Label {
-    /// A label widget, for use with [`NodeBuilder::build_widget`]. Prefer [`LabelBuilder`]. The text is drawn in the
-    /// font role `font`, which is resolved when the label is measured.
-    pub fn new(
+    /// A builder for a label showing `text` in [`FontRole::BODY`], aligned to the start of the line.
+    pub fn builder(text: &str) -> LabelBuilder<'_> {
+        LabelBuilder::new(text)
+    }
+    /// A label widget. The text is drawn in the font role `font`, which is resolved when the label is measured.
+    fn new(
         font_system: &FontSystem,
         font: FontRole,
         attrs: Attrs<'static>,
@@ -177,14 +155,9 @@ impl Label {
             align,
         }
     }
-    /// A label widget in [`FontRole::BODY`], with the default alignment.
-    pub fn new_default(font_system: &FontSystem, text: &str) -> Self {
-        Self::new(font_system, FontRole::BODY, Attrs::new(), None, text)
-    }
-    /// Creates a detached label at the default size.
+    /// Creates a detached label in [`FontRole::BODY`]. A shortcut for `Label::builder(text).build(gui)`.
     pub fn create(gui: &mut Gui, text: &str) -> WidgetId<Self> {
-        let label = Self::new_default(gui.font_system(), text);
-        gui.create_widget(Style::default(), label)
+        Self::builder(text).build(gui)
     }
 
     /// The size of the text as it will be drawn, after the last layout.

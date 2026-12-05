@@ -7,7 +7,8 @@ use crate::*;
 /// Pressing anywhere on the track moves the handle to the pointer, and the handle follows the pointer until the
 /// button is released, even outside the track. When focused, the arrow keys move it by small steps, Page Up and Page
 /// Down by large ones, and Home and End to either end. The handler is called with the new value whenever it changes.
-/// Scroll areas use sliders as scrollbars, which aren't focusable: the scroll area handles the keys.
+/// Scroll areas use sliders as scrollbars, which aren't focusable: the scroll area handles the keys. Create one with
+/// [`Slider::builder`].
 pub struct Slider {
     /// The accessible name. Scrollbars have none.
     name: Option<String>,
@@ -23,23 +24,20 @@ impl Slider {
     const KEY_STEP: f32 = 0.05;
     /// How far Page Up and Page Down move the value.
     const PAGE_STEP: f32 = 0.2;
-    /// A slider widget named `name`, for use with [`NodeBuilder::build_widget`]. Prefer [`create`](Self::create).
-    pub fn new<F>(name: &str, vertical: bool, on_changed: F) -> Self
-    where
-        F: Fn(EventContext<Slider>, f32) + 'static,
-    {
-        Slider {
-            name: Some(name.to_string()),
-            vertical,
+    /// A builder for a horizontal slider at 0, at least [`MetricRole::CONTROL_HEIGHT`] in each direction. A slider
+    /// has no text of its own, so `name` is what assistive technology reads for it, usually the same as the text next
+    /// to it.
+    pub fn builder(name: &str) -> SliderBuilder {
+        SliderBuilder {
+            node: Self::node_builder(),
+            name: name.to_string(),
+            vertical: false,
             value: 0.0,
-            scroll: None,
-            state: ButtonState::Normal,
-            on_changed: Some(EventFn::new(on_changed)),
         }
     }
     /// A scrollbar for the scroll area that shares `scroll`. Its value is the area's scroll position on its axis, and
-    /// its handle shows how much of the content is visible. Prefer [`ScrollAreaBuilder`].
-    pub fn new_scrollbar(vertical: bool, scroll: Rc<ScrollState>) -> Self {
+    /// its handle shows how much of the content is visible.
+    pub(crate) fn new_scrollbar(vertical: bool, scroll: Rc<ScrollState>) -> Self {
         Slider {
             name: None,
             vertical,
@@ -49,20 +47,9 @@ impl Slider {
             on_changed: None,
         }
     }
-    /// Creates a detached slider at 0, horizontal unless `vertical` is true. A slider has no text of its own, so
-    /// `name` is what assistive technology reads for it, usually the same as the text next to it.
-    pub fn create<F>(gui: &mut Gui, name: &str, vertical: bool, on_changed: F) -> WidgetId<Self>
-    where
-        F: Fn(EventContext<Slider>, f32) + 'static,
-    {
-        let slider = Self::new(name, vertical, on_changed);
-        Self::create_node(gui, slider)
-    }
-    /// Creates a detached node for `slider`, at least [`MetricRole::CONTROL_HEIGHT`] in each direction.
-    pub(super) fn create_node(gui: &mut Gui, slider: Slider) -> WidgetId<Self> {
-        NodeBuilder::new()
-            .metric_style(MetricStyle::square(MetricRole::CONTROL_HEIGHT))
-            .build_widget(gui, slider)
+    /// The node builder of a slider or scrollbar, at least [`MetricRole::CONTROL_HEIGHT`] in each direction.
+    pub(crate) fn node_builder() -> NodeBuilder {
+        Gui::node_builder().metric_style(MetricStyle::square(MetricRole::CONTROL_HEIGHT))
     }
 
     /// The length of the handle along the track. It is at least [`MetricRole::CONTROL_HEIGHT`] in `theme`.
@@ -102,6 +89,57 @@ impl Slider {
         }
     }
 }
+/// Builds a [`Slider`]. Create one with [`Slider::builder`].
+///
+/// ```no_run
+/// # use silica_gui::*;
+/// # fn example(gui: &mut Gui) -> WidgetId<Slider> {
+/// Slider::builder("Volume")
+///     .value(0.5)
+///     .build(gui, |_context, value| println!("The volume is now {value}"))
+/// # }
+/// ```
+#[must_use]
+pub struct SliderBuilder {
+    node: NodeBuilder,
+    name: String,
+    vertical: bool,
+    value: f32,
+}
+
+impl SliderBuilder {
+    /// Makes the slider vertical, with 0 at the top. The default is horizontal, with 0 at the left.
+    pub fn vertical(mut self, vertical: bool) -> Self {
+        self.vertical = vertical;
+        self
+    }
+    /// Sets the value the slider starts at, clamped to 0 to 1. The default is 0.
+    pub fn value(mut self, value: f32) -> Self {
+        self.value = value.clamp(0.0, 1.0);
+        self
+    }
+    /// Creates the slider, which calls `on_changed` with the new value whenever the user moves it.
+    pub fn build<F>(self, gui: &mut Gui, on_changed: F) -> WidgetId<Slider>
+    where
+        F: Fn(EventContext<Slider>, f32) + 'static,
+    {
+        let slider = Slider {
+            name: Some(self.name),
+            vertical: self.vertical,
+            value: self.value,
+            scroll: None,
+            state: ButtonState::Normal,
+            on_changed: Some(EventFn::new(on_changed)),
+        };
+        self.node.build_widget(gui, slider)
+    }
+}
+impl Builder for SliderBuilder {
+    fn node_builder(&mut self) -> &mut NodeBuilder {
+        &mut self.node
+    }
+}
+
 impl Widget for Slider {
     fn input(&mut self, input: &GuiInput, context: &mut InputContext) -> InputAction {
         let area = context.area();

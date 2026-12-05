@@ -340,7 +340,9 @@ The tasks are grouped in the order they will be done, about one commit per group
 
 **Goal:** enough widgets for typical small desktop tools. Each widget ships with docs, tests, keyboard support and accessibility.
 
-- [ ] Reduce builder boilerplate: share `style`, `modify_style`, `parent` and `child` through a trait or macro instead of copying them into every builder. Do this first: `TextFieldBuilder` added another copy, and every widget below would add one more.
+- [x] Reduce builder boilerplate: share `style`, `modify_style`, `parent` and `child` through a trait or macro instead of copying them into every builder. Do this first: `TextFieldBuilder` added another copy, and every widget below would add one more.
+  Two traits: `Builder` (`style`, `modify_style`, `metric_style`, `parent`), implemented by returning the builder's `NodeBuilder`, and `ContainerBuilder` (`child`, `children`) for builders whose node holds children (`NodeBuilder`, `ButtonBuilder`, `ScrollAreaBuilder`). Builders are created by their widget's type (`Button::builder()`, `Label::builder(text)`, `TextField::builder(name)`) and plain containers' by `Gui::node_builder()`; the builders' `new` and the widgets' own constructors are no longer public, so built-in widgets can't be embedded in other widgets. `Slider`, `DropdownButton` and `Separator` got builders (replacing `Slider::create` and `DropdownButton::create`; `Separator::builder().color(role)` replaces `Separator::new`). `ScrollAreaBuilder`'s style and parent are now its frame's, and its scrollbars are created in `build`. `TabsBuilder` keeps its `new` until the tab view below replaces it.
+  Buttons have a builder per kind (`Button::builder(label)`, `toggle_builder(label)`, `checkbox_builder(name)`, `radio_builder(label)`, `content_builder(name)`), and the type parameter of `ButtonBuilder` is the kind, so each has only its own methods and one `build`. The label or name is a parameter, which replaces the `Named`/`Unnamed` typestate and `accessible_label`; only a content button has children (a `compile_fail` doctest checks this). Tabs and menu items have crate-private builders, `ButtonKind` is crate-private, and `create_checkbox` is gone. The label is created in `build`, so the builders need no `Gui`.
 - [ ] Radio buttons (built on `ExclusiveGroup`) and a proper tab view that switches content itself.
 - [ ] Spin box / number field.
 - [ ] Progress bar.
@@ -381,6 +383,12 @@ Everything here is behind the `system` feature of `silica-theme` (see ARCHITECTU
 - [ ] Theme authoring guide, and a tool that checks a theme defines every built-in role, so theme authors find mistakes before users do.
 
 ---
+
+## Known bugs
+
+To be fixed later; not tied to a phase.
+
+- [ ] A vertical slider has 0 at the top, but the Down arrow lowers its value, so the handle moves up. Down and Page Down should move the handle down.
 
 ## Future work
 

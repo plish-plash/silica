@@ -26,7 +26,7 @@ fn field_gui(gui: &mut Gui, builder: TextFieldBuilder) -> (WidgetId<TextField>, 
         let changes = changes.clone();
         builder.build(gui, move |_, text| changes.borrow_mut().push(text))
     };
-    let root = NodeBuilder::new()
+    let root = Gui::node_builder()
         .modify_style(|style| {
             style.direction = Direction::Column;
             style.cross_align = Align::Start;
@@ -42,7 +42,7 @@ fn field_gui(gui: &mut Gui, builder: TextFieldBuilder) -> (WidgetId<TextField>, 
 #[test]
 fn typing_inserts_text_and_reports_it() {
     let mut gui = test_gui();
-    let (field, changes) = field_gui(&mut gui, TextFieldBuilder::new("Name"));
+    let (field, changes) = field_gui(&mut gui, TextField::builder("Name"));
     type_chars(&mut gui, "hi");
     assert_eq!(field.text(&gui), "hi");
     assert_eq!(*changes.borrow(), ["h", "hi"]);
@@ -56,7 +56,7 @@ fn typing_inserts_text_and_reports_it() {
 #[test]
 fn editing_keys() {
     let mut gui = test_gui();
-    let (field, _) = field_gui(&mut gui, TextFieldBuilder::new("Name").text("one two three"));
+    let (field, _) = field_gui(&mut gui, TextField::builder("Name").text("one two three"));
     // Ctrl+Backspace deletes a word, Backspace a character.
     send(&mut gui, key(Modifiers::WORD, Key::Backspace));
     assert_eq!(field.text(&gui), "one two ");
@@ -84,7 +84,7 @@ fn single_line_fields_have_no_line_breaks() {
     let submitted = Rc::new(RefCell::new(None));
     let builder = {
         let submitted = submitted.clone();
-        TextFieldBuilder::new("Search")
+        TextField::builder("Search")
             .text("a\nb")
             .on_submit(move |_, text| *submitted.borrow_mut() = Some(text))
     };
@@ -99,7 +99,7 @@ fn single_line_fields_have_no_line_breaks() {
 #[test]
 fn multi_line_fields_grow_with_their_text() {
     let mut gui = test_gui();
-    let (field, _) = field_gui(&mut gui, TextFieldBuilder::new("Notes").multi_line(2));
+    let (field, _) = field_gui(&mut gui, TextField::builder("Notes").multi_line(2));
     let height = |gui: &Gui| gui.get_area(field).unwrap().content_rect.height();
     let two_rows = height(&gui);
     type_chars(&mut gui, "a");
@@ -119,7 +119,7 @@ fn multi_line_fields_grow_with_their_text() {
 #[test]
 fn clipboard() {
     let mut gui = test_gui();
-    let (field, changes) = field_gui(&mut gui, TextFieldBuilder::new("Name").text("copy me"));
+    let (field, changes) = field_gui(&mut gui, TextField::builder("Name").text("copy me"));
     send(&mut gui, key(Modifiers::COMMAND, Key::A));
     send(&mut gui, key(Modifiers::COMMAND, Key::C));
     assert_eq!(gui.clipboard().text().as_deref(), Some("copy me"));
@@ -134,7 +134,7 @@ fn clipboard() {
 #[test]
 fn undo_and_redo_by_words() {
     let mut gui = test_gui();
-    let (field, changes) = field_gui(&mut gui, TextFieldBuilder::new("Name"));
+    let (field, changes) = field_gui(&mut gui, TextField::builder("Name"));
     type_chars(&mut gui, "hello world");
     send(&mut gui, key(Modifiers::COMMAND, Key::Z));
     assert_eq!(field.text(&gui), "hello");
@@ -152,7 +152,7 @@ fn undo_and_redo_by_words() {
 #[test]
 fn preedit_is_shown_but_not_part_of_the_text() {
     let mut gui = test_gui();
-    let (field, changes) = field_gui(&mut gui, TextFieldBuilder::new("Name").text("a"));
+    let (field, changes) = field_gui(&mut gui, TextField::builder("Name").text("a"));
     let preedit = |text: &str| InputEvent::Preedit {
         text: text.to_string(),
         cursor: Some((text.len(), text.len())),
@@ -173,7 +173,7 @@ fn preedit_is_shown_but_not_part_of_the_text() {
 #[test]
 fn clicking_places_the_caret() {
     let mut gui = test_gui();
-    let (field, _) = field_gui(&mut gui, TextFieldBuilder::new("Name").text("abc"));
+    let (field, _) = field_gui(&mut gui, TextField::builder("Name").text("abc"));
     let rect = gui.get_area(field).unwrap().content_rect;
     // Click at the left edge, then type: the text goes first.
     send(&mut gui, motion(rect.min_x(), rect.center().y));
@@ -198,14 +198,13 @@ fn typing_doesnt_trigger_plain_shortcuts() {
     let clicks = Rc::new(Cell::new(0));
     let make = |gui: &mut Gui, shortcut: Shortcut| {
         let clicks = clicks.clone();
-        ButtonBuilder::new()
+        Button::builder("Button")
             .shortcut(shortcut)
-            .label(gui, "Button")
             .build(gui, move |_| clicks.set(clicks.get() + 1))
     };
     let plain = make(&mut gui, Shortcut::key(Key::S));
     let command = make(&mut gui, Shortcut::new(Modifiers::COMMAND, Key::D));
-    let (field, _) = field_gui(&mut gui, TextFieldBuilder::new("Name"));
+    let (field, _) = field_gui(&mut gui, TextField::builder("Name"));
     let root = gui.root();
     gui.add_child(root, plain);
     gui.add_child(root, command);
@@ -224,7 +223,7 @@ fn typing_doesnt_trigger_plain_shortcuts() {
 #[test]
 fn text_input_area_follows_the_focus() {
     let mut gui = test_gui();
-    let (field, _) = field_gui(&mut gui, TextFieldBuilder::new("Name"));
+    let (field, _) = field_gui(&mut gui, TextField::builder("Name"));
     let area = gui.text_input_area().unwrap();
     assert!(gui.get_area(field).unwrap().background_rect.contains(area.origin));
     gui.clear_focus();
@@ -234,27 +233,23 @@ fn text_input_area_follows_the_focus() {
 #[test]
 fn scroll_areas_follow_the_caret_and_the_focus() {
     let mut gui = test_gui();
-    let field = TextFieldBuilder::new("Notes").multi_line(1).build(&mut gui, |_, _| {});
+    let field = TextField::builder("Notes").multi_line(1).build(&mut gui, |_, _| {});
     let below = Button::create(&mut gui, "Below", |_| {});
     let filler = gui.create_node(Style {
         min_size: Size::new(10, 300),
         ..Default::default()
     });
     let size = Size::new(300, 100);
-    let container = ScrollAreaBuilder::new(
-        &mut gui,
-        Style {
-            min_size: size,
-            max_size: size.into(),
-            direction: Direction::Column,
-            ..Default::default()
-        },
-    )
-    .child(field)
-    .child(filler)
-    .child(below)
-    .vertical_scroll(&mut gui)
-    .build(&mut gui);
+    let container = ScrollArea::builder()
+        .modify_style(|style| {
+            style.min_size = size;
+            style.max_size = size.into();
+        })
+        .child(field)
+        .child(filler)
+        .child(below)
+        .vertical_scroll()
+        .build(&mut gui);
     gui.set_root(container);
     gui.layout();
     let area: WidgetId<ScrollArea> = WidgetId(gui.get_parent(field).unwrap(), std::marker::PhantomData);
@@ -290,7 +285,7 @@ fn accessibility() {
         accesskit::{Action, ActionData, ActionRequest, Role, TreeId},
     };
     let mut gui = test_gui();
-    let (field, changes) = field_gui(&mut gui, TextFieldBuilder::new("Name").text("abc"));
+    let (field, changes) = field_gui(&mut gui, TextField::builder("Name").text("abc"));
     let update = gui.accessibility_tree();
     let node = &update
         .nodes
@@ -319,7 +314,7 @@ fn selection_highlights_only_selected_lines() {
     let mut gui = test_gui();
     let (field, _) = field_gui(
         &mut gui,
-        TextFieldBuilder::new("Notes").multi_line(3).text("one\ntwo\nthree"),
+        TextField::builder("Notes").multi_line(3).text("one\ntwo\nthree"),
     );
     // Select the middle line.
     send(&mut gui, key(Modifiers::COMMAND, Key::Home));
@@ -370,7 +365,7 @@ mod text_runs {
     #[test]
     fn single_line() {
         let mut gui = test_gui();
-        let (field, _) = field_gui(&mut gui, TextFieldBuilder::new("Name").text("ab c"));
+        let (field, _) = field_gui(&mut gui, TextField::builder("Name").text("ab c"));
         let (node, runs) = field_nodes(&gui, field);
         assert_eq!(values(&runs), ["ab c"]);
         let run = &runs[0].1;
@@ -396,7 +391,7 @@ mod text_runs {
     #[test]
     fn lines_and_selection() {
         let mut gui = test_gui();
-        let (field, _) = field_gui(&mut gui, TextFieldBuilder::new("Notes").multi_line(2).text("one\ntwo"));
+        let (field, _) = field_gui(&mut gui, TextField::builder("Notes").multi_line(2).text("one\ntwo"));
         // Select from the end of the first line back to its second character.
         send(&mut gui, key(Modifiers::COMMAND, Key::Home));
         send(&mut gui, tap(Key::End));
@@ -429,7 +424,7 @@ mod text_runs {
         let text = "a fairly long line of text that wraps in a narrow field";
         let (field, _) = field_gui(
             &mut gui,
-            TextFieldBuilder::new("Notes")
+            TextField::builder("Notes")
                 .multi_line(1)
                 .modify_style(|style| style.max_size.width = Limit::Max(120))
                 .text(text),
@@ -443,7 +438,7 @@ mod text_runs {
     #[test]
     fn screen_readers_can_select() {
         let mut gui = test_gui();
-        let (field, _) = field_gui(&mut gui, TextFieldBuilder::new("Name").text("hello"));
+        let (field, _) = field_gui(&mut gui, TextField::builder("Name").text("hello"));
         let (_, runs) = field_nodes(&gui, field);
         let at = |character_index| TextPosition {
             node: runs[0].0,

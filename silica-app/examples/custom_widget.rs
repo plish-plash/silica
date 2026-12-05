@@ -17,7 +17,7 @@
 //! 5. Input: pointer and keyboard, with the events queued rather than called.
 //! 6. Accessibility: what assistive technology reads, and the actions it can perform.
 //! 7. Changing it from the app: methods on `WidgetId<Switch>`.
-//! 8. The builder: required inputs are parameters, so they can't be forgotten.
+//! 8. The builder: created by `Switch::builder`, with required inputs as parameters so they can't be forgotten.
 //! 9. Using it.
 //!
 //! # 1. Compose first
@@ -25,8 +25,9 @@
 //! Before writing a widget, check whether built-in widgets arranged in a container do the job: a labeled slider is a
 //! `Slider` and a `Label` in a row, built by a function that returns the row's `NodeId` (as the `row` function in the
 //! settings example does). Composition needs no drawing, input or accessibility code, and the result follows every
-//! theme. Write a widget when the control's behavior or appearance is its own, as a switch's is: a handle that slides
-//! along a track.
+//! theme. Compose with nodes: a widget can't hold a built-in widget inside itself, since built-in widgets are only
+//! created by their builders, as nodes of the tree. Write a widget when the control's behavior or appearance is its
+//! own, as a switch's is: a handle that slides along a track.
 //!
 //! A switch turns a setting on or off at once, like a light switch. In a form whose changes are applied together with
 //! a button (OK, Save), use a check box instead.
@@ -68,8 +69,17 @@ const TRACK: VisualRole = VisualRole::new("track.switch");
 const HANDLE: VisualRole = VisualRole::new("button.handle.switch");
 
 impl Switch {
+    /// A builder for a switch that is off. A switch has no text of its own, so `name` is what assistive technology
+    /// reads for it, usually the same as the text next to it.
+    pub fn builder(name: &str) -> SwitchBuilder {
+        SwitchBuilder {
+            node: Gui::node_builder(),
+            name: name.to_string(),
+            on: false,
+        }
+    }
     /// A switch named `name`, which queues `on_changed` with its new value whenever the user flips it.
-    pub fn new<F>(name: &str, on: bool, on_changed: F) -> Self
+    fn new<F>(name: &str, on: bool, on_changed: F) -> Self
     where
         F: Fn(EventContext<Switch>, bool) + 'static,
     {
@@ -103,7 +113,7 @@ impl Widget for Switch {
     // `draw` and `input` work from the area they are given, not from what `measure` returned.
     //
     // A widget whose minimum size is just a metric doesn't need `measure`: give its node a `MetricStyle` instead, as
-    // `Separator::create` does with `MetricStyle::square`.
+    // `Separator::builder` does with `MetricStyle::square`.
     fn measure(&mut self, _available_space: PhysicalSizeLimit, context: &mut MeasureContext) -> PhysicalSize {
         let height = context
             .theme()
@@ -243,12 +253,18 @@ impl SwitchExt for WidgetId<Switch> {
 
 // # 8. The builder
 //
-// Widgets come with a builder. Everything the widget can't work without is a parameter, so it can't be forgotten:
-// the switch's name is a parameter of `new`, and its handler of `build`. Everything else has a default and a method.
-// The builder wraps a `NodeBuilder` for the node's style and place in the tree, and creates the node with
-// `build_widget`.
+// Widgets come with a builder, created by a `builder` function on the widget's type (`Switch::builder`, above), so
+// that every widget is created the same way. The widget's own constructor (`Switch::new`) stays private: the builder
+// is the only way to create a switch, so every switch is a node with a name and a handler. Everything the widget can't
+// work without is a parameter, so it can't be forgotten: the switch's name is a parameter of `Switch::builder`, and
+// its handler of `build`. Everything else has a default and a method.
+//
+// The builder wraps a `NodeBuilder` (from `Gui::node_builder`) for the node's style and place in the tree, and creates
+// the node with `build_widget`. Implementing `Builder` with `node_builder` gives it `style`, `modify_style`,
+// `metric_style` and `parent`, the same as every built-in builder. A widget with children (content, like the icon of
+// a content button) would implement `ContainerBuilder` too, for `child` and `children`; a switch has none.
 
-/// Builds a [`Switch`].
+/// Builds a [`Switch`]. Create one with [`Switch::builder`].
 #[must_use]
 pub struct SwitchBuilder {
     node: NodeBuilder,
@@ -257,31 +273,9 @@ pub struct SwitchBuilder {
 }
 
 impl SwitchBuilder {
-    /// A builder for a switch that is off. A switch has no text of its own, so `name` is what assistive technology
-    /// reads for it, usually the same as the text next to it.
-    pub fn new(name: &str) -> Self {
-        SwitchBuilder {
-            node: NodeBuilder::new(),
-            name: name.to_string(),
-            on: false,
-        }
-    }
     /// Sets whether the switch starts on.
     pub fn on(mut self, on: bool) -> Self {
         self.on = on;
-        self
-    }
-    /// Changes the style in place.
-    pub fn modify_style<F>(mut self, f: F) -> Self
-    where
-        F: FnOnce(&mut Style),
-    {
-        self.node = self.node.modify_style(f);
-        self
-    }
-    /// Appends the switch to `parent` when it is built.
-    pub fn parent(mut self, parent: impl Into<NodeId>) -> Self {
-        self.node = self.node.parent(parent);
         self
     }
     /// Creates the switch, which queues `on_changed` with its new value whenever the user flips it.
@@ -291,6 +285,12 @@ impl SwitchBuilder {
     {
         let switch = Switch::new(&self.name, self.on, on_changed);
         self.node.build_widget(gui, switch)
+    }
+}
+
+impl Builder for SwitchBuilder {
+    fn node_builder(&mut self) -> &mut NodeBuilder {
+        &mut self.node
     }
 }
 
@@ -308,10 +308,8 @@ struct Settings {
 
 /// A row with a label on the left and a control pushed to the right edge.
 fn row(gui: &mut Gui, label: &str, control: impl Into<NodeId>) -> NodeId {
-    let label = LabelBuilder::new(label)
-        .modify_style(|style| style.grow = true)
-        .build(gui);
-    NodeBuilder::new()
+    let label = Label::builder(label).modify_style(|style| style.grow = true).build(gui);
+    Gui::node_builder()
         .modify_style(|style| {
             style.cross_align = Align::Center;
             style.gap = 16;
@@ -322,17 +320,17 @@ fn row(gui: &mut Gui, label: &str, control: impl Into<NodeId>) -> NodeId {
 }
 
 fn build_gui(gui: &mut Gui) -> NodeId {
-    let sounds = SwitchBuilder::new("Sounds").on(true).build(gui, |mut context, on| {
+    let sounds = Switch::builder("Sounds").on(true).build(gui, |mut context, on| {
         context.app::<Settings>().sounds = on;
     });
-    let notifications = SwitchBuilder::new("Notifications")
+    let notifications = Switch::builder("Notifications")
         .on(true)
         .build(gui, move |mut context, on| {
             context.app::<Settings>().notifications = on;
             sounds.set_enabled(context.gui(), on);
         });
     let rows = [row(gui, "Notifications", notifications), row(gui, "Sounds", sounds)];
-    NodeBuilder::new()
+    Gui::node_builder()
         .modify_style(|style| {
             style.direction = Direction::Column;
             style.padding = SideOffsets::new_all_same(16);

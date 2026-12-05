@@ -9,7 +9,7 @@ use super::*;
 
 /// A GUI whose root is a column holding `children` at their measured sizes, from the top left. Laid out.
 fn column_gui(gui: &mut Gui, children: &[NodeId]) {
-    let root = NodeBuilder::new()
+    let root = Gui::node_builder()
         .modify_style(|style| {
             style.direction = Direction::Column;
             style.cross_align = Align::Start;
@@ -22,13 +22,11 @@ fn column_gui(gui: &mut Gui, children: &[NodeId]) {
 
 /// A push button that counts its clicks, alone in a laid-out GUI. Returns the button, its click count, and a point
 /// inside it.
-fn button_gui(gui: &mut Gui, builder: ButtonBuilder) -> (WidgetId<Button>, Rc<Cell<u32>>, (i32, i32)) {
+fn button_gui(gui: &mut Gui, builder: ButtonBuilder<PushButton>) -> (WidgetId<Button>, Rc<Cell<u32>>, (i32, i32)) {
     let clicks = Rc::new(Cell::new(0));
     let button = {
         let clicks = clicks.clone();
-        builder
-            .label(gui, "OK")
-            .build(gui, move |_| clicks.set(clicks.get() + 1))
+        builder.build(gui, move |_| clicks.set(clicks.get() + 1))
     };
     column_gui(gui, &[button.into()]);
     let center = gui.get_area(button).unwrap().content_rect.center();
@@ -44,7 +42,7 @@ fn state(gui: &Gui, button: WidgetId<Button>) -> ButtonState {
 #[test]
 fn button_hover() {
     let mut gui = test_gui();
-    let (button, _, (x, y)) = button_gui(&mut gui, ButtonBuilder::new());
+    let (button, _, (x, y)) = button_gui(&mut gui, Button::builder("OK"));
     assert_eq!(state(&gui, button), ButtonState::Normal);
 
     let (redraw, unhandled) = send(&mut gui, motion(x, y));
@@ -65,7 +63,7 @@ fn button_hover() {
 #[test]
 fn pointer_leaving_clears_hover() {
     let mut gui = test_gui();
-    let (button, _, (x, y)) = button_gui(&mut gui, ButtonBuilder::new());
+    let (button, _, (x, y)) = button_gui(&mut gui, Button::builder("OK"));
     send(&mut gui, motion(x, y));
     let (redraw, unhandled) = send(&mut gui, InputEvent::MouseOut);
     assert_eq!(state(&gui, button), ButtonState::Normal);
@@ -79,7 +77,7 @@ fn pointer_leaving_clears_hover() {
 #[test]
 fn button_click() {
     let mut gui = test_gui();
-    let (button, clicks, (x, y)) = button_gui(&mut gui, ButtonBuilder::new());
+    let (button, clicks, (x, y)) = button_gui(&mut gui, Button::builder("OK"));
     send(&mut gui, motion(x, y));
 
     let (redraw, unhandled) = send(&mut gui, press());
@@ -98,7 +96,7 @@ fn button_click() {
 #[test]
 fn dragging_off_cancels_click() {
     let mut gui = test_gui();
-    let (button, clicks, (x, y)) = button_gui(&mut gui, ButtonBuilder::new());
+    let (button, clicks, (x, y)) = button_gui(&mut gui, Button::builder("OK"));
     send(&mut gui, motion(x, y));
     send(&mut gui, press());
     // The button captured the pointer, so it sees the motion outside it, and isn't pressed while the pointer is off.
@@ -145,7 +143,7 @@ fn release_over_another_button_does_nothing() {
 #[test]
 fn button_press_outside() {
     let mut gui = test_gui();
-    let (button, clicks, _) = button_gui(&mut gui, ButtonBuilder::new());
+    let (button, clicks, _) = button_gui(&mut gui, Button::builder("OK"));
     send(&mut gui, motion(700, 500));
     let (_, unhandled) = send(&mut gui, press());
     assert_eq!(state(&gui, button), ButtonState::Normal);
@@ -156,7 +154,7 @@ fn button_press_outside() {
 #[test]
 fn button_ignores_other_mouse_buttons() {
     let mut gui = test_gui();
-    let (_, clicks, (x, y)) = button_gui(&mut gui, ButtonBuilder::new());
+    let (_, clicks, (x, y)) = button_gui(&mut gui, Button::builder("OK"));
     send(&mut gui, motion(x, y));
     send(
         &mut gui,
@@ -179,7 +177,7 @@ fn button_ignores_other_mouse_buttons() {
 #[test]
 fn disabled_button_blocks_without_reacting() {
     let mut gui = test_gui();
-    let (button, clicks, (x, y)) = button_gui(&mut gui, ButtonBuilder::new().enabled(false));
+    let (button, clicks, (x, y)) = button_gui(&mut gui, Button::builder("OK").enabled(false));
     let (redraw, unhandled) = send(&mut gui, motion(x, y));
     assert!(!redraw);
     assert_eq!(unhandled, None);
@@ -210,7 +208,7 @@ fn toggle_button() {
 fn shortcut() {
     let mut gui = test_gui();
     let save = Shortcut::new(Modifiers::COMMAND, Key::S);
-    let (button, clicks, _) = button_gui(&mut gui, ButtonBuilder::new().shortcut(save));
+    let (button, clicks, _) = button_gui(&mut gui, Button::builder("OK").shortcut(save));
     send(&mut gui, motion(700, 500));
     send(&mut gui, key(Modifiers::COMMAND, Key::X));
     assert_eq!(clicks.get(), 0);
@@ -226,7 +224,7 @@ fn shortcut() {
 fn shortcut_modifiers_must_match_exactly() {
     let mut gui = test_gui();
     let save = Shortcut::new(Modifiers::COMMAND, Key::S);
-    let (_, clicks, _) = button_gui(&mut gui, ButtonBuilder::new().shortcut(save));
+    let (_, clicks, _) = button_gui(&mut gui, Button::builder("OK").shortcut(save));
     send(&mut gui, key(Modifiers::NONE, Key::S));
     send(&mut gui, key(Modifiers::COMMAND.with(Modifiers::SHIFT), Key::S));
     assert_eq!(clicks.get(), 0);
@@ -235,7 +233,7 @@ fn shortcut_modifiers_must_match_exactly() {
 #[test]
 fn shortcut_is_handled() {
     let mut gui = test_gui();
-    let (_, clicks, _) = button_gui(&mut gui, ButtonBuilder::new().shortcut(Shortcut::key(Key::S)));
+    let (_, clicks, _) = button_gui(&mut gui, Button::builder("OK").shortcut(Shortcut::key(Key::S)));
     send(&mut gui, motion(700, 500));
     let (_, unhandled) = send(&mut gui, key(Modifiers::NONE, Key::S));
     assert_eq!(clicks.get(), 1);
@@ -250,10 +248,11 @@ fn slider_drag_captures() {
     let value = Rc::new(Cell::new(None));
     let slider = {
         let value = value.clone();
-        Slider::create(&mut gui, "Value", false, move |_, v| value.set(Some(v)))
+        // A 132 pixel track with a 32 pixel handle leaves 100 pixels of travel.
+        Slider::builder("Value")
+            .modify_style(|style| style.min_size = Size::new(132, 32))
+            .build(&mut gui, move |_, v| value.set(Some(v)))
     };
-    // A 132 pixel track with a 32 pixel handle leaves 100 pixels of travel.
-    gui.modify_style(slider, |style| style.min_size = Size::new(132, 32));
     column_gui(&mut gui, &[slider.into()]);
     assert_eq!(
         gui.get_area(slider).unwrap().content_rect,
@@ -284,12 +283,21 @@ fn slider_drag_captures() {
 }
 
 #[test]
+fn slider_starts_at_builder_value() {
+    let mut gui = test_gui();
+    let half = Slider::builder("Half").value(0.5).build(&mut gui, |_, _| {});
+    let clamped = Slider::builder("Clamped").value(2.0).build(&mut gui, |_, _| {});
+    assert_eq!(half.value(&gui), 0.5);
+    assert_eq!(clamped.value(&gui), 1.0);
+}
+
+#[test]
 fn slider_without_travel() {
     let mut gui = test_gui();
     let value = Rc::new(Cell::new(None));
     let slider = {
         let value = value.clone();
-        Slider::create(&mut gui, "Value", false, move |_, v| value.set(Some(v)))
+        Slider::builder("Value").build(&mut gui, move |_, v| value.set(Some(v)))
     };
     // The track is exactly as long as the handle.
     column_gui(&mut gui, &[slider.into()]);
@@ -332,7 +340,7 @@ fn block_marks_event_for_widgets_below() {
     let size = PhysicalSize::new(50, 50);
     let below = Probe::create(&mut gui, &log, "below", size, Probe::block_over);
     let above = Probe::create(&mut gui, &log, "above", size, Probe::block_over);
-    let root = NodeBuilder::new()
+    let root = Gui::node_builder()
         .modify_style(|style| style.layout = Layout::Stack)
         .child(below)
         .child(above)
@@ -367,7 +375,7 @@ fn overlapping_buttons_only_topmost_hovers() {
     let mut gui = test_gui();
     let below = Button::create(&mut gui, "Below", |_| {});
     let above = Button::create(&mut gui, "Above", |_| {});
-    let root = NodeBuilder::new()
+    let root = Gui::node_builder()
         .modify_style(|style| style.layout = Layout::Stack)
         .child(below)
         .child(above)
@@ -516,7 +524,7 @@ fn overflowing_children_are_clipped() {
     let mut gui = test_gui();
     let log = Log::default();
     let probe = Probe::create(&mut gui, &log, "probe", PhysicalSize::new(20, 20), Probe::block_over);
-    let parent = NodeBuilder::new()
+    let parent = Gui::node_builder()
         .modify_style(|style| style.max_size = Size::new(10, 10).into())
         .child(probe)
         .build(&mut gui);
@@ -546,7 +554,7 @@ fn unhandled_events_are_returned() {
 #[test]
 fn container_with_surface_blocks_pointer() {
     let mut gui = test_gui();
-    let panel = NodeBuilder::new()
+    let panel = Gui::node_builder()
         .surface(SurfaceRole::PANEL)
         .modify_style(|style| style.min_size = Size::new(100, 100))
         .build(&mut gui);

@@ -1,3 +1,4 @@
+mod builder;
 mod button;
 mod dropdown;
 mod label;
@@ -6,7 +7,7 @@ mod slider;
 mod tabs;
 mod text;
 
-pub use self::{button::*, dropdown::*, label::*, scroll::*, slider::*, tabs::*, text::*};
+pub use self::{builder::*, button::*, dropdown::*, label::*, scroll::*, slider::*, tabs::*, text::*};
 use crate::*;
 
 /// Conversion to [`Any`], so that [`Gui`] can downcast widgets to their concrete type.
@@ -177,132 +178,47 @@ impl LayoutWidget for Box<dyn Widget> {
     }
 }
 
-/// Builds a container node, or a node holding a custom widget.
-///
-/// ```no_run
-/// # use silica_gui::*;
-/// # fn example(gui: &mut Gui, a: NodeId, b: NodeId) -> NodeId {
-/// NodeBuilder::new()
-///     .modify_style(|style| {
-///         style.direction = Direction::Column;
-///         style.gap = 8;
-///     })
-///     .child(a)
-///     .child(b)
-///     .build(gui)
-/// # }
-/// ```
-#[derive(Default)]
-pub struct NodeBuilder {
-    style: Style,
-    metric_style: MetricStyle,
-    surface: Option<SurfaceRole>,
-    parent: Option<NodeId>,
-    children: Vec<NodeId>,
-}
-
-impl NodeBuilder {
-    /// A builder with the default style and no children.
-    pub fn new() -> Self {
-        Self::default()
-    }
-    /// Replaces the whole style.
-    pub fn style(mut self, style: Style) -> Self {
-        self.style = style;
-        self
-    }
-    /// Changes the style in place.
-    pub fn modify_style<F>(mut self, f: F) -> Self
-    where
-        F: FnOnce(&mut Style),
-    {
-        f(&mut self.style);
-        self
-    }
-    /// Sets which style lengths come from the theme's metrics. See [`MetricStyle`].
-    pub fn metric_style(mut self, metric_style: MetricStyle) -> Self {
-        self.metric_style = metric_style;
-        self
-    }
-    /// Draws the node with `surface`, such as a panel. See [`Gui::set_surface`].
-    pub fn surface(mut self, surface: SurfaceRole) -> Self {
-        self.surface = Some(surface);
-        self
-    }
-    /// Appends the new node to `parent` when it is built.
-    pub fn parent(mut self, parent: impl Into<NodeId>) -> Self {
-        self.parent = Some(parent.into());
-        self
-    }
-    /// Adds a child, after any added before. The child must be detached.
-    pub fn child(mut self, child: impl Into<NodeId>) -> Self {
-        self.children.push(child.into());
-        self
-    }
-    /// Adds several children, in order. They must be detached.
-    pub fn children(mut self, iter: impl IntoIterator<Item = NodeId>) -> Self {
-        self.children.extend(iter);
-        self
-    }
-    /// Creates the container node.
-    ///
-    /// # Panics
-    ///
-    /// Panics if a child already has a parent.
-    pub fn build(self, gui: &mut Gui) -> NodeId {
-        let node = gui.create_node(self.style);
-        if self.surface.is_some() {
-            gui.set_surface(node, self.surface);
-        }
-        if !self.metric_style.is_empty() {
-            gui.set_metric_style(node, self.metric_style);
-        }
-        gui.set_node_children(node, self.children);
-        if let Some(parent) = self.parent {
-            gui.add_child(parent, node);
-        }
-        node
-    }
-    /// Creates a node holding `widget`. Use this when writing a builder for your own widget.
-    ///
-    /// # Panics
-    ///
-    /// Panics if a child already has a parent.
-    pub fn build_widget<W: Widget>(self, gui: &mut Gui, widget: W) -> WidgetId<W> {
-        let widget = gui.create_widget(self.style, widget);
-        if self.surface.is_some() {
-            gui.set_surface(widget, self.surface);
-        }
-        if !self.metric_style.is_empty() {
-            gui.set_metric_style(widget, self.metric_style);
-        }
-        gui.set_node_children(widget, self.children);
-        if let Some(parent) = self.parent {
-            gui.add_child(parent, widget);
-        }
-        widget
-    }
-}
-
 /// A thin line between groups of widgets, drawn in a solid color over its whole content area.
+///
+/// Create one with [`Separator::create`], or with [`Separator::builder`] for another color.
 pub struct Separator(ColorRole);
 
 impl Separator {
-    /// A separator in the color the theme gives `role`.
-    pub fn new(role: ColorRole) -> Self {
-        Separator(role)
-    }
-    /// Creates a detached separator in [`ColorRole::SEPARATOR`], at least [`MetricRole::SEPARATOR_WIDTH`] in each
+    /// A builder for a separator in [`ColorRole::SEPARATOR`], at least [`MetricRole::SEPARATOR_WIDTH`] in each
     /// direction. In a row it is stretched to the row's height by the default cross alignment.
+    pub fn builder() -> SeparatorBuilder {
+        SeparatorBuilder {
+            node: Gui::node_builder().metric_style(MetricStyle::square(MetricRole::SEPARATOR_WIDTH)),
+            color: ColorRole::SEPARATOR,
+        }
+    }
+    /// Creates a detached separator in [`ColorRole::SEPARATOR`]. A shortcut for `Separator::builder().build(gui)`.
     pub fn create(gui: &mut Gui) -> WidgetId<Self> {
-        NodeBuilder::new()
-            .metric_style(MetricStyle::square(MetricRole::SEPARATOR_WIDTH))
-            .build_widget(gui, Self::default())
+        Self::builder().build(gui)
     }
 }
-impl Default for Separator {
-    fn default() -> Self {
-        Separator(ColorRole::SEPARATOR)
+
+/// Builds a [`Separator`]. Create one with [`Separator::builder`].
+#[must_use]
+pub struct SeparatorBuilder {
+    node: NodeBuilder,
+    color: ColorRole,
+}
+
+impl SeparatorBuilder {
+    /// Draws the separator in the color the theme gives `role`. The default is [`ColorRole::SEPARATOR`].
+    pub fn color(mut self, role: ColorRole) -> Self {
+        self.color = role;
+        self
+    }
+    /// Creates the separator.
+    pub fn build(self, gui: &mut Gui) -> WidgetId<Separator> {
+        self.node.build_widget(gui, Separator(self.color))
+    }
+}
+impl Builder for SeparatorBuilder {
+    fn node_builder(&mut self) -> &mut NodeBuilder {
+        &mut self.node
     }
 }
 impl Widget for Separator {

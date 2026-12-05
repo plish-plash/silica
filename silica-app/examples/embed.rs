@@ -82,13 +82,14 @@ fn fs_main() -> @location(0) vec4f {
 /// The GUI: a panel at the top left with a label, a slider and a button.
 fn build_gui(gui: &mut Gui) -> WidgetId<Label> {
     let status = Label::create(gui, "Click outside this panel to change the color.");
-    let size = Slider::create(gui, "Triangle size", false, |mut context, value| {
-        let scene = context.app::<Scene>();
-        scene.size = value;
-        scene.changed = true;
-    });
-    size.set_value(gui, 0.5);
-    gui.modify_style(size, |style| style.min_size.width = 240);
+    let size = Slider::builder("Triangle size")
+        .value(0.5)
+        .modify_style(|style| style.min_size.width = 240)
+        .build(gui, |mut context, value| {
+            let scene = context.app::<Scene>();
+            scene.size = value;
+            scene.changed = true;
+        });
     let reset = Button::create(gui, "Reset", move |mut context| {
         let scene = context.app::<Scene>();
         scene.color = 0;
@@ -97,7 +98,7 @@ fn build_gui(gui: &mut Gui) -> WidgetId<Label> {
         size.set_value(context.gui(), 0.5);
     });
     // A panel, like any container with a surface, consumes clicks, so they don't reach the scene.
-    let panel = NodeBuilder::new()
+    let panel = Gui::node_builder()
         .surface(SurfaceRole::PANEL)
         .modify_style(|style| {
             style.direction = Direction::Column;
@@ -109,7 +110,7 @@ fn build_gui(gui: &mut Gui) -> WidgetId<Label> {
         .child(reset)
         .build(gui);
     // The root has no background, so clicks outside the panel go through the GUI to the host.
-    let root = NodeBuilder::new()
+    let root = Gui::node_builder()
         .modify_style(|style| {
             style.main_align = Align::Start;
             style.cross_align = Align::Start;

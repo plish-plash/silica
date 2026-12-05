@@ -34,8 +34,7 @@ impl ScrollState {
 /// The scroll position is a fraction from 0 to 1 on each axis, kept in a [`ScrollState`] shared with the scrollbars.
 /// The mouse wheel scrolls it when the pointer is over it. It is focusable when its content doesn't fit, and while it
 /// or a widget inside it has the focus, the arrow keys scroll it by lines, Page Up and Page Down by pages, and Home and
-/// End to either end. Build one with [`ScrollAreaBuilder`], which also adds the scrollbars. The area's style must set
-/// [`Style::overflow`] on the scrolled axes; the builder does this.
+/// End to either end. Create one with [`ScrollArea::builder`], which also adds the scrollbars.
 pub struct ScrollArea {
     scroll: Rc<ScrollState>,
 }
@@ -46,8 +45,17 @@ impl ScrollArea {
     /// Phase 5 may move this into the theme's metrics.
     pub const LINE_HEIGHT: f32 = 48.0;
 
-    /// A scroll area widget, sharing its scroll position with `scroll`.
-    pub fn new(scroll: Rc<ScrollState>) -> Self {
+    /// A builder for a scroll area without scrollbars yet: add one or both.
+    pub fn builder() -> ScrollAreaBuilder {
+        ScrollAreaBuilder {
+            node: Gui::node_builder(),
+            horizontal: false,
+            vertical: false,
+        }
+    }
+    /// A scroll area widget, sharing its scroll position with `scroll`. Its style must set [`Style::overflow`] on the
+    /// scrolled axes.
+    pub(crate) fn new(scroll: Rc<ScrollState>) -> Self {
         ScrollArea { scroll }
     }
     /// The state shared with the scrollbars.
@@ -272,115 +280,117 @@ impl WidgetId<ScrollArea> {
     }
 }
 
-/// Builds a [`ScrollArea`] with one or two scrollbars, inside a container drawn as a [`SurfaceRole::PANEL`]. The scroll
-/// area grows to fill the container.
+/// Builds a [`ScrollArea`] with one or two scrollbars, in a frame drawn as a [`SurfaceRole::PANEL`]. Create one with
+/// [`ScrollArea::builder`].
+///
+/// The builder's style is the frame's, which is the node placed in the parent: its size, margin and whether it grows
+/// include the scrollbars and the panel's border. The builder arranges what is inside the frame, so the style's
+/// direction, alignments and gap are replaced. The scroll area grows to fill the frame, and stacks its children (the
+/// scrolled content) in a column; for any other arrangement, give it one child arranged as you like.
 ///
 /// ```no_run
 /// # use silica_gui::*;
 /// # fn example(gui: &mut Gui, long_text: &str) -> NodeId {
 /// let text = Label::create(gui, long_text);
-/// ScrollAreaBuilder::new(gui, Style::default())
+/// ScrollArea::builder()
 ///     .child(text)
-///     .vertical_scroll(gui)
+///     .vertical_scroll()
 ///     .build(gui)
 /// # }
 /// ```
 #[must_use]
 pub struct ScrollAreaBuilder {
-    parent: Option<NodeId>,
-    children: Vec<NodeId>,
-    scroll: Rc<ScrollState>,
-    area: WidgetId<ScrollArea>,
-    horizontal_scrollbar: Option<WidgetId<Slider>>,
-    vertical_scrollbar: Option<WidgetId<Slider>>,
+    /// The frame, which holds the scrolled content's children until `build` moves them into the scroll area.
+    node: NodeBuilder,
+    horizontal: bool,
+    vertical: bool,
 }
 
 impl ScrollAreaBuilder {
-    /// A builder for a scroll area with `style`. The overflow axes are set by the scrollbars you add.
-    pub fn new(gui: &mut Gui, style: Style) -> Self {
-        let scroll = Rc::new(ScrollState::default());
-        let area = gui.create_widget(style, ScrollArea::new(scroll.clone()));
-        ScrollAreaBuilder {
-            parent: None,
-            children: Vec::new(),
-            scroll,
-            area,
-            horizontal_scrollbar: None,
-            vertical_scrollbar: None,
-        }
-    }
-    /// Appends the container to `parent` when it is built.
-    pub fn parent(mut self, parent: impl Into<NodeId>) -> Self {
-        self.parent = Some(parent.into());
-        self
-    }
-    /// Adds a child to the scrolled content. The child must be detached.
-    pub fn child(mut self, child: impl Into<NodeId>) -> Self {
-        self.children.push(child.into());
-        self
-    }
-    /// Adds several children to the scrolled content, in order.
-    pub fn children(mut self, iter: impl IntoIterator<Item = NodeId>) -> Self {
-        self.children.extend(iter);
-        self
-    }
     /// Scrolls horizontally, with a scrollbar below the content.
-    pub fn horizontal_scroll(mut self, gui: &mut Gui) -> Self {
-        let scrollbar = Slider::new_scrollbar(false, self.scroll.clone());
-        self.horizontal_scrollbar = Some(Slider::create_node(gui, scrollbar));
+    pub fn horizontal_scroll(mut self) -> Self {
+        self.horizontal = true;
         self
     }
     /// Scrolls vertically, with a scrollbar to the right of the content.
-    pub fn vertical_scroll(mut self, gui: &mut Gui) -> Self {
-        let scrollbar = Slider::new_scrollbar(true, self.scroll.clone());
-        self.vertical_scrollbar = Some(Slider::create_node(gui, scrollbar));
+    pub fn vertical_scroll(mut self) -> Self {
+        self.vertical = true;
         self
     }
-    /// Creates the scroll area and its container, and returns the container.
+    /// Creates the scroll area, its scrollbars and its frame, and returns the frame.
     ///
     /// # Panics
     ///
     /// Panics if no scrollbar was added.
-    pub fn build(self, gui: &mut Gui) -> NodeId {
-        assert!(
-            self.horizontal_scrollbar.is_some() || self.vertical_scrollbar.is_some(),
-            "no scrollbars"
-        );
-        gui.modify_style(self.area, |style| {
-            style.overflow.x = self.horizontal_scrollbar.is_some();
-            style.overflow.y = self.vertical_scrollbar.is_some();
-            style.grow = true;
-        });
+    pub fn build(mut self, gui: &mut Gui) -> NodeId {
+        assert!(self.horizontal || self.vertical, "no scrollbars");
+        let parent = self.node.take_parent();
+        let content = self.node.take_children();
+        let scroll = Rc::new(ScrollState::default());
+        let (horizontal, vertical) = (self.horizontal, self.vertical);
+        let area: NodeId = Gui::node_builder()
+            .modify_style(|style| {
+                style.direction = Direction::Column;
+                style.overflow.x = horizontal;
+                style.overflow.y = vertical;
+                style.grow = true;
+            })
+            .children(content)
+            .build_widget(gui, ScrollArea::new(scroll.clone()))
+            .into();
+        let scrollbar = |gui: &mut Gui, vertical: bool| -> NodeId {
+            Slider::node_builder()
+                .build_widget(gui, Slider::new_scrollbar(vertical, scroll.clone()))
+                .into()
+        };
         // The scroll area grows, so it is measured in the space the scrollbars leave (text wraps beside a vertical
         // scrollbar, for example).
-        let line = |gui: &mut Gui, direction: Direction, first: NodeId, second: NodeId| {
-            NodeBuilder::new()
-                .modify_style(|style| style.direction = direction)
-                .child(first)
-                .child(second)
-                .build(gui)
+        let line = |gui: &mut Gui, node: NodeBuilder, direction: Direction, first: NodeId, second: NodeId| {
+            node.modify_style(|style| {
+                style.direction = direction;
+                style.main_align = Align::default();
+                style.cross_align = Align::default();
+                style.gap = 0;
+            })
+            .child(first)
+            .child(second)
+            .build(gui)
         };
-        let container = match (self.horizontal_scrollbar, self.vertical_scrollbar) {
-            (Some(horizontal), Some(vertical)) => {
-                let content = line(gui, Direction::Row, self.area.into(), vertical.into());
+        let frame = self.node.surface(SurfaceRole::PANEL);
+        let container = match (horizontal, vertical) {
+            (true, true) => {
+                let vertical = scrollbar(gui, true);
+                let content = line(gui, Gui::node_builder(), Direction::Row, area, vertical);
                 gui.modify_style(content, |style| style.grow = true);
                 // An empty square below the vertical scrollbar, so the horizontal one ends where the content does.
-                let corner = NodeBuilder::new()
+                let corner = Gui::node_builder()
                     .metric_style(MetricStyle::square(MetricRole::CONTROL_HEIGHT))
                     .build(gui);
+                let horizontal = scrollbar(gui, false);
                 gui.modify_style(horizontal, |style| style.grow = true);
-                let bottom = line(gui, Direction::Row, horizontal.into(), corner);
-                line(gui, Direction::Column, content, bottom)
+                let bottom = line(gui, Gui::node_builder(), Direction::Row, horizontal, corner);
+                line(gui, frame, Direction::Column, content, bottom)
             }
-            (Some(horizontal), None) => line(gui, Direction::Column, self.area.into(), horizontal.into()),
-            (None, Some(vertical)) => line(gui, Direction::Row, self.area.into(), vertical.into()),
-            (None, None) => unreachable!(),
+            (true, false) => {
+                let horizontal = scrollbar(gui, false);
+                line(gui, frame, Direction::Column, area, horizontal)
+            }
+            (false, true) => {
+                let vertical = scrollbar(gui, true);
+                line(gui, frame, Direction::Row, area, vertical)
+            }
+            (false, false) => unreachable!(),
         };
-        gui.set_surface(container, Some(SurfaceRole::PANEL));
-        gui.set_node_children(self.area, self.children);
-        if let Some(parent) = self.parent {
+        if let Some(parent) = parent {
             gui.add_child(parent, container);
         }
         container
     }
 }
+impl Builder for ScrollAreaBuilder {
+    fn node_builder(&mut self) -> &mut NodeBuilder {
+        &mut self.node
+    }
+}
+/// The children are the scrolled content.
+impl ContainerBuilder for ScrollAreaBuilder {}

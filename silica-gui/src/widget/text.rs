@@ -6,15 +6,17 @@ use glyphon::{
 
 use crate::*;
 
-/// Builds a [`TextField`].
+/// Builds a [`TextField`]. Create one with [`TextField::builder`].
 ///
 /// A text field has no text of its own that could name it, so its accessible name is a parameter of
-/// [`new`](Self::new), and the handler called when the text changes is a parameter of [`build`](Self::build).
+/// [`TextField::builder`], and the handler called when the text changes is a parameter of [`build`](Self::build). The
+/// field's minimum width ([`MetricRole::FIELD_MIN_WIDTH`]) and padding ([`MetricRole::FIELD_PADDING`]) come from its
+/// [`metric_style`](Builder::metric_style).
 ///
 /// ```no_run
 /// # use silica_gui::*;
 /// # fn example(gui: &mut Gui) -> WidgetId<TextField> {
-/// TextFieldBuilder::new("Name")
+/// TextField::builder("Name")
 ///     .text("Untitled")
 ///     .build(gui, |_context, text| println!("The name is now {text}"))
 /// # }
@@ -29,11 +31,9 @@ pub struct TextFieldBuilder {
 }
 
 impl TextFieldBuilder {
-    /// A builder for an empty single-line text field named `name`, which is what assistive technology reads for it,
-    /// usually the same as the text next to it.
-    pub fn new(name: &str) -> Self {
+    fn new(name: &str) -> Self {
         TextFieldBuilder {
-            node: NodeBuilder::new()
+            node: Gui::node_builder()
                 .surface(SurfaceRole::FIELD)
                 .metric_style(MetricStyle {
                     min_width: Some(MetricRole::FIELD_MIN_WIDTH),
@@ -45,31 +45,6 @@ impl TextFieldBuilder {
             rows: None,
             on_submit: None,
         }
-    }
-    /// Replaces the whole style. Prefer [`modify_style`](Self::modify_style). The field's minimum width and padding
-    /// come from its [`metric_style`](Self::metric_style).
-    pub fn style(mut self, style: Style) -> Self {
-        self.node = self.node.style(style);
-        self
-    }
-    /// Sets which style lengths come from the theme's metrics, replacing the field's minimum width
-    /// ([`MetricRole::FIELD_MIN_WIDTH`]) and padding ([`MetricRole::FIELD_PADDING`]). See [`MetricStyle`].
-    pub fn metric_style(mut self, metric_style: MetricStyle) -> Self {
-        self.node = self.node.metric_style(metric_style);
-        self
-    }
-    /// Changes the style in place.
-    pub fn modify_style<F>(mut self, f: F) -> Self
-    where
-        F: FnOnce(&mut Style),
-    {
-        self.node = self.node.modify_style(f);
-        self
-    }
-    /// Appends the field to `parent` when it is built.
-    pub fn parent(mut self, parent: impl Into<NodeId>) -> Self {
-        self.node = self.node.parent(parent);
-        self
     }
     /// Sets the text the field starts with.
     pub fn text(mut self, text: &str) -> Self {
@@ -101,6 +76,11 @@ impl TextFieldBuilder {
         field.on_submit = self.on_submit;
         field.set_text(&self.text);
         self.node.build_widget(gui, field)
+    }
+}
+impl Builder for TextFieldBuilder {
+    fn node_builder(&mut self) -> &mut NodeBuilder {
+        &mut self.node
     }
 }
 
@@ -137,7 +117,7 @@ struct Outcome {
 
 /// An editable text field, single-line or multi-line.
 ///
-/// Create one with [`TextFieldBuilder`]. It is focusable, and while it has the focus it takes text input, including
+/// Create one with [`TextField::builder`]. It is focusable, and while it has the focus it takes text input, including
 /// from input methods (IMEs), and keys without Ctrl, Alt or the logo key don't trigger shortcuts.
 ///
 /// - The arrow keys move the caret, by words with Ctrl (Option on macOS), and Shift selects. Home and End go to the
@@ -185,9 +165,13 @@ impl TextField {
     /// How many edits can be undone.
     const UNDO_LIMIT: usize = 100;
 
-    /// A text field widget, for use with [`NodeBuilder::build_widget`]. Prefer [`TextFieldBuilder`]. `rows` makes it
-    /// multi-line, with at least that many lines.
-    pub fn new<F>(font_system: &FontSystem, name: &str, rows: Option<u32>, on_changed: F) -> Self
+    /// A builder for an empty single-line text field named `name`, which is what assistive technology reads for it,
+    /// usually the same as the text next to it.
+    pub fn builder(name: &str) -> TextFieldBuilder {
+        TextFieldBuilder::new(name)
+    }
+    /// A text field widget. `rows` makes it multi-line, with at least that many lines.
+    fn new<F>(font_system: &FontSystem, name: &str, rows: Option<u32>, on_changed: F) -> Self
     where
         F: Fn(EventContext<TextField>, String) + 'static,
     {

@@ -64,7 +64,8 @@ impl Widget for PopupMenu {
 
 /// A button that shows the selected option and opens a menu of all the options when clicked.
 ///
-/// `T` is the app's own option type. The handler receives the option the user picked.
+/// `T` is the app's own option type. The handler receives the option the user picked. Create one with
+/// [`DropdownButton::builder`].
 pub struct DropdownButton<T> {
     state: ButtonState,
     /// Opens the menu below the dropdown, whose content box is the parameter.
@@ -89,21 +90,18 @@ impl<T: Clone + 'static> DropdownButton<T> {
         label
     }
     fn create_menu(gui: &mut Gui, dropdown: WidgetId<Self>) -> Option<WidgetId<PopupMenu>> {
-        let mut builder = NodeBuilder::new()
+        let mut builder = Gui::node_builder()
             .surface(SurfaceRole::POPUP)
             .modify_style(|style| style.direction = Direction::Column);
         let labels = gui.get_widget(dropdown)?.option_labels.clone();
         for (index, label) in labels.iter().enumerate() {
-            builder = builder.child(ButtonBuilder::new().kind(ButtonKind::MenuItem).label(gui, label).build(
-                gui,
-                move |mut context| {
-                    let gui = context.gui();
-                    dropdown.hide_menu(gui);
-                    if let Some((event, param)) = dropdown.set_value_event(gui, index) {
-                        context.executor().queue_from(dropdown, &event, param);
-                    }
-                },
-            ));
+            builder = builder.child(Button::menu_item_builder(label).build(gui, move |mut context| {
+                let gui = context.gui();
+                dropdown.hide_menu(gui);
+                if let Some((event, param)) = dropdown.set_value_event(gui, index) {
+                    context.executor().queue_from(dropdown, &event, param);
+                }
+            }));
         }
         Some(builder.build_widget(
             gui,
@@ -114,58 +112,102 @@ impl<T: Clone + 'static> DropdownButton<T> {
         ))
     }
 
-    /// Creates a detached dropdown named `name` with `options`, each an option and the label it is shown with, and the
-    /// option at `selected_index` selected.
+    /// A builder for a dropdown named `name` with `options`, each an option and the label it is shown with, and the
+    /// first option selected.
     ///
     /// The name is what assistive technology reads for the dropdown, usually the same as the text next to it; the
     /// selected option's label is its value.
     ///
     /// Options and their labels are given together, so each option always has a label, and the app's own option type
     /// doesn't need to be displayable.
-    ///
-    /// # Panics
-    ///
-    /// Panics if `selected_index` is out of range, which includes `options` being empty.
-    pub fn create<F, S>(
-        gui: &mut Gui,
-        name: &str,
-        options: impl IntoIterator<Item = (T, S)>,
-        selected_index: usize,
-        on_selected: F,
-    ) -> WidgetId<Self>
+    pub fn builder<S>(name: &str, options: impl IntoIterator<Item = (T, S)>) -> DropdownButtonBuilder<T>
     where
-        F: Fn(EventContext<Self>, T) + 'static,
         S: Into<String>,
     {
-        let (options, labels): (Vec<T>, Vec<String>) = options
+        let (options, labels) = options
             .into_iter()
             .map(|(option, label)| (option, label.into()))
             .unzip();
+        DropdownButtonBuilder {
+            node: Gui::node_builder()
+                .style(Button::style())
+                .metric_style(Button::METRIC_STYLE),
+            name: name.to_string(),
+            options,
+            labels,
+            selected_index: 0,
+        }
+    }
+}
+
+/// Builds a [`DropdownButton`]. Create one with [`DropdownButton::builder`].
+///
+/// ```no_run
+/// # use silica_gui::*;
+/// # fn example(gui: &mut Gui) -> WidgetId<DropdownButton<u32>> {
+/// DropdownButton::builder("Size", [(12, "Small"), (16, "Medium"), (20, "Large")])
+///     .selected_index(1)
+///     .build(gui, |_context, size| println!("The size is now {size}"))
+/// # }
+/// ```
+#[must_use]
+pub struct DropdownButtonBuilder<T> {
+    node: NodeBuilder,
+    name: String,
+    options: Vec<T>,
+    labels: Vec<String>,
+    selected_index: usize,
+}
+
+impl<T: Clone + 'static> DropdownButtonBuilder<T> {
+    /// Selects the option at `index`. The default is the first.
+    pub fn selected_index(mut self, index: usize) -> Self {
+        self.selected_index = index;
+        self
+    }
+    /// Creates the dropdown, which calls `on_selected` with the option the user picks.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the selected index is out of range, which includes the dropdown having no options.
+    pub fn build<F>(self, gui: &mut Gui, on_selected: F) -> WidgetId<DropdownButton<T>>
+    where
+        F: Fn(EventContext<DropdownButton<T>>, T) + 'static,
+    {
+        let DropdownButtonBuilder {
+            node,
+            name,
+            options,
+            labels,
+            selected_index,
+        } = self;
         assert!(
             selected_index < options.len(),
             "dropdown selected index {selected_index} is out of range for {} options",
             options.len()
         );
-        let show_fn = EventFn::new(move |mut context: EventContext<Self>, rect: PhysicalRect| {
-            let dropdown = context.widget();
-            let gui = context.gui();
-            // An earlier handler may have deleted the dropdown.
-            let Some(menu) = Self::create_menu(gui, dropdown) else {
-                return;
-            };
-            gui.add_popup(menu, PhysicalPoint::new(rect.min_x(), rect.max_y()), true);
-            if let Some(dropdown) = gui.get_widget_mut(dropdown) {
-                dropdown.menu = Some(menu.into());
-                // The menu has the focus; start at the selected option.
-                let selected = dropdown.selected_index;
-                if let Some(item) = gui.children(menu).get(selected).copied() {
-                    gui.set_focus(item);
+        let show_fn = EventFn::new(
+            move |mut context: EventContext<DropdownButton<T>>, rect: PhysicalRect| {
+                let dropdown = context.widget();
+                let gui = context.gui();
+                // An earlier handler may have deleted the dropdown.
+                let Some(menu) = DropdownButton::create_menu(gui, dropdown) else {
+                    return;
+                };
+                gui.add_popup(menu, PhysicalPoint::new(rect.min_x(), rect.max_y()), true);
+                if let Some(dropdown) = gui.get_widget_mut(dropdown) {
+                    dropdown.menu = Some(menu.into());
+                    // The menu has the focus; start at the selected option.
+                    let selected = dropdown.selected_index;
+                    if let Some(item) = gui.children(menu).get(selected).copied() {
+                        gui.set_focus(item);
+                    }
                 }
-            }
-        });
+            },
+        );
 
-        let label = Self::create_label(gui, &labels[selected_index]);
-        let arrow = NodeBuilder::new()
+        let label = DropdownButton::<T>::create_label(gui, &labels[selected_index]);
+        let arrow = Gui::node_builder()
             .metric_style(MetricStyle::square(MetricRole::CONTROL_HEIGHT))
             .build_widget(gui, DropdownArrow);
         let value = options[selected_index].clone();
@@ -179,14 +221,14 @@ impl<T: Clone + 'static> DropdownButton<T> {
             label,
             menu: None,
             selected_index,
-            name: name.to_string(),
+            name,
         };
-        NodeBuilder::new()
-            .style(Button::style())
-            .metric_style(Button::METRIC_STYLE)
-            .child(label)
-            .child(arrow)
-            .build_widget(gui, dropdown)
+        node.child(label).child(arrow).build_widget(gui, dropdown)
+    }
+}
+impl<T> Builder for DropdownButtonBuilder<T> {
+    fn node_builder(&mut self) -> &mut NodeBuilder {
+        &mut self.node
     }
 }
 impl<T> DropdownButton<T> {

@@ -13,9 +13,10 @@
 //!
 //! - Buttons, tabs, check boxes and menu items without a name of their own are named after the text of the labels
 //!   inside them.
-//! - Where there is no such text, the name is a required parameter: a button can only be built after
-//!   [`label`](crate::ButtonBuilder::label) or [`accessible_label`](crate::ButtonBuilder::accessible_label), and check
-//!   boxes, sliders and dropdowns take a name when they are created.
+//! - Where there is no such text, the name is a required parameter: check boxes
+//!   ([`Button::checkbox_builder`](crate::Button::checkbox_builder)), buttons with content of their own
+//!   ([`Button::content_builder`](crate::Button::content_builder)), sliders and dropdowns take a name when their
+//!   builder is created.
 
 pub use accesskit;
 use accesskit::{Action, ActionRequest, Node as AccessNode, NodeId as AccessId, Rect as AccessRect, Role, TreeId};

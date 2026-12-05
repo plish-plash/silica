@@ -68,7 +68,7 @@ Widget callbacks never run while input is being dispatched. They are queued and 
 Every interactive widget can be focused and operated without a pointer. Tab order follows tree order, so it always matches the visual order of the layout.
 
 ### 8. Accessible by default
-Every widget exposes its role, name, state and actions to assistive technology (through AccessKit). Where a widget would otherwise have no accessible name (an icon-only button, for example), the builder requires one. Buttons are named by the labels inside them, and `ButtonBuilder` can only build once it has a label or an accessible label, which the compiler checks. Check boxes, sliders and dropdowns take a name when they are created.
+Every widget exposes its role, name, state and actions to assistive technology (through AccessKit). Where a widget would otherwise have no accessible name (an icon-only button, for example), the builder requires one. Buttons are named by their labels, and a button without one (a check box, or a button with an icon as its content) takes a name when its builder is created, as sliders and dropdowns do. The compiler checks it: the name is a required parameter.
 
 ### 9. Platform conventions win
 Silica follows established desktop behavior rather than inventing its own:

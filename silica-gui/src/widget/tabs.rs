@@ -7,7 +7,7 @@ use crate::*;
 
 /// A group of buttons where at most one is on at a time, like radio buttons or tabs.
 ///
-/// Add buttons with [`ButtonBuilder::build_exclusive`] or [`TabsBuilder`]. Activating a button turns it on and the
+/// Add buttons with [`Button::radio_builder`] or [`TabsBuilder`]. Activating a button turns it on and the
 /// others off, then calls the group's handler with the button's index. The handler's
 /// [`widget`](EventContext::widget) is the button that was activated.
 ///
@@ -89,7 +89,7 @@ impl TabsBuilder {
     /// A builder with no tabs, whose tabs will join `group`, above `content`, which is drawn as a
     /// [`SurfaceRole::PANEL`].
     pub fn new(gui: &mut Gui, group: Rc<ExclusiveGroup>, content: impl Into<NodeId>) -> Self {
-        let tabs = NodeBuilder::new()
+        let tabs = Gui::node_builder()
             .style(Style {
                 main_align: Align::Start,
                 ..Default::default()
@@ -114,12 +114,10 @@ impl TabsBuilder {
     }
     /// Adds a tab with a text label. At most one tab should be active.
     pub fn tab(self, gui: &mut Gui, label: &str, active: bool) -> Self {
-        ButtonBuilder::new()
+        Button::tab_builder(label)
             .parent(self.tabs)
-            .kind(ButtonKind::Tab)
-            .label(gui, label)
             .toggled(active)
-            .build_exclusive(gui, &self.group);
+            .build(gui, &self.group);
         self
     }
     /// Adds a tab for each label, with the one at `active_index` active.

@@ -43,19 +43,15 @@ fn scrolled_buttons(gui: &mut Gui) -> (WidgetId<ScrollArea>, Vec<WidgetId<Button
         gui.modify_style(*button, |style| style.min_size.height = 32);
     }
     let size = Size::new(200, 100);
-    let container = ScrollAreaBuilder::new(
-        gui,
-        Style {
-            min_size: size,
-            max_size: size.into(),
-            direction: Direction::Column,
-            ..Default::default()
-        },
-    )
-    .children(buttons.iter().map(|button| NodeId::from(*button)))
-    .vertical_scroll(gui)
-    .build(gui);
-    let root = NodeBuilder::new()
+    let container = ScrollArea::builder()
+        .modify_style(|style| {
+            style.min_size = size;
+            style.max_size = size.into();
+        })
+        .children(buttons.iter().map(|button| NodeId::from(*button)))
+        .vertical_scroll()
+        .build(gui);
+    let root = Gui::node_builder()
         .modify_style(|style| style.cross_align = Align::Start)
         .child(container)
         .build(gui);
@@ -102,16 +98,54 @@ fn pointer_input_is_clipped() {
 }
 
 #[test]
+fn builder_style_and_parent_apply_to_the_frame() {
+    let mut gui = test_gui();
+    let root = Gui::node_builder()
+        .modify_style(|style| style.cross_align = Align::Start)
+        .build(&mut gui);
+    let content = gui.create_node(Style {
+        min_size: Size::new(10, 1000),
+        ..Default::default()
+    });
+    let size = Size::new(200, 100);
+    let frame = ScrollArea::builder()
+        .modify_style(|style| {
+            style.min_size = size;
+            style.max_size = size.into();
+            // Replaced by the builder, which arranges the scroll area and its scrollbar.
+            style.direction = Direction::Column;
+            style.gap = 50;
+        })
+        .parent(root)
+        .child(content)
+        .vertical_scroll()
+        .build(&mut gui);
+    gui.set_root(root);
+    gui.layout();
+
+    assert_eq!(gui.get_parent(frame), Some(root));
+    let frame_rect = gui.get_area(frame).unwrap().content_rect;
+    assert_eq!(frame_rect.size, PhysicalSize::new(200, 100));
+    // The scroll area and the scrollbar share the frame's content box side by side, with no gap.
+    let area = gui.get_parent(content).unwrap();
+    let bar = metric(&gui, MetricRole::CONTROL_HEIGHT);
+    assert_eq!(
+        gui.get_area(area).unwrap().content_rect,
+        PhysicalRect::new(frame_rect.origin, PhysicalSize::new(200 - bar, 100))
+    );
+}
+
+#[test]
 fn both_scrollbars() {
     let mut gui = test_gui();
     let content = gui.create_node(Style {
         min_size: Size::new(1000, 1000),
         ..Default::default()
     });
-    let container = ScrollAreaBuilder::new(&mut gui, Style::default())
+    let container = ScrollArea::builder()
         .child(content)
-        .horizontal_scroll(&mut gui)
-        .vertical_scroll(&mut gui)
+        .horizontal_scroll()
+        .vertical_scroll()
         .build(&mut gui);
     gui.set_root(container);
     gui.layout();
@@ -179,25 +213,19 @@ fn wheel_goes_to_outer_area_if_inner_cant_scroll() {
         min_size: Size::new(10, 10),
         ..Default::default()
     });
-    let inner = ScrollAreaBuilder::new(&mut gui, Style::default())
+    let inner = ScrollArea::builder()
         .child(inner_content)
-        .vertical_scroll(&mut gui)
+        .vertical_scroll()
         .build(&mut gui);
     let filler = gui.create_node(Style {
         min_size: Size::new(10, 2000),
         ..Default::default()
     });
-    let outer = ScrollAreaBuilder::new(
-        &mut gui,
-        Style {
-            direction: Direction::Column,
-            ..Default::default()
-        },
-    )
-    .child(inner)
-    .child(filler)
-    .vertical_scroll(&mut gui)
-    .build(&mut gui);
+    let outer = ScrollArea::builder()
+        .child(inner)
+        .child(filler)
+        .vertical_scroll()
+        .build(&mut gui);
     gui.set_root(outer);
     gui.layout();
     let inner_area: WidgetId<ScrollArea> = WidgetId(gui.get_parent(inner_content).unwrap(), PhantomData);

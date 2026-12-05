@@ -38,7 +38,7 @@ fn builder_attaches_children_and_parent() {
     let outer = node(&mut gui);
     let a = node(&mut gui);
     let b = node(&mut gui);
-    let built = NodeBuilder::new().child(a).child(b).parent(outer).build(&mut gui);
+    let built = Gui::node_builder().child(a).child(b).parent(outer).build(&mut gui);
     assert_eq!(children_of(&gui, built), [a, b]);
     assert_eq!(gui.get_parent(a), Some(built));
     assert_eq!(gui.get_parent(built), Some(outer));
@@ -136,7 +136,7 @@ fn delete_children_keeps_parent() {
 fn clear_makes_every_id_stale() {
     let mut gui = test_gui();
     let label = Label::create(&mut gui, "Old");
-    let old_root = NodeBuilder::new().child(label).build(&mut gui);
+    let old_root = Gui::node_builder().child(label).build(&mut gui);
     gui.set_root(old_root);
     gui.layout();
 
@@ -157,11 +157,10 @@ fn clear_makes_every_id_stale() {
 fn stale_widget_ids_do_nothing() {
     let mut gui = test_gui();
     let label = Label::create(&mut gui, "Label");
-    let button = ButtonBuilder::new()
+    let button = Button::content_builder("Toggle")
         .toggled(true)
-        .accessible_label("Toggle")
         .build_toggle(&mut gui, |_, _| {});
-    let slider = Slider::create(&mut gui, "Value", false, |_, _| {});
+    let slider = Slider::builder("Value").build(&mut gui, |_, _| {});
     gui.delete(label);
     gui.delete(button);
     gui.delete(slider);
@@ -183,7 +182,7 @@ fn stale_node_ids_do_nothing() {
     let mut gui = test_gui();
     let parent = node(&mut gui);
     let deleted = node(&mut gui);
-    let dropdown = DropdownButton::create(&mut gui, "Choice", [(1, "One"), (2, "Two")], 0, |_, _| {});
+    let dropdown = DropdownButton::builder("Choice", [(1, "One"), (2, "Two")]).build(&mut gui, |_, _| {});
     assert_eq!(dropdown.value(&gui), Some(1));
     gui.delete(deleted);
     gui.delete(dropdown);
@@ -354,7 +353,7 @@ fn detaching_releases_capture() {
     let mut gui = test_gui();
     let log = Log::default();
     let captor = Probe::create(&mut gui, &log, "captor", PhysicalSize::new(10, 10), Probe::block_over);
-    let parent = NodeBuilder::new().child(captor).build(&mut gui);
+    let parent = Gui::node_builder().child(captor).build(&mut gui);
     gui.add_child(gui.root(), parent);
     gui.layout();
     send(&mut gui, motion(1, 1));
@@ -390,7 +389,7 @@ fn builder_rejects_attached_child() {
     let parent = node(&mut gui);
     let child = node(&mut gui);
     gui.add_child(parent, child);
-    let _ = NodeBuilder::new().child(child).build(&mut gui);
+    let _ = Gui::node_builder().child(child).build(&mut gui);
 }
 
 #[test]
@@ -410,13 +409,15 @@ fn add_child_to_same_parent_moves_to_end() {
 #[should_panic(expected = "dropdown selected index 2 is out of range for 2 options")]
 fn dropdown_rejects_bad_index() {
     let mut gui = test_gui();
-    let _ = DropdownButton::create(&mut gui, "Choice", [(1, "One"), (2, "Two")], 2, |_, _| {});
+    let _ = DropdownButton::builder("Choice", [(1, "One"), (2, "Two")])
+        .selected_index(2)
+        .build(&mut gui, |_, _| {});
 }
 
 #[test]
 fn surface_border_is_the_node_border() {
     let mut gui = test_gui();
-    let panel = NodeBuilder::new()
+    let panel = Gui::node_builder()
         .surface(SurfaceRole::PANEL)
         .modify_style(|style| style.min_size = Size::new(10, 10))
         .build(&mut gui);
@@ -436,7 +437,7 @@ fn surface_border_is_the_node_border() {
 #[test]
 fn metric_style_comes_from_the_theme() {
     let mut gui = test_gui();
-    let node = NodeBuilder::new()
+    let node = Gui::node_builder()
         .metric_style(MetricStyle {
             padding: Some(MetricRole::FIELD_PADDING),
             ..MetricStyle::square(MetricRole::CONTROL_HEIGHT)
@@ -480,7 +481,7 @@ fn toggle_buttons_keep_a_slot_for_the_pip() {
     let mut gui = test_gui();
     let push = Button::create(&mut gui, "Push", |_| {});
     let toggle = Button::create_toggle(&mut gui, "Toggle", false, |_, _| {});
-    let checkbox = Button::create_checkbox(&mut gui, "Check", false, |_, _| {});
+    let checkbox = Button::checkbox_builder("Check").build(&mut gui, |_, _| {});
     assert_eq!(gui.children(push).len(), 1);
     assert_eq!(gui.children(checkbox).len(), 0);
     // A toggle button's first child is the slot, a square the control height wide, before its label.

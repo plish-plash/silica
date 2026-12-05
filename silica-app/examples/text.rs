@@ -20,7 +20,7 @@ use silica_gui::*;
 const SCRIPTS: &str = "Καλημέρα · Здравствуйте · こんにちは · 你好 · 안녕하세요 · مرحبا · नमस्ते · สวัสดี · ✓ ★ ♫ ∑ · 🎉🙂";
 
 fn build_gui(gui: &mut Gui) -> NodeId {
-    let scripts = LabelBuilder::new(SCRIPTS).font(FontRole::HEADING).build(gui);
+    let scripts = Label::builder(SCRIPTS).font(FontRole::HEADING).build(gui);
     gui.modify_style(scripts, |style| style.padding = SideOffsets::new_all_same(8));
     // Vertically, the scroll area measures its content unbounded, so the label can be as tall as its text. The text
     // wraps to the window's width.
@@ -30,15 +30,12 @@ fn build_gui(gui: &mut Gui) -> NodeId {
     });
     // The builder returns a container holding the scroll area and its scrollbar. It is the root, so it fills the
     // window.
-    let content = NodeBuilder::new()
+    let content = Gui::node_builder()
         .modify_style(|style| style.direction = Direction::Column)
         .child(scripts)
         .child(label)
         .build(gui);
-    ScrollAreaBuilder::new(gui, Style::default())
-        .child(content)
-        .vertical_scroll(gui)
-        .build(gui)
+    ScrollArea::builder().child(content).vertical_scroll().build(gui)
 }
 
 fn main() {

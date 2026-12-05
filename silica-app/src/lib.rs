@@ -18,7 +18,7 @@
 //!     let window_attributes = Window::default_attributes().with_title("Hello");
 //!     run(window_attributes, Themes::built_in(), (), |gui| {
 //!         let label = Label::create(gui, "Hello, world!");
-//!         NodeBuilder::new()
+//!         Gui::node_builder()
 //!             .modify_style(|style| style.padding = SideOffsets::new_all_same(16))
 //!             .child(label)
 //!             .build(gui)

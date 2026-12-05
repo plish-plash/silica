@@ -261,7 +261,7 @@ pub(crate) fn take_names(log: &Log) -> Vec<&'static str> {
 fn gui_without_device() {
     let mut gui = test_gui();
     let label = Label::create(&mut gui, "Hello");
-    let root = NodeBuilder::new().child(label).build(&mut gui);
+    let root = Gui::node_builder().child(label).build(&mut gui);
     gui.set_root(root);
     gui.layout();
     let area = gui.get_area(label).unwrap();
@@ -276,7 +276,7 @@ fn label_draws_text_wrapped_as_measured() {
         &mut gui,
         "Several words that wrap onto more than one line at this width",
     );
-    let root = NodeBuilder::new()
+    let root = Gui::node_builder()
         .modify_style(|style| {
             style.cross_align = Align::Start;
             style.max_size = SizeLimit::new(Limit::Max(150), Limit::Unbounded);
@@ -308,7 +308,7 @@ fn widgets_scale_with_the_gui() {
     let mut gui = test_gui();
     let label = Label::create(&mut gui, "Hello");
     let button = Button::create(&mut gui, "OK", |_| {});
-    let root = NodeBuilder::new()
+    let root = Gui::node_builder()
         .modify_style(|style| {
             style.direction = Direction::Column;
             style.cross_align = Align::Start;
@@ -355,8 +355,8 @@ fn zero_scale_factor_panics() {
 fn set_theme_lays_out_again() {
     let mut gui = test_gui();
     let label = Label::create(&mut gui, "Hello");
-    let field = TextFieldBuilder::new("Name").text("Ada").build(&mut gui, |_, _| {});
-    let root = NodeBuilder::new()
+    let field = TextField::builder("Name").text("Ada").build(&mut gui, |_, _| {});
+    let root = Gui::node_builder()
         .modify_style(|style| {
             style.direction = Direction::Column;
             style.cross_align = Align::Start;

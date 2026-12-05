@@ -82,6 +82,11 @@ impl Gui {
     pub fn create_widget<W: Widget>(&mut self, style: Style, widget: W) -> WidgetId<W> {
         WidgetId(self.nodes.insert(Node::new(style, Some(Box::new(widget)))), PhantomData)
     }
+    /// A builder for a container node, or for the node of a custom widget, with the default style and no children.
+    /// See [`NodeBuilder`].
+    pub fn node_builder() -> NodeBuilder {
+        NodeBuilder::new()
+    }
     /// Creates a detached container node.
     #[must_use]
     pub fn create_node(&mut self, style: Style) -> NodeId {

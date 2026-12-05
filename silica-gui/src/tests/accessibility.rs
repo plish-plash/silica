@@ -37,7 +37,7 @@ fn act(gui: &mut Gui, request: ActionRequest) {
 }
 
 fn column(gui: &mut Gui, children: &[NodeId]) -> NodeId {
-    let root = NodeBuilder::new()
+    let root = Gui::node_builder()
         .modify_style(|style| {
             style.direction = Direction::Column;
             style.cross_align = Align::Start;
@@ -55,14 +55,13 @@ fn widgets_report_roles_names_and_state() {
     let label = Label::create(&mut gui, "Settings");
     let save = Button::create(&mut gui, "Save", |_| {});
     let bold = Button::create_toggle(&mut gui, "Bold", true, |_, _| {});
-    let updates = Button::create_checkbox(&mut gui, "Check for updates", false, |_, _| {});
-    let volume = Slider::create(&mut gui, "Volume", false, |_, _| {});
+    let updates = Button::checkbox_builder("Check for updates").build(&mut gui, |_, _| {});
+    let volume = Slider::builder("Volume").build(&mut gui, |_, _| {});
     volume.set_value(&mut gui, 0.25);
-    let language = DropdownButton::create(&mut gui, "Language", [(1, "English"), (2, "Deutsch")], 1, |_, _| {});
-    let disabled = ButtonBuilder::new()
-        .enabled(false)
-        .label(&mut gui, "Delete")
-        .build(&mut gui, |_| {});
+    let language = DropdownButton::builder("Language", [(1, "English"), (2, "Deutsch")])
+        .selected_index(1)
+        .build(&mut gui, |_, _| {});
+    let disabled = Button::builder("Delete").enabled(false).build(&mut gui, |_| {});
     let root = column(
         &mut gui,
         &[
@@ -143,19 +142,15 @@ fn bounds_follow_scrolling() {
     });
     let last = Label::create(&mut gui, "Last");
     let size = Size::new(200, 100);
-    let container = ScrollAreaBuilder::new(
-        &mut gui,
-        Style {
-            min_size: size,
-            max_size: size.into(),
-            direction: Direction::Column,
-            ..Default::default()
-        },
-    )
-    .child(filler)
-    .child(last)
-    .vertical_scroll(&mut gui)
-    .build(&mut gui);
+    let container = ScrollArea::builder()
+        .modify_style(|style| {
+            style.min_size = size;
+            style.max_size = size.into();
+        })
+        .child(filler)
+        .child(last)
+        .vertical_scroll()
+        .build(&mut gui);
     column(&mut gui, &[container]);
     let area: WidgetId<ScrollArea> = WidgetId(gui.get_parent(last).unwrap(), std::marker::PhantomData);
     let laid_out = gui.get_area(last).unwrap().content_rect;
@@ -181,13 +176,11 @@ fn actions_do_what_the_widgets_do() {
         let clicks = clicks.clone();
         Button::create(&mut gui, "OK", move |_| clicks.set(clicks.get() + 1))
     };
-    let checkbox = Button::create_checkbox(&mut gui, "Check", false, |_, _| {});
+    let checkbox = Button::checkbox_builder("Check").build(&mut gui, |_, _| {});
     let values = Rc::new(RefCell::new(Vec::new()));
     let slider = {
         let values = values.clone();
-        Slider::create(&mut gui, "Value", false, move |_, value| {
-            values.borrow_mut().push(value)
-        })
+        Slider::builder("Value").build(&mut gui, move |_, value| values.borrow_mut().push(value))
     };
     column(&mut gui, &[button.into(), checkbox.into(), slider.into()]);
 
@@ -212,7 +205,7 @@ fn actions_do_what_the_widgets_do() {
 #[test]
 fn dropdown_expands_from_assistive_technology() {
     let mut gui = test_gui();
-    let dropdown = DropdownButton::create(&mut gui, "Choice", [(1, "One"), (2, "Two")], 0, |_, _| {});
+    let dropdown = DropdownButton::builder("Choice", [(1, "One"), (2, "Two")]).build(&mut gui, |_, _| {});
     column(&mut gui, &[dropdown.into()]);
     act(&mut gui, request(Action::Expand, dropdown, None));
     assert_eq!(gui.popups.len(), 1);

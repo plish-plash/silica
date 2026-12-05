@@ -89,10 +89,8 @@ fn minutes_text(minutes: u32) -> String {
 
 /// A form row: a label on the left and a control pushed to the right edge.
 fn row(gui: &mut Gui, label: &str, control: impl Into<NodeId>) -> NodeId {
-    let label = LabelBuilder::new(label)
-        .modify_style(|style| style.grow = true)
-        .build(gui);
-    NodeBuilder::new()
+    let label = Label::builder(label).modify_style(|style| style.grow = true).build(gui);
+    Gui::node_builder()
         .modify_style(|style| {
             style.cross_align = Align::Center;
             style.gap = 16;
@@ -104,7 +102,7 @@ fn row(gui: &mut Gui, label: &str, control: impl Into<NodeId>) -> NodeId {
 
 /// A page of rows, stacked vertically.
 fn page(rows: impl IntoIterator<Item = NodeId>) -> NodeBuilder {
-    NodeBuilder::new()
+    Gui::node_builder()
         .modify_style(|style| {
             style.direction = Direction::Column;
             style.gap = 12;
@@ -128,37 +126,33 @@ fn build_gui(gui: &mut Gui) -> NodeId {
 
     // General page.
     // Controls without text of their own get a name for assistive technology, the same as the text of their row.
-    let language = DropdownButton::create(
-        gui,
+    let language = DropdownButton::builder(
         "Language",
         [
             (Language::English, "English"),
             (Language::German, "Deutsch"),
             (Language::French, "Français"),
         ],
-        0,
-        move |mut context, language| {
-            context.app::<Settings>().language = language;
-            status.set_text_and_color(context.gui(), "You have unsaved changes.", None);
-        },
-    );
-    let check_for_updates = Button::create_checkbox(
-        gui,
-        "Check for updates",
-        initial.check_for_updates,
-        update(|settings, value| settings.check_for_updates = value),
-    );
-    let autosave_value = Label::create(gui, &minutes_text(initial.autosave_minutes));
-    let autosave_slider = Slider::create(gui, "Autosave every", false, move |mut context, value| {
-        let minutes = slider_to_minutes(value);
-        context.app::<Settings>().autosave_minutes = minutes;
-        let gui = context.gui();
-        autosave_value.set_text(gui, &minutes_text(minutes));
-        status.set_text_and_color(gui, "You have unsaved changes.", None);
+    )
+    .build(gui, move |mut context, language| {
+        context.app::<Settings>().language = language;
+        status.set_text_and_color(context.gui(), "You have unsaved changes.", None);
     });
-    autosave_slider.set_value(gui, minutes_to_slider(initial.autosave_minutes));
-    gui.modify_style(autosave_slider, |style| style.min_size.width = 200);
-    let autosave = NodeBuilder::new()
+    let check_for_updates = Button::checkbox_builder("Check for updates")
+        .toggled(initial.check_for_updates)
+        .build(gui, update(|settings, value| settings.check_for_updates = value));
+    let autosave_value = Label::create(gui, &minutes_text(initial.autosave_minutes));
+    let autosave_slider = Slider::builder("Autosave every")
+        .value(minutes_to_slider(initial.autosave_minutes))
+        .modify_style(|style| style.min_size.width = 200)
+        .build(gui, move |mut context, value| {
+            let minutes = slider_to_minutes(value);
+            context.app::<Settings>().autosave_minutes = minutes;
+            let gui = context.gui();
+            autosave_value.set_text(gui, &minutes_text(minutes));
+            status.set_text_and_color(gui, "You have unsaved changes.", None);
+        });
+    let autosave = Gui::node_builder()
         .modify_style(|style| {
             style.cross_align = Align::Center;
             style.gap = 8;
@@ -166,14 +160,14 @@ fn build_gui(gui: &mut Gui) -> NodeId {
         .child(autosave_slider)
         .child(autosave_value)
         .build(gui);
-    let clear_history = ButtonBuilder::new()
-        .role(VisualRole::BUTTON_DELETE)
-        .label(gui, "Clear History")
-        .build(gui, move |mut context| {
-            status.set_text_and_color(context.gui(), "History cleared.", None);
-        });
+    let clear_history =
+        Button::builder("Clear History")
+            .role(VisualRole::BUTTON_DELETE)
+            .build(gui, move |mut context| {
+                status.set_text_and_color(context.gui(), "History cleared.", None);
+            });
     let display_name =
-        TextFieldBuilder::new("Display name")
+        TextField::builder("Display name")
             .text(&initial.display_name)
             .build(gui, move |mut context, name| {
                 context.app::<Settings>().display_name = name;
@@ -189,18 +183,12 @@ fn build_gui(gui: &mut Gui) -> NodeId {
     let general = page(general_rows).build(gui);
 
     // Appearance page.
-    let show_toolbar = Button::create_checkbox(
-        gui,
-        "Show toolbar",
-        initial.show_toolbar,
-        update(|settings, value| settings.show_toolbar = value),
-    );
-    let compact_layout = Button::create_checkbox(
-        gui,
-        "Compact layout",
-        initial.compact_layout,
-        update(|settings, value| settings.compact_layout = value),
-    );
+    let show_toolbar = Button::checkbox_builder("Show toolbar")
+        .toggled(initial.show_toolbar)
+        .build(gui, update(|settings, value| settings.show_toolbar = value));
+    let compact_layout = Button::checkbox_builder("Compact layout")
+        .toggled(initial.compact_layout)
+        .build(gui, update(|settings, value| settings.compact_layout = value));
     let appearance_rows = [
         row(gui, "Show toolbar", show_toolbar),
         row(gui, "Compact layout", compact_layout),
@@ -210,7 +198,7 @@ fn build_gui(gui: &mut Gui) -> NodeId {
     // The tab content starts with the first page. Switching tabs detaches the current page and attaches the
     // selected one. Detached pages keep their state, so nothing is rebuilt.
     let pages = [general, appearance];
-    let content = NodeBuilder::new()
+    let content = Gui::node_builder()
         .modify_style(|style| {
             style.direction = Direction::Column;
             style.grow = true;
@@ -234,18 +222,17 @@ fn build_gui(gui: &mut Gui) -> NodeId {
 
     // Dialog buttons, at the end of the row. The main action uses the Confirm style, and has the platform's usual
     // shortcut.
-    let spacer = NodeBuilder::new().modify_style(|style| style.grow = true).build(gui);
+    let spacer = Gui::node_builder().modify_style(|style| style.grow = true).build(gui);
     let close = Button::create(gui, "Close", |mut context| context.gui().request_exit());
-    let save = ButtonBuilder::new()
+    let save = Button::builder("Save")
         .role(VisualRole::BUTTON_CONFIRM)
-        .label(gui, "Save")
         .shortcut(Shortcut::new(Modifiers::COMMAND, Key::S))
         .build(gui, move |mut context| {
             // A real app would write the settings to disk here.
             println!("Saved {:?}", context.app::<Settings>());
             status.set_text_and_color(context.gui(), "Settings saved.", Some(STATUS_OK));
         });
-    let buttons = NodeBuilder::new()
+    let buttons = Gui::node_builder()
         .modify_style(|style| {
             style.cross_align = Align::Center;
             style.gap = 8;
@@ -256,8 +243,8 @@ fn build_gui(gui: &mut Gui) -> NodeId {
         .child(save)
         .build(gui);
 
-    let title = LabelBuilder::new("Preferences").font(FontRole::TITLE).build(gui);
-    NodeBuilder::new()
+    let title = Label::builder("Preferences").font(FontRole::TITLE).build(gui);
+    Gui::node_builder()
         .modify_style(|style| {
             style.direction = Direction::Column;
             style.padding = SideOffsets::new_all_same(16);
