@@ -1,3 +1,5 @@
+use std::{marker::PhantomData, ops::Range};
+
 use euclid::SideOffsets2D;
 use glyphon::{
     Attrs, Buffer, Metrics, Shaping, TextArea, TextBounds,
@@ -21,17 +23,27 @@ use crate::*;
 ///     .build(gui, |_context, text| println!("The name is now {text}"))
 /// # }
 /// ```
+///
+/// The type parameter is what kind of field it builds: [`PlainText`] from [`TextField::builder`], or [`Password`] from
+/// [`TextField::password_builder`], which can't be multi-line.
 #[must_use]
-pub struct TextFieldBuilder {
+pub struct TextFieldBuilder<K = PlainText> {
     node: NodeBuilder,
     name: String,
     text: String,
     rows: Option<u32>,
     on_submit: Option<EventFn<String, TextField>>,
     on_focus_lost: Option<EventFn<String, TextField>>,
+    kind: PhantomData<K>,
 }
 
-impl TextFieldBuilder {
+/// A [`TextFieldBuilder`] for a field that shows its text, single-line or multi-line.
+pub struct PlainText;
+/// A [`TextFieldBuilder`] for a password field: single-line, showing a mask character for each character of its
+/// text, and not letting its text be copied or cut.
+pub struct Password;
+
+impl<K> TextFieldBuilder<K> {
     fn new(name: &str) -> Self {
         TextFieldBuilder {
             node: Gui::node_builder()
@@ -46,8 +58,39 @@ impl TextFieldBuilder {
             rows: None,
             on_submit: None,
             on_focus_lost: None,
+            kind: PhantomData,
         }
     }
+    /// Sets the text the field starts with.
+    pub fn text(mut self, text: &str) -> Self {
+        self.text = text.to_string();
+        self
+    }
+    /// For a single-line field, calls `on_submit` with the text when Enter is pressed. Without it, Enter isn't used
+    /// by the field.
+    pub fn on_submit<F>(mut self, on_submit: F) -> Self
+    where
+        F: Fn(EventContext<TextField>, String) + 'static,
+    {
+        self.on_submit = Some(EventFn::new(on_submit));
+        self
+    }
+    fn build_field<F>(self, gui: &mut Gui, password: bool, on_changed: F) -> WidgetId<TextField>
+    where
+        F: Fn(EventContext<TextField>, String) + 'static,
+    {
+        let mut field = TextField::new(gui.font_system(), &self.name, self.rows, on_changed);
+        field.on_submit = self.on_submit;
+        field.on_focus_lost = self.on_focus_lost;
+        if password {
+            field.secret = Some(String::new());
+        }
+        field.set_text(&self.text);
+        self.node.build_widget(gui, field)
+    }
+}
+
+impl TextFieldBuilder<PlainText> {
     /// Makes the field draw no frame, for a widget that frames it, such as a spin box: it has no surface and no
     /// minimum width, and keeps its padding.
     pub(crate) fn frameless(mut self) -> Self {
@@ -66,11 +109,6 @@ impl TextFieldBuilder {
         self.on_focus_lost = Some(EventFn::new(on_focus_lost));
         self
     }
-    /// Sets the text the field starts with.
-    pub fn text(mut self, text: &str) -> Self {
-        self.text = text.to_string();
-        self
-    }
     /// Makes the field multi-line: Enter starts a new line, the text wraps to the field's width, and the field is at
     /// least `rows` lines tall and grows with its text. Put it in a scroll area to limit its height; the scroll area
     /// follows the caret.
@@ -78,28 +116,26 @@ impl TextFieldBuilder {
         self.rows = Some(rows.max(1));
         self
     }
-    /// For a single-line field, calls `on_submit` with the text when Enter is pressed. Without it, Enter isn't used
-    /// by the field.
-    pub fn on_submit<F>(mut self, on_submit: F) -> Self
-    where
-        F: Fn(EventContext<TextField>, String) + 'static,
-    {
-        self.on_submit = Some(EventFn::new(on_submit));
-        self
-    }
     /// Creates the text field, which calls `on_changed` with the new text whenever the user changes it.
     pub fn build<F>(self, gui: &mut Gui, on_changed: F) -> WidgetId<TextField>
     where
         F: Fn(EventContext<TextField>, String) + 'static,
     {
-        let mut field = TextField::new(gui.font_system(), &self.name, self.rows, on_changed);
-        field.on_submit = self.on_submit;
-        field.on_focus_lost = self.on_focus_lost;
-        field.set_text(&self.text);
-        self.node.build_widget(gui, field)
+        self.build_field(gui, false, on_changed)
     }
 }
-impl Builder for TextFieldBuilder {
+
+impl TextFieldBuilder<Password> {
+    /// Creates the password field, which calls `on_changed` with the new text whenever the user changes it.
+    pub fn build<F>(self, gui: &mut Gui, on_changed: F) -> WidgetId<TextField>
+    where
+        F: Fn(EventContext<TextField>, String) + 'static,
+    {
+        self.build_field(gui, true, on_changed)
+    }
+}
+
+impl<K> Builder for TextFieldBuilder<K> {
     fn node_builder(&mut self) -> &mut NodeBuilder {
         &mut self.node
     }
@@ -129,6 +165,24 @@ struct Preedit {
     len: usize,
 }
 
+/// The character a password field shows for each character of its text.
+const MASK: char = '\u{2022}';
+
+/// What a password field shows for `text`: a mask character for each of its characters.
+fn masked(text: &str) -> String {
+    std::iter::repeat_n(MASK, text.chars().count()).collect()
+}
+
+/// The byte range of a password field's text `secret` shown by the range `start..end` of its masked buffer, in which
+/// each character takes [`MASK`]'s length.
+fn secret_range(secret: &str, start: Cursor, end: Cursor) -> Range<usize> {
+    let byte = |cursor: Cursor| {
+        let index = cursor.index / MASK.len_utf8();
+        secret.char_indices().nth(index).map_or(secret.len(), |(byte, _)| byte)
+    };
+    byte(start)..byte(end)
+}
+
 /// What a key or text event did to a field.
 #[derive(Default)]
 struct Outcome {
@@ -153,6 +207,11 @@ struct Outcome {
 /// scroll areas around it to follow the caret.
 ///
 /// Screen readers see the text as one run per line, with the caret and selection, and can move them.
+///
+/// A password field, from [`TextField::password_builder`], shows a mask character (•) for each character, and its
+/// text can't be copied or cut, only replaced. Since the mask characters make one word, Ctrl+Backspace and a
+/// double-click take all of it, which doesn't give away where the words are. Screen readers see it as a password
+/// input, with the mask characters as its value.
 ///
 /// The caret doesn't blink yet: hosts have no timers (ROADMAP Phase 4.6).
 pub struct TextField {
@@ -180,6 +239,9 @@ pub struct TextField {
     on_submit: Option<EventFn<String, TextField>>,
     /// Called with the text when the field loses keyboard focus, for a widget built on it.
     on_focus_lost: Option<EventFn<String, TextField>>,
+    /// A password field's text. The buffer then holds a mask character for each of its characters, so that editing
+    /// works on the buffer as usual, and every change to the text is made to both.
+    secret: Option<String>,
     copy: EventFn<String, TextField>,
     paste: EventFn<(), TextField>,
 }
@@ -191,6 +253,11 @@ impl TextField {
     /// A builder for an empty single-line text field named `name`, which is what assistive technology reads for it,
     /// usually the same as the text next to it.
     pub fn builder(name: &str) -> TextFieldBuilder {
+        TextFieldBuilder::new(name)
+    }
+    /// A builder for an empty password field named `name`: a single-line field that shows a mask character for each
+    /// character of its text.
+    pub fn password_builder(name: &str) -> TextFieldBuilder<Password> {
         TextFieldBuilder::new(name)
     }
     /// A text field widget. `rows` makes it multi-line, with at least that many lines.
@@ -237,6 +304,7 @@ impl TextField {
             on_changed: EventFn::new(on_changed),
             on_submit: None,
             on_focus_lost: None,
+            secret: None,
             copy: EventFn::new(|mut context, text: String| context.gui().clipboard().set_text(&text)),
             paste,
         }
@@ -247,6 +315,9 @@ impl TextField {
     }
     /// The text, without the text an input method is composing. Lines are separated by newlines.
     pub fn text(&self) -> String {
+        if let Some(secret) = &self.secret {
+            return secret.clone();
+        }
         self.editor.with_buffer(|buffer| {
             let lines: Vec<String> = buffer
                 .lines
@@ -287,10 +358,35 @@ impl TextField {
     fn set_buffer_text(&mut self, text: &str) {
         let weight = self.shaped.map_or(400, |font| font.weight);
         let attrs = Attrs::new().weight(glyphon::Weight(weight));
-        self.font_system.load_fallbacks(text);
+        let shown = match &mut self.secret {
+            Some(secret) => {
+                *secret = text.to_string();
+                masked(text)
+            }
+            None => text.to_string(),
+        };
+        self.font_system.load_fallbacks(&shown);
         self.editor.with_buffer_mut(|buffer| {
-            buffer.set_text(text, &attrs, Shaping::Advanced, None);
+            buffer.set_text(&shown, &attrs, Shaping::Advanced, None);
         });
+    }
+    /// What the buffer shows for `text`: the text itself, or for a password field, its mask.
+    fn shown(&self, text: &str) -> String {
+        if self.secret.is_some() {
+            masked(text)
+        } else {
+            text.to_string()
+        }
+    }
+    /// Deletes the selection, if any, and in a password field puts `text` in its place in the field's text, which
+    /// the caller then inserts into the buffer.
+    fn replace_selection(&mut self, text: &str) {
+        if let Some(secret) = &mut self.secret {
+            let cursor = self.editor.cursor();
+            let (start, end) = self.editor.selection_bounds().unwrap_or((cursor, cursor));
+            secret.replace_range(secret_range(secret, start, end), text);
+        }
+        self.editor.delete_selection();
     }
     fn snapshot(&self) -> Snapshot {
         Snapshot {
@@ -348,9 +444,10 @@ impl TextField {
             kind
         };
         self.begin_edit(kind);
-        self.editor.delete_selection();
-        self.font_system.load_fallbacks(&text);
-        self.editor.insert_string(&text, None);
+        self.replace_selection(&text);
+        let shown = self.shown(&text);
+        self.font_system.load_fallbacks(&shown);
+        self.editor.insert_string(&shown, None);
         Outcome {
             consumed: true,
             changed: true,
@@ -365,7 +462,7 @@ impl TextField {
             self.editor
                 .action(&mut self.font_system.borrow_mut(), Action::Motion(motion));
         }
-        self.editor.delete_selection();
+        self.replace_selection("");
         self.editor.set_selection(Selection::None);
         Outcome {
             consumed: true,
@@ -403,7 +500,6 @@ impl TextField {
     /// Shows `text` from an input method at the caret, replacing the previous preedit, with the caret at `cursor`.
     fn set_preedit(&mut self, text: &str, cursor: Option<(usize, usize)>) {
         self.remove_preedit();
-        self.font_system.load_fallbacks(text);
         let text = text.replace(['\n', '\r'], " ");
         if text.is_empty() {
             return;
@@ -411,11 +507,15 @@ impl TextField {
         if self.editor.selection_bounds().is_some() {
             // Composing replaces the selection.
             self.begin_edit(EditKind::Other);
-            self.editor.delete_selection();
+            self.replace_selection("");
         }
+        let caret = cursor.map_or(text.len(), |(start, _)| start.min(text.len()));
+        // A password field masks what is being composed too, with the caret after the same characters.
+        let caret = self.shown(text.get(..caret).unwrap_or(&text)).len();
+        let text = self.shown(&text);
+        self.font_system.load_fallbacks(&text);
         let start = self.editor.cursor();
         self.editor.insert_at(start, &text, None);
-        let caret = cursor.map_or(text.len(), |(start, _)| start.min(text.len()));
         self.editor.set_cursor(Cursor::new(start.line, start.index + caret));
         self.preedit = Some(Preedit { start, len: text.len() });
     }
@@ -498,6 +598,8 @@ impl TextField {
                 self.select_all();
                 consumed
             }
+            // A password can't be copied or cut, so that it doesn't end up on the clipboard.
+            Key::C | Key::X if command && !shift && self.secret.is_some() => consumed,
             Key::C | Key::X if command && !shift => {
                 let Some(selected) = self.editor.copy_selection() else {
                     return consumed;
@@ -987,13 +1089,16 @@ impl Widget for TextField {
         context: &mut accessibility::AccessibilityContext,
     ) {
         use accessibility::accesskit::{Action as AccessAction, Node as AccessNode, Role, TextPosition, TextSelection};
-        node.set_role(if self.multi_line() {
+        node.set_role(if self.secret.is_some() {
+            Role::PasswordInput
+        } else if self.multi_line() {
             Role::MultilineTextInput
         } else {
             Role::TextInput
         });
         node.set_label(self.name.as_str());
-        node.set_value(self.text());
+        // A password field's value is its mask, as is the text in its runs.
+        node.set_value(self.shown(&self.text()));
         node.add_action(AccessAction::SetValue);
         node.add_action(AccessAction::SetTextSelection);
         // One text run per line as shown, so that screen readers can read by character, word and line, and follow the

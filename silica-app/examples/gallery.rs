@@ -84,7 +84,7 @@ fn build_gui(gui: &mut Gui) -> NodeId {
                 )
                 .build(gui),
         )
-        // A single-line text field, a spin box and a multi-line text field. A text field's handler gets the new text on
+        // Single-line text fields, a spin box and a multi-line text field. A text field's handler gets the new text on
         // every change; a spin box's gets each value the user commits.
         .child(
             Gui::node_builder()
@@ -92,15 +92,31 @@ fn build_gui(gui: &mut Gui) -> NodeId {
                     style.gap = 16;
                     style.cross_align = Align::Start;
                 })
+                // A single-line text field above a password field, which shows a mask for each character and whose
+                // text can't be copied.
                 .child(
-                    TextField::builder("Text field")
-                        .text("Edit me")
-                        .on_submit(move |mut context, text| {
-                            label.set_text(context.gui(), &format!("Submitted {text:?}"));
+                    Gui::node_builder()
+                        .modify_style(|style| {
+                            style.direction = Direction::Column;
+                            style.gap = 8;
                         })
-                        .build(gui, move |mut context, text| {
-                            label.set_text(context.gui(), &format!("Text field: {text}"));
-                        }),
+                        .child(
+                            TextField::builder("Text field")
+                                .text("Edit me")
+                                .on_submit(move |mut context, text| {
+                                    label.set_text(context.gui(), &format!("Submitted {text:?}"));
+                                })
+                                .build(gui, move |mut context, text| {
+                                    label.set_text(context.gui(), &format!("Text field: {text}"));
+                                }),
+                        )
+                        .child(
+                            TextField::password_builder("Password").build(gui, move |mut context, text| {
+                                let count = text.chars().count();
+                                label.set_text(context.gui(), &format!("Password: {count} characters"));
+                            }),
+                        )
+                        .build(gui),
                 )
                 .child(
                     SpinBox::builder("Spin box", 0.0..=100.0)

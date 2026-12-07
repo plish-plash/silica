@@ -26,6 +26,19 @@ fn field_gui(gui: &mut Gui, builder: TextFieldBuilder) -> (WidgetId<TextField>, 
         let changes = changes.clone();
         builder.build(gui, move |_, text| changes.borrow_mut().push(text))
     };
+    show_focused(gui, field);
+    (field, changes)
+}
+
+/// A focused password field in a laid-out GUI.
+fn password_gui(gui: &mut Gui, text: &str) -> WidgetId<TextField> {
+    let field = TextField::password_builder("Password").text(text).build(gui, |_, _| {});
+    show_focused(gui, field);
+    field
+}
+
+/// `field` alone in a laid-out GUI, with the focus.
+fn show_focused(gui: &mut Gui, field: WidgetId<TextField>) {
     let root = Gui::node_builder()
         .modify_style(|style| {
             style.direction = Direction::Column;
@@ -36,7 +49,6 @@ fn field_gui(gui: &mut Gui, builder: TextFieldBuilder) -> (WidgetId<TextField>, 
     gui.set_root(root);
     gui.layout();
     gui.set_focus(field);
-    (field, changes)
 }
 
 #[test]
@@ -168,6 +180,84 @@ fn preedit_is_shown_but_not_part_of_the_text() {
     send(&mut gui, typed("你"));
     assert_eq!(field.text(&gui), "a你");
     assert_eq!(*changes.borrow(), ["a你"]);
+}
+
+/// What a field shows, which for a password field is its mask: the value assistive technology reads.
+fn shown(gui: &Gui, field: WidgetId<TextField>) -> String {
+    let update = gui.accessibility_tree();
+    let id = crate::accessibility::access_id(field.into());
+    let node = &update.nodes.iter().find(|(node, _)| *node == id).unwrap().1;
+    node.value().unwrap_or_default().to_string()
+}
+
+#[test]
+fn password_fields_mask_their_text() {
+    let mut gui = test_gui();
+    let field = password_gui(&mut gui, "pässwörd");
+    assert_eq!(shown(&gui, field), "••••••••");
+    // Editing in the middle changes the right characters, including ones longer than a byte.
+    for _ in 0..3 {
+        send(&mut gui, tap(Key::ArrowLeft));
+    }
+    send(&mut gui, tap(Key::Backspace));
+    type_chars(&mut gui, "W");
+    assert_eq!(field.text(&gui), "pässWörd");
+    send(&mut gui, key(Modifiers::SHIFT, Key::Home));
+    type_chars(&mut gui, "ñ");
+    // Shift+Home selected from after the W.
+    assert_eq!(field.text(&gui), "ñörd");
+    assert_eq!(shown(&gui, field), "••••");
+    send(&mut gui, key(Modifiers::COMMAND, Key::Z));
+    assert_eq!(field.text(&gui), "pässWörd");
+    // The mask is one word, so deleting a word deletes everything before the caret.
+    send(&mut gui, key(Modifiers::COMMAND, Key::End));
+    send(&mut gui, key(Modifiers::WORD, Key::Backspace));
+    assert_eq!(field.text(&gui), "");
+}
+
+#[test]
+fn password_fields_cant_be_copied() {
+    let mut gui = test_gui();
+    let field = password_gui(&mut gui, "secret");
+    send(&mut gui, key(Modifiers::COMMAND, Key::A));
+    send(&mut gui, key(Modifiers::COMMAND, Key::C));
+    send(&mut gui, key(Modifiers::COMMAND, Key::X));
+    assert_eq!(gui.clipboard().text(), None);
+    assert_eq!(field.text(&gui), "secret");
+    // Pasting still works, replacing the selection.
+    gui.clipboard().set_text("pasted");
+    send(&mut gui, key(Modifiers::COMMAND, Key::V));
+    assert_eq!(field.text(&gui), "pasted");
+}
+
+#[test]
+fn password_fields_mask_preedits() {
+    let mut gui = test_gui();
+    let field = password_gui(&mut gui, "a");
+    send(
+        &mut gui,
+        InputEvent::Preedit {
+            text: "ni".to_string(),
+            cursor: Some((2, 2)),
+        },
+    );
+    // The text being composed is masked too, and isn't part of the text until it is committed.
+    let runs = gui.accessibility_tree();
+    let run = runs
+        .nodes
+        .iter()
+        .find(|(_, node)| node.role() == crate::accessibility::accesskit::Role::TextRun);
+    assert_eq!(run.unwrap().1.value(), Some("•••"));
+    assert_eq!(field.text(&gui), "a");
+    send(
+        &mut gui,
+        InputEvent::Preedit {
+            text: String::new(),
+            cursor: None,
+        },
+    );
+    send(&mut gui, typed("你"));
+    assert_eq!(field.text(&gui), "a你");
 }
 
 #[test]
@@ -307,6 +397,20 @@ fn accessibility() {
     executor.execute(&mut gui, &mut ());
     assert_eq!(field.text(&gui), "xyz");
     assert_eq!(changes.borrow().last().map(String::as_str), Some("xyz"));
+    // A password field is a password input, whose value is only mask characters.
+    let password = TextField::password_builder("Password")
+        .text("abc")
+        .build(&mut gui, |_, _| {});
+    gui.set_root(password);
+    gui.layout();
+    let update = gui.accessibility_tree();
+    let node = &update
+        .nodes
+        .iter()
+        .find(|(id, _)| *id == access_id(password.into()))
+        .unwrap()
+        .1;
+    assert_eq!((node.role(), node.value()), (Role::PasswordInput, Some("•••")));
 }
 
 #[test]
