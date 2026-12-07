@@ -161,7 +161,35 @@ impl<T: Clone + 'static> WidgetId<SegmentedControl<T, MultipleSelection>> {
         T: PartialEq,
     {
         if let Some(index) = self.position(gui, value) {
-            self.set_selected(gui, index, selected);
+            self.set_index_selected(gui, index, selected);
+        }
+    }
+    /// The indices of the selected segments, in order. Empty if the control has been deleted.
+    pub fn selected_indices(&self, gui: &Gui) -> Vec<usize> {
+        let segments = self.segments(gui);
+        (0..segments.len())
+            .filter(|index| segments[*index].is_on(gui))
+            .collect()
+    }
+    /// Selects the segments at `indices`, and only them, without calling the handler. Does nothing if the control has
+    /// been deleted.
+    ///
+    /// # Panics
+    ///
+    /// Panics if an index is out of range.
+    pub fn set_selected_indices(&self, gui: &mut Gui, indices: impl IntoIterator<Item = usize>) {
+        let segments = self.segments(gui);
+        let count = segments.len();
+        let mut selected = vec![false; count];
+        for index in indices {
+            assert!(
+                index < count,
+                "segment index {index} is out of range for {count} segments"
+            );
+            selected[index] = true;
+        }
+        for (segment, selected) in segments.into_iter().zip(selected) {
+            segment.set_on(gui, selected);
         }
     }
     /// Whether the segment at `index` is selected. `false` if the control has been deleted.
@@ -169,16 +197,16 @@ impl<T: Clone + 'static> WidgetId<SegmentedControl<T, MultipleSelection>> {
     /// # Panics
     ///
     /// Panics if `index` is out of range.
-    pub fn is_selected(&self, gui: &Gui, index: usize) -> bool {
+    pub fn is_index_selected(&self, gui: &Gui, index: usize) -> bool {
         self.segment(gui, index).is_some_and(|segment| segment.is_on(gui))
     }
-    /// Selects the segment at `index`, or not, without calling the handler. Does nothing if the control has been
-    /// deleted.
+    /// Selects the segment at `index`, or deselects it, leaving the others as they are, without calling the handler.
+    /// Does nothing if the control has been deleted.
     ///
     /// # Panics
     ///
     /// Panics if `index` is out of range.
-    pub fn set_selected(&self, gui: &mut Gui, index: usize, selected: bool) {
+    pub fn set_index_selected(&self, gui: &mut Gui, index: usize, selected: bool) {
         if let Some(segment) = self.segment(gui, index) {
             segment.set_on(gui, selected);
         }

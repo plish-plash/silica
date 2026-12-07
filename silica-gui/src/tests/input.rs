@@ -104,7 +104,7 @@ fn release_over_another_button_does_nothing() {
     let clicks = Rc::new(Cell::new(Vec::new()));
     let make = |gui: &mut Gui, name: &'static str| {
         let clicks = clicks.clone();
-        Button::create(gui, name, move |_| {
+        Button::builder(name).build(gui, move |_| {
             let mut list = clicks.take();
             list.push(name);
             clicks.set(list);
@@ -434,8 +434,8 @@ fn block_marks_event_for_widgets_below() {
 #[test]
 fn overlapping_buttons_only_topmost_hovers() {
     let mut gui = test_gui();
-    let below = Button::create(&mut gui, "Below", |_| {});
-    let above = Button::create(&mut gui, "Above", |_| {});
+    let below = Button::builder("Below").build(&mut gui, |_| {});
+    let above = Button::builder("Above").build(&mut gui, |_| {});
     let root = Gui::node_builder()
         .modify_style(|style| style.layout = Layout::Stack)
         .child(below)

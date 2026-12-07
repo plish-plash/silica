@@ -245,7 +245,7 @@ fn build_gui(gui: &mut Gui) -> NodeId {
                 .build(gui);
             TabView::event_builder(content)
                 .tabs(["One", "Two", "Three", "Four"])
-                .selected(1)
+                .selected_index(1)
                 .build(gui, move |mut context, index| {
                     label.set_text(context.gui(), &format!("Selected Tab {}", index + 1));
                 })

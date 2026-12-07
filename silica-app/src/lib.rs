@@ -17,7 +17,7 @@
 //! fn main() {
 //!     let window_attributes = Window::default_attributes().with_title("Hello");
 //!     run(window_attributes, Themes::built_in(), (), |gui| {
-//!         let label = Label::create(gui, "Hello, world!");
+//!         let label = Label::builder("Hello, world!").build(gui);
 //!         Gui::node_builder()
 //!             .metric_style(MetricStyle::new().padding(MetricRole::WINDOW_PADDING))
 //!             .child(label)

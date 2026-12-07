@@ -74,7 +74,7 @@ fn add_child_moves_parent_link() {
 fn remove_child_detaches_without_deleting() {
     let mut gui = test_gui();
     let parent = node(&mut gui);
-    let label = Label::create(&mut gui, "Keep me");
+    let label = Label::builder("Keep me").build(&mut gui);
     gui.add_child(parent, label);
     gui.layout();
     gui.remove_child(parent, label);
@@ -93,7 +93,7 @@ fn delete_removes_subtree() {
     let mut gui = test_gui();
     let parent = node(&mut gui);
     let child = node(&mut gui);
-    let label = Label::create(&mut gui, "Grandchild");
+    let label = Label::builder("Grandchild").build(&mut gui);
     let sibling = node(&mut gui);
     gui.add_child(child, label);
     gui.add_child(parent, child);
@@ -112,7 +112,7 @@ fn delete_children_keeps_parent() {
     let mut gui = test_gui();
     let parent = node(&mut gui);
     let a = node(&mut gui);
-    let b = Label::create(&mut gui, "b");
+    let b = Label::builder("b").build(&mut gui);
     let grandchild = node(&mut gui);
     gui.add_child(a, grandchild);
     gui.add_child(parent, a);
@@ -135,7 +135,7 @@ fn delete_children_keeps_parent() {
 #[test]
 fn clear_makes_every_id_stale() {
     let mut gui = test_gui();
-    let label = Label::create(&mut gui, "Old");
+    let label = Label::builder("Old").build(&mut gui);
     let old_root = Gui::node_builder().child(label).build(&mut gui);
     gui.set_root(old_root);
     gui.layout();
@@ -147,7 +147,7 @@ fn clear_makes_every_id_stale() {
     assert_eq!(gui.nodes.len(), 1);
     assert!(gui.get_widget(label).is_none());
     // The new tree works.
-    let new_label = Label::create(&mut gui, "New");
+    let new_label = Label::builder("New").build(&mut gui);
     gui.add_child(gui.root(), new_label);
     gui.layout();
     assert!(!gui.get_area(new_label).unwrap().hidden);
@@ -156,7 +156,7 @@ fn clear_makes_every_id_stale() {
 #[test]
 fn stale_widget_ids_do_nothing() {
     let mut gui = test_gui();
-    let label = Label::create(&mut gui, "Label");
+    let label = Label::builder("Label").build(&mut gui);
     let button = Button::checkbox_builder("Check")
         .toggled(true)
         .build(&mut gui, |_, _| {});
@@ -203,10 +203,10 @@ fn stale_node_ids_do_nothing() {
 #[test]
 fn ids_are_not_reused() {
     let mut gui = test_gui();
-    let old = Label::create(&mut gui, "Old");
+    let old = Label::builder("Old").build(&mut gui);
     gui.delete(old);
     // The new node may take the same slot, but the old id stays stale.
-    let new = Label::create(&mut gui, "New");
+    let new = Label::builder("New").build(&mut gui);
     assert_ne!(NodeId::from(old), NodeId::from(new));
     assert!(gui.get_widget(old).is_none());
     assert!(gui.get_widget(new).is_some());
@@ -515,11 +515,23 @@ fn insert_child_at_index() {
     let [a, b, c] = [node(&mut gui), node(&mut gui), node(&mut gui)];
     gui.add_child(parent, a);
     gui.insert_child(parent, 0, b);
-    gui.insert_child(parent, 99, c);
+    gui.insert_child(parent, 2, c);
     assert_eq!(children_of(&gui, parent), [b, a, c]);
     // Moving a child counts the index without it.
     gui.insert_child(parent, 1, b);
     assert_eq!(children_of(&gui, parent), [a, b, c]);
+    gui.insert_child(parent, 2, a);
+    assert_eq!(children_of(&gui, parent), [b, c, a]);
+}
+
+#[test]
+#[should_panic(expected = "child index 3 is out of range")]
+fn insert_child_past_the_end_panics() {
+    let mut gui = test_gui();
+    let parent = node(&mut gui);
+    let [a, b] = [node(&mut gui), node(&mut gui)];
+    gui.add_child(parent, a);
+    gui.insert_child(parent, 3, b);
 }
 
 #[test]

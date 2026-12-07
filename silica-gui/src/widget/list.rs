@@ -316,13 +316,16 @@ impl<T: 'static, M: 'static> WidgetId<ListView<T, M>> {
         renumber(gui, &parts.state, index + 1);
     }
     /// Removes and returns the item at `index`, moving the items after it back, without calling the handler. The
-    /// selection stays on the other items. `None` if there is no item at `index` or the list has been deleted.
+    /// selection stays on the other items. `None` if the list has been deleted.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `index` is out of range.
     pub fn remove(&self, gui: &mut Gui, index: usize) -> Option<T> {
         let parts = self.parts(gui)?;
         let list = gui.get_widget_mut(*self)?;
-        if index >= list.items.len() {
-            return None;
-        }
+        let len = list.items.len();
+        assert!(index < len, "list index {index} is out of range for {len} items");
         let item = list.items.remove(index);
         let row = {
             let mut state = parts.state.borrow_mut();
@@ -345,15 +348,19 @@ impl<T: 'static, M: 'static> WidgetId<ListView<T, M>> {
         renumber(gui, &parts.state, index);
         Some(item)
     }
-    /// Replaces the item at `index`, building its row's content again. Its selection stays. Does nothing if there is
-    /// no item at `index` or the list has been deleted.
+    /// Replaces the item at `index`, building its row's content again. Its selection stays. Does nothing if the list
+    /// has been deleted.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `index` is out of range.
     pub fn set_item(&self, gui: &mut Gui, index: usize, item: T) {
         let Some(parts) = self.parts(gui) else {
             return;
         };
-        let Some(row) = parts.state.borrow().rows.get(index).copied() else {
-            return;
-        };
+        let len = self.len(gui);
+        assert!(index < len, "list index {index} is out of range for {len} items");
+        let row = parts.state.borrow().rows[index];
         for child in gui.children(row).to_vec() {
             gui.delete(child);
         }
@@ -418,7 +425,7 @@ impl<T: 'static, M: 'static> WidgetId<ListView<T, M>> {
 }
 impl<T: 'static> WidgetId<ListView<T, SingleSelection>> {
     /// The index of the selected item, or `None` if nothing is selected or the list has been deleted.
-    pub fn selected(&self, gui: &Gui) -> Option<usize> {
+    pub fn selected_index(&self, gui: &Gui) -> Option<usize> {
         gui.get_widget(*self)?.state.borrow().selection().first().copied()
     }
     /// Selects the item at `index`, or nothing, without calling the handler. Does nothing if the list has been
@@ -427,13 +434,13 @@ impl<T: 'static> WidgetId<ListView<T, SingleSelection>> {
     /// # Panics
     ///
     /// Panics if `index` is out of range.
-    pub fn set_selected(&self, gui: &mut Gui, index: Option<usize>) {
+    pub fn set_selected_index(&self, gui: &mut Gui, index: Option<usize>) {
         self.select(gui, index);
     }
 }
 impl<T: 'static> WidgetId<ListView<T, MultipleSelection>> {
     /// The indices of the selected items, in order. Empty if the list has been deleted.
-    pub fn selected(&self, gui: &Gui) -> Vec<usize> {
+    pub fn selected_indices(&self, gui: &Gui) -> Vec<usize> {
         gui.get_widget(*self)
             .map(|list| list.state.borrow().selection())
             .unwrap_or_default()
@@ -444,8 +451,42 @@ impl<T: 'static> WidgetId<ListView<T, MultipleSelection>> {
     /// # Panics
     ///
     /// Panics if an index is out of range.
-    pub fn set_selected(&self, gui: &mut Gui, indices: impl IntoIterator<Item = usize>) {
+    pub fn set_selected_indices(&self, gui: &mut Gui, indices: impl IntoIterator<Item = usize>) {
         self.select(gui, indices);
+    }
+    /// Whether the item at `index` is selected. `false` if the list has been deleted.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `index` is out of range.
+    pub fn is_index_selected(&self, gui: &Gui, index: usize) -> bool {
+        let Some(list) = gui.get_widget(*self) else {
+            return false;
+        };
+        let state = list.state.borrow();
+        let len = state.len();
+        assert!(index < len, "list index {index} is out of range for {len} items");
+        state.selected[index]
+    }
+    /// Selects the item at `index`, or deselects it, leaving the others as they are, without calling the handler. Does
+    /// nothing if the list has been deleted.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `index` is out of range.
+    pub fn set_index_selected(&self, gui: &mut Gui, index: usize, selected: bool) {
+        let Some(list) = gui.get_widget_mut(*self) else {
+            return;
+        };
+        let mut state = list.state.borrow_mut();
+        let len = state.len();
+        assert!(index < len, "list index {index} is out of range for {len} items");
+        state.selected[index] = selected;
+        if selected {
+            // Shift+click and the arrow keys go on from the item selected last, as after a click.
+            state.current = Some(index);
+            state.anchor = Some(index);
+        }
     }
 }
 
@@ -636,7 +677,7 @@ impl Widget for ListContent {
 /// # use silica_gui::*;
 /// # fn example(gui: &mut Gui) -> WidgetId<ListView<String>> {
 /// ListView::builder("Fruit", |gui, fruit: &String| {
-///     Label::create(gui, fruit).into()
+///     Label::builder(fruit).build(gui).into()
 /// })
 /// .items(["Apple", "Banana", "Cherry"].map(String::from))
 /// .modify_style(|style| style.grow = true)
@@ -779,7 +820,7 @@ impl<T: 'static, M: 'static> ListViewBuilder<T, M> {
 }
 impl<T: 'static> ListViewBuilder<T, SingleSelection> {
     /// Selects the item at `index` at first. The default is none.
-    pub fn selected(mut self, index: usize) -> Self {
+    pub fn selected_index(mut self, index: usize) -> Self {
         self.selected = vec![index];
         self
     }
@@ -802,7 +843,7 @@ impl<T: 'static> ListViewBuilder<T, SingleSelection> {
 }
 impl<T: 'static> ListViewBuilder<T, MultipleSelection> {
     /// Selects the items at `indices` at first. The default is none.
-    pub fn selected(mut self, indices: impl IntoIterator<Item = usize>) -> Self {
+    pub fn selected_indices(mut self, indices: impl IntoIterator<Item = usize>) -> Self {
         self.selected = indices.into_iter().collect();
         self
     }

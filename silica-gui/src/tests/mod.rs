@@ -288,7 +288,7 @@ pub(crate) fn take_names(log: &Log) -> Vec<&'static str> {
 #[test]
 fn gui_without_device() {
     let mut gui = test_gui();
-    let label = Label::create(&mut gui, "Hello");
+    let label = Label::builder("Hello").build(&mut gui);
     let root = Gui::node_builder().child(label).build(&mut gui);
     gui.set_root(root);
     gui.layout();
@@ -300,10 +300,7 @@ fn gui_without_device() {
 #[test]
 fn label_draws_text_wrapped_as_measured() {
     let mut gui = test_gui();
-    let label = Label::create(
-        &mut gui,
-        "Several words that wrap onto more than one line at this width",
-    );
+    let label = Label::builder("Several words that wrap onto more than one line at this width").build(&mut gui);
     let root = Gui::node_builder()
         .modify_style(|style| {
             style.cross_align = Align::Start;
@@ -334,8 +331,8 @@ fn scale_factor_change_requests_layout() {
 #[test]
 fn widgets_scale_with_the_gui() {
     let mut gui = test_gui();
-    let label = Label::create(&mut gui, "Hello");
-    let button = Button::create(&mut gui, "OK", |_| {});
+    let label = Label::builder("Hello").build(&mut gui);
+    let button = Button::builder("OK").build(&mut gui, |_| {});
     let root = Gui::node_builder()
         .modify_style(|style| {
             style.direction = Direction::Column;
@@ -382,7 +379,7 @@ fn zero_scale_factor_panics() {
 #[test]
 fn set_theme_lays_out_again() {
     let mut gui = test_gui();
-    let label = Label::create(&mut gui, "Hello");
+    let label = Label::builder("Hello").build(&mut gui);
     let field = TextField::builder("Name").text("Ada").build(&mut gui, |_, _| {});
     let root = Gui::node_builder()
         .modify_style(|style| {

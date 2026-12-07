@@ -52,8 +52,8 @@ fn column(gui: &mut Gui, children: &[NodeId]) -> NodeId {
 #[test]
 fn widgets_report_roles_names_and_state() {
     let mut gui = test_gui();
-    let label = Label::create(&mut gui, "Settings");
-    let save = Button::create(&mut gui, "Save", |_| {});
+    let label = Label::builder("Settings").build(&mut gui);
+    let save = Button::builder("Save").build(&mut gui, |_| {});
     let alignment = SegmentedControl::builder("Alignment", [(0, "Left"), (1, "Right")])
         .selected_index(1)
         .build(&mut gui, |_, _| {});
@@ -131,10 +131,10 @@ fn widgets_report_roles_names_and_state() {
 #[test]
 fn tree_follows_focus_visibility_and_popups() {
     let mut gui = test_gui();
-    let a = Button::create(&mut gui, "A", |_| {});
-    let hidden = Button::create(&mut gui, "Hidden", |_| {});
+    let a = Button::builder("A").build(&mut gui, |_| {});
+    let hidden = Button::builder("Hidden").build(&mut gui, |_| {});
     gui.modify_style(hidden, |style| style.visibility = Visibility::Collapsed);
-    let popup = Label::create(&mut gui, "Popup");
+    let popup = Label::builder("Popup").build(&mut gui);
     column(&mut gui, &[a.into(), hidden.into()]);
     gui.add_popup(popup, PhysicalPoint::new(100, 100), false);
     gui.set_focus(a);
@@ -157,7 +157,7 @@ fn bounds_follow_scrolling() {
         min_size: Size::new(10, 1000),
         ..Default::default()
     });
-    let last = Label::create(&mut gui, "Last");
+    let last = Label::builder("Last").build(&mut gui);
     let size = Size::new(200, 100);
     let container = ScrollArea::builder()
         .modify_style(|style| {
@@ -191,7 +191,7 @@ fn actions_do_what_the_widgets_do() {
     let clicks = Rc::new(Cell::new(0));
     let button = {
         let clicks = clicks.clone();
-        Button::create(&mut gui, "OK", move |_| clicks.set(clicks.get() + 1))
+        Button::builder("OK").build(&mut gui, move |_| clicks.set(clicks.get() + 1))
     };
     let checkbox = Button::checkbox_builder("Check").build(&mut gui, |_, _| {});
     let values = Rc::new(RefCell::new(Vec::new()));

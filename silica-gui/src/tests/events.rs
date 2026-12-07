@@ -23,7 +23,7 @@ fn handlers_run_only_on_execute() {
     let clicks = Rc::new(Cell::new(0));
     let button = {
         let clicks = clicks.clone();
-        Button::create(&mut gui, "OK", move |_| clicks.set(clicks.get() + 1))
+        Button::builder("OK").build(&mut gui, move |_| clicks.set(clicks.get() + 1))
     };
     gui.set_root(button);
     gui.layout();
@@ -134,8 +134,8 @@ fn context_names_the_raising_widget() {
 #[test]
 fn queue_from_sets_the_raising_widget() {
     let mut gui = test_gui();
-    let a = Button::create(&mut gui, "A", |_| {});
-    let b = Button::create(&mut gui, "B", |_| {});
+    let a = Button::builder("A").build(&mut gui, |_| {});
+    let b = Button::builder("B").build(&mut gui, |_| {});
     let seen = Rc::new(RefCell::new(Vec::new()));
     let event = {
         let seen = seen.clone();
@@ -151,7 +151,7 @@ fn queue_from_sets_the_raising_widget() {
 #[test]
 fn handlers_raise_events_from_their_widget() {
     let mut gui = test_gui();
-    let button = Button::create(&mut gui, "A", |_| {});
+    let button = Button::builder("A").build(&mut gui, |_| {});
     let seen = Rc::new(Cell::new(None));
     let second = {
         let seen = seen.clone();
@@ -175,7 +175,7 @@ fn widget_events_need_a_source() {
 #[should_panic(expected = "queued an event raised by a")]
 fn widgets_only_raise_their_own_events() {
     let mut gui = test_gui();
-    let button = Button::create(&mut gui, "A", |_| {});
+    let button = Button::builder("A").build(&mut gui, |_| {});
     let slider_event = EventFn::new(|_: EventContext<Slider>, _: f32| {});
     let mut executor = EventExecutor::new();
     executor.queue_from(
@@ -189,8 +189,8 @@ fn widgets_only_raise_their_own_events() {
 #[test]
 fn handlers_change_the_gui() {
     let mut gui = test_gui();
-    let label = Label::create(&mut gui, "Before");
-    let button = Button::create(&mut gui, "Go", move |mut context| {
+    let label = Label::builder("Before").build(&mut gui);
+    let button = Button::builder("Go").build(&mut gui, move |mut context| {
         label.set_text(context.gui(), "After");
     });
     let root = Gui::node_builder().child(label).child(button).build(&mut gui);
@@ -206,7 +206,7 @@ fn handlers_change_the_gui() {
 #[test]
 fn widgets_request_redraw_during_input() {
     let mut gui = test_gui();
-    let button = Button::create(&mut gui, "OK", |_| {});
+    let button = Button::builder("OK").build(&mut gui, |_| {});
     gui.set_root(button);
     gui.layout();
     let center = gui.get_area(button).unwrap().content_rect.center();
@@ -316,12 +316,16 @@ fn segmented_control_toggles_each_segment() {
     click(&mut gui, segments[0]);
     click(&mut gui, segments[1]);
     assert_eq!(*toggles.borrow(), [("bold", true), ("italic", false)]);
-    assert!(control.is_selected(&gui, 0));
-    assert!(!control.is_selected(&gui, 1));
+    assert!(control.is_index_selected(&gui, 0));
+    assert!(!control.is_index_selected(&gui, 1));
     assert_eq!(control.values(&gui), ["bold"]);
     // Selecting from the app doesn't call the handler.
     control.set_value_selected(&mut gui, &"italic", true);
     assert_eq!(control.values(&gui), ["bold", "italic"]);
+    control.set_index_selected(&mut gui, 0, false);
+    assert_eq!(control.selected_indices(&gui), [1]);
+    control.set_selected_indices(&mut gui, [0]);
+    assert_eq!(control.values(&gui), ["bold"]);
     assert_eq!(toggles.borrow().len(), 2);
 }
 
@@ -357,9 +361,9 @@ fn tab_view_switches_pages() {
     let tabs = gui.children(gui.children(view)[1]).to_vec();
     click(&mut gui, tabs[1]);
     assert!(!visible(&gui, small) && visible(&gui, large));
-    assert_eq!(view.selected(&gui), Some(1));
+    assert_eq!(view.selected_index(&gui), Some(1));
     assert_eq!(gui.get_area(panel).unwrap().content_rect.size, panel_size);
-    view.set_selected(&mut gui, 0);
+    view.set_selected_index(&mut gui, 0);
     assert!(visible(&gui, small) && !visible(&gui, large));
 }
 
@@ -367,7 +371,7 @@ fn tab_view_switches_pages() {
 fn tab_view_with_shared_content_calls_its_handler() {
     let mut gui = test_gui();
     let selected = Rc::new(Cell::new(None));
-    let content = Label::create(&mut gui, "Content");
+    let content = Label::builder("Content").build(&mut gui);
     let view = {
         let selected = selected.clone();
         TabView::event_builder(content)
@@ -381,7 +385,7 @@ fn tab_view_with_shared_content_calls_its_handler() {
     let tabs = gui.children(gui.children(view)[1]).to_vec();
     click(&mut gui, tabs[1]);
     assert_eq!(selected.get(), Some((view, 1)));
-    assert_eq!(view.selected(&gui), Some(1));
+    assert_eq!(view.selected_index(&gui), Some(1));
     // The content is shared, and stays visible.
     assert_eq!(gui.get_style(content).unwrap().visibility, Visibility::Visible);
 }
@@ -408,7 +412,7 @@ fn handlers_request_redraw() {
 fn widget_setters_request_redraw() {
     // Changing a widget outside input, from app code or a handler, needs no explicit request.
     let mut gui = test_gui();
-    let button = Button::create(&mut gui, "OK", |_| {});
+    let button = Button::builder("OK").build(&mut gui, |_| {});
     gui.set_root(button);
     draw(&mut gui);
     gui.set_enabled(button, false);
@@ -419,7 +423,7 @@ fn widget_setters_request_redraw() {
 #[test]
 fn label_setters_request_layout() {
     let mut gui = test_gui();
-    let label = Label::create(&mut gui, "Short");
+    let label = Label::builder("Short").build(&mut gui);
     gui.set_root(label);
     draw(&mut gui);
     label.set_text(&mut gui, "Much longer text");
@@ -451,7 +455,7 @@ fn widgets_request_layout_during_input() {
 #[test]
 fn popups_request_redraw() {
     let mut gui = test_gui();
-    let popup = Label::create(&mut gui, "Popup");
+    let popup = Label::builder("Popup").build(&mut gui);
     draw(&mut gui);
     gui.add_popup(popup, PhysicalPoint::origin(), false);
     assert!(gui.needs_redraw());
@@ -496,7 +500,7 @@ fn click_outside_dropdown_menu_closes_it() {
     let clicks = Rc::new(Cell::new(0));
     let button = {
         let clicks = clicks.clone();
-        Button::create(&mut gui, "Other", move |_| clicks.set(clicks.get() + 1))
+        Button::builder("Other").build(&mut gui, move |_| clicks.set(clicks.get() + 1))
     };
     let root = Gui::node_builder()
         .modify_style(|style| {

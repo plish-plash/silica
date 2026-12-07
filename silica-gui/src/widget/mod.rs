@@ -37,9 +37,9 @@ pub trait Upcast {
 
 /// The behavior of a node: its intrinsic size, its response to input and how it draws.
 ///
-/// Only [`draw`](Self::draw) is required. A widget is usually created by a builder or a `create` function that returns
-/// a [`WidgetId`], and changed through methods on that `WidgetId` that take `&mut Gui`. Widgets should draw through the
-/// theme rather than with literal colors (see ARCHITECTURE.md, Custom widgets). The `custom_widget` example of
+/// Only [`draw`](Self::draw) is required. A widget is created by a builder that returns a [`WidgetId`], and changed
+/// through methods on that `WidgetId` that take `&mut Gui`. Widgets should draw through the theme rather than with
+/// literal colors (see ARCHITECTURE.md, Custom widgets). The `custom_widget` example of
 /// `silica-app` is a step-by-step guide to writing one.
 #[allow(unused)]
 pub trait Widget: Upcast + 'static {
@@ -211,7 +211,7 @@ impl LayoutWidget for Box<dyn Widget> {
 
 /// A thin line between groups of widgets, drawn in a solid color over its whole content area.
 ///
-/// Create one with [`Separator::create`], or with [`Separator::builder`] for another color.
+/// Create one with [`Separator::builder`].
 pub struct Separator(ColorRole);
 
 impl Separator {
@@ -222,10 +222,6 @@ impl Separator {
             node: Gui::node_builder().metric_style(MetricStyle::square(MetricRole::SEPARATOR_WIDTH)),
             color: ColorRole::SEPARATOR,
         }
-    }
-    /// Creates a detached separator in [`ColorRole::SEPARATOR`]. A shortcut for `Separator::builder().build(gui)`.
-    pub fn create(gui: &mut Gui) -> WidgetId<Self> {
-        Self::builder().build(gui)
     }
 }
 

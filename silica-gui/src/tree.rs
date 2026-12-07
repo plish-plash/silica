@@ -77,9 +77,10 @@ impl Gui {
         }
         widget
     }
-    /// Creates a detached node holding `widget`.
+    /// Creates a detached node holding `widget`. Builders use this, and then add the node's surface, metric style and
+    /// name.
     #[must_use]
-    pub fn create_widget<W: Widget>(&mut self, style: Style, widget: W) -> WidgetId<W> {
+    pub(crate) fn create_widget<W: Widget>(&mut self, style: Style, widget: W) -> WidgetId<W> {
         WidgetId(self.nodes.insert(Node::new(style, Some(Box::new(widget)))), PhantomData)
     }
     /// A builder for a container node, or for the node of a custom widget, with the default style and no children.
@@ -87,9 +88,9 @@ impl Gui {
     pub fn node_builder() -> NodeBuilder {
         NodeBuilder::new()
     }
-    /// Creates a detached container node.
+    /// Creates a detached container node. Builders use this.
     #[must_use]
-    pub fn create_node(&mut self, style: Style) -> NodeId {
+    pub(crate) fn create_node(&mut self, style: Style) -> NodeId {
         self.nodes.insert(Node::new(style, None))
     }
     /// Gives a new node its children. Builders use this.
@@ -158,22 +159,31 @@ impl Gui {
     ///
     /// Panics if `child` is `parent` or one of its ancestors, since that would make a cycle.
     pub fn add_child(&mut self, parent: impl Into<NodeId>, child: impl Into<NodeId>) {
-        self.insert_child(parent, usize::MAX, child);
+        self.attach(parent.into(), None, child.into());
     }
-    /// Inserts `child` among `parent`'s children at `index`, or last if `index` is past the end. If `child` already has
-    /// a parent, it is moved; `index` counts the children without it.
+    /// Inserts `child` among `parent`'s children at `index`. If `child` already has a parent, it is moved; `index`
+    /// counts the children without it.
     ///
     /// Does nothing if either node has been deleted.
     ///
     /// # Panics
     ///
-    /// Panics if `child` is `parent` or one of its ancestors, since that would make a cycle.
+    /// Panics if `index` is greater than the number of children, or if `child` is `parent` or one of its ancestors,
+    /// since that would make a cycle.
     pub fn insert_child(&mut self, parent: impl Into<NodeId>, index: usize, child: impl Into<NodeId>) {
-        let parent = parent.into();
-        let child = child.into();
+        self.attach(parent.into(), Some(index), child.into());
+    }
+    /// Attaches `child` to `parent` at `index`, or last for `None`. See [`insert_child`](Self::insert_child).
+    fn attach(&mut self, parent: NodeId, index: Option<usize>, child: NodeId) {
         if !self.nodes.contains_key(parent) || !self.nodes.contains_key(child) {
             return;
         }
+        let count = self.children(parent).iter().filter(|c| **c != child).count();
+        let index = index.unwrap_or(count);
+        assert!(
+            index <= count,
+            "child index {index} is out of range for {parent:?}, which has {count} other children"
+        );
         let mut ancestor = Some(parent);
         while let Some(node) = ancestor {
             assert!(
@@ -189,7 +199,7 @@ impl Gui {
         }
         self.parents.insert(child, parent);
         let siblings = self.children.entry(parent).unwrap().or_default();
-        siblings.insert(index.min(siblings.len()), child);
+        siblings.insert(index, child);
         self.needs_layout = true;
         self.forget_hidden_nodes();
     }

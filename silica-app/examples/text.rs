@@ -25,7 +25,7 @@ fn build_gui(gui: &mut Gui) -> NodeId {
     let scripts = Label::builder(SCRIPTS).font(FontRole::HEADING).build(gui);
     // Vertically, the scroll area measures its content unbounded, so the label can be as tall as its text. The text
     // wraps to the window's width.
-    let label = Label::create(gui, include_str!("ipsum.txt"));
+    let label = Label::builder(include_str!("ipsum.txt")).build(gui);
     // The builder returns a container holding the scroll area and its scrollbar. It is the root, so it fills the
     // window.
     // The scroll area's frame is a panel, so its content is spaced like a panel's.

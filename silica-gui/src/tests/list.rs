@@ -1,7 +1,10 @@
 //! List views: selecting with the pointer and the keyboard, activating, grids, changing the items, scrolling to the
 //! current item, and what assistive technology reads.
 
-use std::{cell::RefCell, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
 
 use super::*;
 use crate::accessibility::{access_id, accesskit::Role};
@@ -14,7 +17,7 @@ fn names(count: usize) -> Vec<String> {
 /// A row builder for a list of names: a label. It takes `&String`, the `&T` of a `ListView<String>`.
 #[allow(clippy::ptr_arg)]
 fn label_row(gui: &mut Gui, name: &String) -> NodeId {
-    Label::create(gui, name).into()
+    Label::builder(name).build(gui).into()
 }
 
 /// `list` as the root of a laid-out GUI, `width` by `height` logical pixels.
@@ -58,10 +61,10 @@ fn single_selection_follows_clicks_and_keys() {
             .build(&mut gui, move |_, index| selected.borrow_mut().push(index))
     };
     show(&mut gui, list, 200, 300);
-    assert_eq!(list.selected(&gui), None);
+    assert_eq!(list.selected_index(&gui), None);
     let target = row(&gui, list, 2);
     click(&mut gui, target);
-    assert_eq!(list.selected(&gui), Some(2));
+    assert_eq!(list.selected_index(&gui), Some(2));
     // A click focuses the list, and the keys move the selection from there.
     send(&mut gui, tap(Key::ArrowDown));
     send(&mut gui, tap(Key::End));
@@ -77,8 +80,8 @@ fn single_selection_follows_clicks_and_keys() {
     }
     assert_eq!(*activated.borrow(), [3, 1]);
     // Selecting from the app doesn't call the handler.
-    list.set_selected(&mut gui, Some(0));
-    assert_eq!(list.selected(&gui), Some(0));
+    list.set_selected_index(&mut gui, Some(0));
+    assert_eq!(list.selected_index(&gui), Some(0));
     assert_eq!(selected.borrow().len(), 5);
 }
 
@@ -106,14 +109,39 @@ fn multiple_selection_with_modifiers() {
     assert_eq!(*selections.borrow(), [vec![1], vec![1, 3], vec![3, 4, 5]]);
     // Shift with an arrow key extends from the anchor; Space adds or removes the current item; Command+A selects all.
     send(&mut gui, key(Modifiers::SHIFT, Key::ArrowUp));
-    assert_eq!(list.selected(&gui), [3, 4]);
+    assert_eq!(list.selected_indices(&gui), [3, 4]);
     // Command with an arrow key moves without selecting: from 4, past the selected 3, to 2.
     send(&mut gui, key(Modifiers::COMMAND, Key::ArrowUp));
     send(&mut gui, key(Modifiers::COMMAND, Key::ArrowUp));
     send(&mut gui, tap(Key::Space));
-    assert_eq!(list.selected(&gui), [2, 3, 4]);
+    assert_eq!(list.selected_indices(&gui), [2, 3, 4]);
     send(&mut gui, key(Modifiers::COMMAND, Key::A));
-    assert_eq!(list.selected(&gui), [0, 1, 2, 3, 4, 5]);
+    assert_eq!(list.selected_indices(&gui), [0, 1, 2, 3, 4, 5]);
+}
+
+#[test]
+fn multiple_selection_set_one_item_at_a_time() {
+    let mut gui = test_gui();
+    let calls = Rc::new(Cell::new(0));
+    let list = {
+        let calls = calls.clone();
+        ListView::multiple_builder("Items", label_row)
+            .items(names(4))
+            .selected_indices([0])
+            .build(&mut gui, move |_, _| calls.set(calls.get() + 1))
+    };
+    show(&mut gui, list, 200, 300);
+    // Selecting one item leaves the others as they are, and doesn't call the handler.
+    list.set_index_selected(&mut gui, 2, true);
+    assert!(list.is_index_selected(&gui, 0) && list.is_index_selected(&gui, 2));
+    list.set_index_selected(&mut gui, 0, false);
+    assert_eq!(list.selected_indices(&gui), [2]);
+    assert_eq!(calls.get(), 0);
+    // Shift+Down goes on from the item selected last.
+    let content = gui.get_widget(list).unwrap().content();
+    gui.set_focus(content);
+    send(&mut gui, key(Modifiers::SHIFT, Key::ArrowDown));
+    assert_eq!(list.selected_indices(&gui), [2, 3]);
 }
 
 #[test]
@@ -129,7 +157,7 @@ fn modifiers_apply_only_while_held() {
     hold(&mut gui, Modifiers::NONE);
     // Shift was released before the click, so it selects only the item clicked.
     click(&mut gui, last);
-    assert_eq!(list.selected(&gui), [3]);
+    assert_eq!(list.selected_indices(&gui), [3]);
 }
 
 #[test]
@@ -151,12 +179,12 @@ fn grid_keys_move_in_two_dimensions() {
     let target = row(&gui, list, 0);
     click(&mut gui, target);
     send(&mut gui, tap(Key::ArrowRight));
-    assert_eq!(list.selected(&gui), Some(1));
+    assert_eq!(list.selected_index(&gui), Some(1));
     // Down goes to the item below, in the next row.
     send(&mut gui, tap(Key::ArrowDown));
-    assert_eq!(list.selected(&gui), Some(1 + per_row));
+    assert_eq!(list.selected_index(&gui), Some(1 + per_row));
     send(&mut gui, tap(Key::ArrowLeft));
-    assert_eq!(list.selected(&gui), Some(per_row));
+    assert_eq!(list.selected_index(&gui), Some(per_row));
 }
 
 #[test]
@@ -164,19 +192,19 @@ fn changing_items_keeps_the_selection_on_them() {
     let mut gui = test_gui();
     let list = ListView::multiple_builder("Items", label_row)
         .items(names(4))
-        .selected([1, 3])
+        .selected_indices([1, 3])
         .build(&mut gui, |_, _| {});
     show(&mut gui, list, 200, 300);
     list.insert(&mut gui, 0, "New".to_string());
-    assert_eq!(list.selected(&gui), [2, 4]);
+    assert_eq!(list.selected_indices(&gui), [2, 4]);
     assert_eq!(list.item(&gui, 0).as_deref(), Some("New"));
     assert_eq!(list.remove(&mut gui, 2).as_deref(), Some("Item 1"));
-    assert_eq!(list.selected(&gui), [3]);
+    assert_eq!(list.selected_indices(&gui), [3]);
     // Clicks after the change find the right item.
     gui.layout();
     let target = row(&gui, list, 1);
     click(&mut gui, target);
-    assert_eq!(list.selected(&gui), [1]);
+    assert_eq!(list.selected_indices(&gui), [1]);
     list.set_item(&mut gui, 1, "Changed".to_string());
     let label = gui.children(row(&gui, list, 1))[0];
     assert_eq!(
@@ -186,7 +214,7 @@ fn changing_items_keeps_the_selection_on_them() {
         "Changed"
     );
     list.set_items(&mut gui, names(2));
-    assert_eq!((list.len(&gui), list.selected(&gui)), (2, vec![]));
+    assert_eq!((list.len(&gui), list.selected_indices(&gui)), (2, vec![]));
 }
 
 #[test]
@@ -206,7 +234,7 @@ fn moving_to_an_item_scrolls_it_into_view() {
     assert_eq!(area.scroll(&gui, Axis::Vertical), 1.0);
     // Page Up moves up by about the list's height.
     send(&mut gui, tap(Key::PageUp));
-    let selected = list.selected(&gui).unwrap();
+    let selected = list.selected_index(&gui).unwrap();
     assert!(selected < 39 && selected > 20, "{selected}");
 }
 
@@ -215,7 +243,7 @@ fn assistive_technology_sees_a_list_box() {
     let mut gui = test_gui();
     let list = ListView::multiple_builder("Items", label_row)
         .items(names(3))
-        .selected([1])
+        .selected_indices([1])
         .build(&mut gui, |_, _| {});
     show(&mut gui, list, 200, 300);
     let content = gui.get_widget(list).unwrap().content();
@@ -235,4 +263,14 @@ fn assistive_technology_sees_a_list_box() {
         (option.role(), option.label(), option.is_selected()),
         (Role::ListBoxOption, Some("Item 1"), Some(true))
     );
+}
+
+#[test]
+#[should_panic(expected = "list index 3 is out of range for 3 items")]
+fn removing_past_the_end_panics() {
+    let mut gui = test_gui();
+    let list = ListView::builder("Items", label_row)
+        .items(names(3))
+        .build(&mut gui, |_, _| {});
+    list.remove(&mut gui, 3);
 }

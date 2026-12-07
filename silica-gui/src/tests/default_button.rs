@@ -9,7 +9,7 @@ fn counting_button(gui: &mut Gui, label: &str) -> (WidgetId<Button>, Rc<Cell<u32
     let clicks = Rc::new(Cell::new(0));
     let button = {
         let clicks = clicks.clone();
-        Button::create(gui, label, move |_| clicks.set(clicks.get() + 1))
+        Button::builder(label).build(gui, move |_| clicks.set(clicks.get() + 1))
     };
     (button, clicks)
 }

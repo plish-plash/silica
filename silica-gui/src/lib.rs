@@ -37,7 +37,7 @@
 //! use silica_gui::*;
 //!
 //! fn build_gui(gui: &mut Gui) -> NodeId {
-//!     let status = Label::create(gui, "Not saved yet");
+//!     let status = Label::builder("Not saved yet").build(gui);
 //!     let save =
 //!         Button::builder("Save")
 //!             .role(ButtonRole::CONFIRM)
@@ -204,8 +204,8 @@ struct Popup {
 ///
 /// # Building the tree
 ///
-/// Create nodes with builders or with [`create_node`](Self::create_node) and [`create_widget`](Self::create_widget).
-/// New nodes are detached: they belong to no parent until [`add_child`](Self::add_child) (or a builder's `child` or
+/// Create nodes with builders: each widget's (such as [`Label::builder`]), [`Gui::node_builder`] for containers, and
+/// [`NodeBuilder::build_widget`] for custom widgets. New nodes are detached: they belong to no parent until [`add_child`](Self::add_child) (or a builder's `child` or
 /// `parent`) attaches them. Make the top node the root with [`set_root`](Self::set_root).
 ///
 /// A node removed with [`remove_child`](Self::remove_child) is detached, not destroyed, and may be attached again later

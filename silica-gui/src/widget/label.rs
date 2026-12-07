@@ -61,7 +61,7 @@ impl Builder for LabelBuilder<'_> {
 ///
 /// The text wraps to the width its node is given. The label's measured size is the size of its text.
 ///
-/// Create one with [`Label::builder`], or with [`create`](Self::create) for body text.
+/// Create one with [`Label::builder`].
 pub struct Label {
     font_system: FontSystem,
     text: TextLayout,
@@ -90,10 +90,6 @@ impl Label {
             color: None,
         }
     }
-    /// Creates a detached label in [`FontRole::BODY`]. A shortcut for `Label::builder(text).build(gui)`.
-    pub fn create(gui: &mut Gui, text: &str) -> WidgetId<Self> {
-        Self::builder(text).build(gui)
-    }
 
     /// The size of the text as it will be drawn, after the last layout.
     #[cfg(test)]
@@ -112,10 +108,13 @@ impl Label {
     pub fn set_text(&mut self, text: &str) {
         self.text.set_text(text);
     }
-    /// Replaces the text and its color. `None` uses the foreground color.
-    pub fn set_text_and_color(&mut self, text: &str, color: Option<ColorRole>) {
-        self.color = color;
-        self.set_text(text);
+    /// The color role the text is drawn in, or `None` for the foreground color where it is drawn.
+    pub fn color(&self) -> Option<ColorRole> {
+        self.color
+    }
+    /// Draws the text in the color the theme gives `role`, or with `None`, in the foreground color where it is drawn.
+    pub fn set_color(&mut self, role: Option<ColorRole>) {
+        self.color = role;
     }
     /// Replaces the text with spans that each have a style of their own: a weight, italic or a color role. The rest
     /// of the text has the label's font role and color.
@@ -169,11 +168,16 @@ impl WidgetId<Label> {
             gui.request_layout(*self);
         }
     }
-    /// Replaces the text and its color. Does nothing if the label has been deleted. See [`set_text`](Self::set_text).
-    pub fn set_text_and_color(&self, gui: &mut Gui, text: &str, color: Option<ColorRole>) {
+    /// The color role the text is drawn in, or `None` for the foreground color where it is drawn. `None` too if the
+    /// label has been deleted.
+    pub fn color(&self, gui: &Gui) -> Option<ColorRole> {
+        gui.get_widget(*self).and_then(|label| label.color())
+    }
+    /// Draws the text in the color the theme gives `role`, or with `None`, in the foreground color where it is drawn,
+    /// as [`LabelBuilder::color`] does. Does nothing if the label has been deleted.
+    pub fn set_color(&self, gui: &mut Gui, role: Option<ColorRole>) {
         if let Some(label) = gui.get_widget_mut(*self) {
-            label.set_text_and_color(text, color);
-            gui.request_layout(*self);
+            label.set_color(role);
         }
     }
     /// Replaces the text with styled spans. Does nothing if the label has been deleted. See

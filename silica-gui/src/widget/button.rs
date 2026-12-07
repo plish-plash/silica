@@ -464,8 +464,7 @@ impl ButtonBuilder<MenuItem> {
 /// A push button or check box, or a tab, segment or menu item inside another widget.
 ///
 /// Create one with one of the builders ([`builder`](Self::builder), [`checkbox_builder`](Self::checkbox_builder),
-/// [`content_builder`](Self::content_builder); see [`ButtonBuilder`]), or with [`create`](Self::create). Its content
-/// (usually a label) is its children. It is activated when the primary button is released over it, having been pressed
+/// [`content_builder`](Self::content_builder); see [`ButtonBuilder`]). Its content (usually a label) is its children. It is activated when the primary button is released over it, having been pressed
 /// over it, or when its shortcut is pressed.
 ///
 /// The type parameter is the kind of button, as on [`ButtonBuilder`], so each kind's handle has only its own methods: a
@@ -475,7 +474,7 @@ impl ButtonBuilder<MenuItem> {
 /// ```compile_fail,E0599
 /// # use silica_gui::*;
 /// # fn example(gui: &mut Gui) {
-/// let button = Button::create(gui, "Bold", |_| {});
+/// let button = Button::builder("Bold").build(gui, |_| {});
 /// button.set_toggled(gui, true);
 /// # }
 /// ```
@@ -576,14 +575,6 @@ impl Button {
     /// A builder for a menu item with a text `label`, for a menu.
     pub(crate) fn menu_item_builder(label: &str) -> ButtonBuilder<MenuItem> {
         ButtonBuilder::new(ButtonKind::MenuItem, Some(label), None)
-    }
-    /// Creates a detached push button with a text label. A shortcut for `Button::builder(label).build(gui,
-    /// on_clicked)`.
-    pub fn create<F>(gui: &mut Gui, label: &str, on_clicked: F) -> WidgetId<Self>
-    where
-        F: Fn(EventContext<Button>) + 'static,
-    {
-        Button::builder(label).build(gui, on_clicked)
     }
     /// Whether the button can be a window's default button: its role isn't destructive.
     pub(crate) fn can_be_default(&self) -> bool {

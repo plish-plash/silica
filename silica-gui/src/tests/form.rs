@@ -14,7 +14,7 @@ fn labels_are_the_controls_names_and_controls_line_up() {
     let mut gui = test_gui();
     let field = TextField::builder("Display name").build(&mut gui, |_, _| {});
     let slider = Slider::builder("Volume", 0.0..=1.0).build(&mut gui, |_, _| {});
-    let value = Label::create(&mut gui, "50%");
+    let value = Label::builder("50%").build(&mut gui);
     let check = Button::checkbox_builder("Check for updates").build(&mut gui, |_, _| {});
     let form = Form::builder()
         .row(field)

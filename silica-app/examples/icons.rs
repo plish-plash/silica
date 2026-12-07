@@ -29,10 +29,7 @@ fn gradient(width: usize, height: usize) -> Image {
 }
 
 fn build_gui(gui: &mut Gui) -> NodeId {
-    let status = Label::create(
-        gui,
-        "Each icon is an icon-only button. Assistive technology reads its name.",
-    );
+    let status = Label::builder("Each icon is an icon-only button. Assistive technology reads its name.").build(gui);
     // Every icon the built-in themes have, each on an icon-only button named after what it does.
     let buttons: Vec<NodeId> = IconRole::BUILT_IN
         .iter()

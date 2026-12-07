@@ -38,7 +38,9 @@ fn scroll_offset_is_zero_when_content_fits() {
 /// A 200 × 100 scroll area holding five buttons, at the top left of a laid-out GUI. Returns the scroll area and the
 /// buttons.
 fn scrolled_buttons(gui: &mut Gui) -> (WidgetId<ScrollArea>, Vec<WidgetId<Button>>) {
-    let buttons: Vec<_> = (0..5).map(|i| Button::create(gui, &i.to_string(), |_| {})).collect();
+    let buttons: Vec<_> = (0..5)
+        .map(|i| Button::builder(&i.to_string()).build(gui, |_| {}))
+        .collect();
     // 32 pixels tall whatever the theme's control height, so that the scroll distances below are fixed.
     for button in &buttons {
         gui.modify_style(*button, |style| style.min_size.height = 32);

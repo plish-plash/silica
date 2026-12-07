@@ -53,7 +53,7 @@ impl Widget for TabView {
 }
 impl WidgetId<TabView> {
     /// The index of the active tab. `None` if the tab view has been deleted.
-    pub fn selected(&self, gui: &Gui) -> Option<usize> {
+    pub fn selected_index(&self, gui: &Gui) -> Option<usize> {
         let view = gui.get_widget(*self)?;
         view.tabs.iter().position(|tab| tab.is_on(gui))
     }
@@ -63,7 +63,7 @@ impl WidgetId<TabView> {
     /// # Panics
     ///
     /// Panics if `index` is out of range.
-    pub fn set_selected(&self, gui: &mut Gui, index: usize) {
+    pub fn set_selected_index(&self, gui: &mut Gui, index: usize) {
         let Some(view) = gui.get_widget(*self) else {
             return;
         };
@@ -119,7 +119,7 @@ impl<M> TabViewBuilder<M> {
         }
     }
     /// Makes the tab at `index` active at first. The default is the first tab.
-    pub fn selected(mut self, index: usize) -> Self {
+    pub fn selected_index(mut self, index: usize) -> Self {
         self.selected = index;
         self
     }

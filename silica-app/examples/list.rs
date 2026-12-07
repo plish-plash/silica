@@ -30,10 +30,10 @@ struct App {
 }
 
 fn build_gui(gui: &mut Gui) -> NodeId {
-    let status = Label::create(gui, "Select some planets. Ctrl+click and Shift+click select several.");
+    let status = Label::builder("Select some planets. Ctrl+click and Shift+click select several.").build(gui);
     // Each item's content is built by the function given to the builder, here a label with the item's name. The list
     // puts it in a row that draws the selection.
-    let rows = ListView::multiple_builder("Planets", |gui, name: &String| Label::create(gui, name).into())
+    let rows = ListView::multiple_builder("Planets", |gui, name: &String| Label::builder(name).build(gui).into())
         .items(PLANETS.map(String::from))
         .modify_style(|style| style.grow = true)
         .on_activated(move |mut context, index| {
@@ -78,7 +78,7 @@ fn build_gui(gui: &mut Gui) -> NodeId {
         .build(gui, move |mut context| {
             let gui = context.gui();
             // From the last, so that the indices still to remove don't move.
-            for index in rows.selected(gui).into_iter().rev() {
+            for index in rows.selected_indices(gui).into_iter().rev() {
                 rows.remove(gui, index);
                 grid.remove(gui, index);
             }

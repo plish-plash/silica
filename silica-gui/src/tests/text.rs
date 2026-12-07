@@ -324,7 +324,7 @@ fn text_input_area_follows_the_focus() {
 fn scroll_areas_follow_the_caret_and_the_focus() {
     let mut gui = test_gui();
     let field = TextField::builder("Notes").multi_line(1).build(&mut gui, |_, _| {});
-    let below = Button::create(&mut gui, "Below", |_| {});
+    let below = Button::builder("Below").build(&mut gui, |_| {});
     let filler = gui.create_node(Style {
         min_size: Size::new(10, 300),
         ..Default::default()

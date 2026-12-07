@@ -22,7 +22,7 @@ fn spin_gui(gui: &mut Gui, builder: SpinBoxBuilder) -> (WidgetId<SpinBox>, Rc<Re
             style.cross_align = Align::Start;
         })
         .child(spin)
-        .child(Button::create(gui, "After", |_| {}))
+        .child(Button::builder("After").build(gui, |_| {}))
         .build(gui);
     gui.set_root(root);
     gui.layout();

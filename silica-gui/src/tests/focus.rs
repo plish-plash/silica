@@ -26,7 +26,7 @@ fn counting_button(gui: &mut Gui, label: &str) -> (WidgetId<Button>, Rc<Cell<u32
     let clicks = Rc::new(Cell::new(0));
     let button = {
         let clicks = clicks.clone();
-        Button::create(gui, label, move |_| clicks.set(clicks.get() + 1))
+        Button::builder(label).build(gui, move |_| clicks.set(clicks.get() + 1))
     };
     (button, clicks)
 }
@@ -41,7 +41,7 @@ fn tab_moves_focus_in_tree_order() {
     let (a, _) = counting_button(&mut gui, "A");
     let (b, _) = counting_button(&mut gui, "B");
     let (c, _) = counting_button(&mut gui, "C");
-    let label = Label::create(&mut gui, "Not focusable");
+    let label = Label::builder("Not focusable").build(&mut gui);
     gui.set_enabled(b, false);
     column(&mut gui, &[a.into(), b.into(), label.into(), c.into()]);
     assert_eq!(focused(&gui), None);
@@ -295,7 +295,7 @@ fn focus_is_dropped_when_the_widget_goes() {
 fn arrow_keys_scroll_the_area_holding_the_focus() {
     let mut gui = test_gui();
     let buttons: Vec<_> = (0..5)
-        .map(|i| Button::create(&mut gui, &i.to_string(), |_| {}))
+        .map(|i| Button::builder(&i.to_string()).build(&mut gui, |_| {}))
         .collect();
     let size = Size::new(200, 100);
     let container = ScrollArea::builder()

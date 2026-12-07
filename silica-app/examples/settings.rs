@@ -106,14 +106,19 @@ fn page(sections: impl IntoIterator<Item = NodeId>) -> NodeBuilder {
 fn build_gui(gui: &mut Gui) -> NodeId {
     let initial = Settings::default();
 
-    let status = Label::create(gui, "");
+    let status = Label::builder("").build(gui);
+    // Says there is something to save, in the foreground color (after "Settings saved.", which is in another).
+    let unsaved = move |gui: &mut Gui| {
+        status.set_text(gui, "You have unsaved changes.");
+        status.set_color(gui, None);
+    };
 
     // Every control does the same two things when it changes: update the state and say there is something to save.
     // `update` returns a handler that does both, given what to change.
     let update = move |change: fn(&mut Settings, bool)| {
         move |mut context: EventContext<Button<CheckBox>>, value: bool| {
             change(context.app(), value);
-            status.set_text_and_color(context.gui(), "You have unsaved changes.", None);
+            unsaved(context.gui());
         }
     };
 
@@ -131,12 +136,12 @@ fn build_gui(gui: &mut Gui) -> NodeId {
     .value(initial.language)
     .build(gui, move |mut context, language| {
         context.app::<Settings>().language = language;
-        status.set_text_and_color(context.gui(), "You have unsaved changes.", None);
+        unsaved(context.gui());
     });
     let check_for_updates = Button::checkbox_builder("Check for updates")
         .toggled(initial.check_for_updates)
         .build(gui, update(|settings, value| settings.check_for_updates = value));
-    let autosave_value = Label::create(gui, &minutes_text(initial.autosave_minutes));
+    let autosave_value = Label::builder(&minutes_text(initial.autosave_minutes)).build(gui);
     // The slider snaps to whole minutes, so its value converts to a whole number.
     let autosave_slider = Slider::builder("Autosave every", 1.0..=60.0)
         .step(1.0)
@@ -148,20 +153,22 @@ fn build_gui(gui: &mut Gui) -> NodeId {
             context.app::<Settings>().autosave_minutes = minutes;
             let gui = context.gui();
             autosave_value.set_text(gui, &minutes_text(minutes));
-            status.set_text_and_color(gui, "You have unsaved changes.", None);
+            unsaved(gui);
         });
     let clear_history =
         Button::builder("Clear Recent Files")
             .role(ButtonRole::DELETE)
             .build(gui, move |mut context| {
-                status.set_text_and_color(context.gui(), "Recent files cleared.", None);
+                let gui = context.gui();
+                status.set_text(gui, "Recent files cleared.");
+                status.set_color(gui, None);
             });
     let display_name =
         TextField::builder("Display name")
             .text(&initial.display_name)
             .build(gui, move |mut context, name| {
                 context.app::<Settings>().display_name = name;
-                status.set_text_and_color(context.gui(), "You have unsaved changes.", None);
+                unsaved(context.gui());
             });
     // Clicking a label focuses its control. A check box has its own label, after the box, which toggles it when
     // clicked, so it has a row without one, under the controls, as a button does.
@@ -194,7 +201,7 @@ fn build_gui(gui: &mut Gui) -> NodeId {
     .value(initial.text_size)
     .build(gui, move |mut context, size| {
         context.app::<Settings>().text_size = size;
-        status.set_text_and_color(context.gui(), "You have unsaved changes.", None);
+        unsaved(context.gui());
     });
     // Related settings are grouped under a title. A group box stacks its rows, spaced by the theme.
     let window = GroupBox::builder("Window")
@@ -216,14 +223,16 @@ fn build_gui(gui: &mut Gui) -> NodeId {
     // Dialog buttons, at the end of the row. The main action uses the Confirm style, and has the platform's usual
     // shortcut.
     let spacer = Gui::node_builder().modify_style(|style| style.grow = true).build(gui);
-    let close = Button::create(gui, "Close", |mut context| context.gui().request_exit());
+    let close = Button::builder("Close").build(gui, |mut context| context.gui().request_exit());
     let save = Button::builder("Save")
         .role(ButtonRole::CONFIRM)
         .shortcut(Shortcut::new(Modifiers::COMMAND, Key::S))
         .build(gui, move |mut context| {
             // A real app would write the settings to disk here.
             println!("Saved {:?}", context.app::<Settings>());
-            status.set_text_and_color(context.gui(), "Settings saved.", Some(STATUS_OK));
+            let gui = context.gui();
+            status.set_text(gui, "Settings saved.");
+            status.set_color(gui, Some(STATUS_OK));
         });
     let buttons = Gui::node_builder()
         .modify_style(|style| style.cross_align = Align::Center)

@@ -5,8 +5,8 @@ use crate::accessibility::{access_id, accesskit::Role};
 
 /// A group box titled "Layout" with two buttons, as the root of a laid-out GUI, its panel and title, and the buttons.
 fn group_gui(gui: &mut Gui) -> (WidgetId<GroupBox>, NodeId, NodeId, [WidgetId<Button>; 2]) {
-    let a = Button::create(gui, "A", |_| {});
-    let b = Button::create(gui, "B", |_| {});
+    let a = Button::builder("A").build(gui, |_| {});
+    let b = Button::builder("B").build(gui, |_| {});
     let group = GroupBox::builder("Layout").child(a).child(b).build(gui);
     let root = Gui::node_builder()
         .modify_style(|style| style.cross_align = Align::Start)

@@ -322,7 +322,7 @@ impl WidgetId<ScrollArea> {
 /// ```no_run
 /// # use silica_gui::*;
 /// # fn example(gui: &mut Gui, long_text: &str) -> WidgetId<ScrollArea> {
-/// let text = Label::create(gui, long_text);
+/// let text = Label::builder(long_text).build(gui);
 /// ScrollArea::builder()
 ///     .child(text)
 ///     .vertical_scroll()

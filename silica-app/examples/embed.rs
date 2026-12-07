@@ -81,7 +81,7 @@ fn fs_main() -> @location(0) vec4f {
 
 /// The GUI: a panel at the top left with a label, a slider and a button.
 fn build_gui(gui: &mut Gui) -> WidgetId<Label> {
-    let status = Label::create(gui, "Click outside this panel to change the color.");
+    let status = Label::builder("Click outside this panel to change the color.").build(gui);
     let size = Slider::builder("Triangle size", 0.0..=1.0)
         .value(0.5)
         // In the theme's grid units: 60 units are 240 pixels in the built-in themes.
@@ -91,7 +91,7 @@ fn build_gui(gui: &mut Gui) -> WidgetId<Label> {
             scene.size = value as f32;
             scene.changed = true;
         });
-    let reset = Button::create(gui, "Reset", move |mut context| {
+    let reset = Button::builder("Reset").build(gui, move |mut context| {
         let scene = context.app::<Scene>();
         scene.color = 0;
         scene.size = 0.5;
