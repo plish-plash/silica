@@ -12,9 +12,11 @@ This document describes how silica's parts work: the crates, the core concepts, 
 | `silica-asset` | Loading assets that apps bundle: sources (directory, memory, subdirectory, and zip archives behind a cargo feature) and decoding (YAML, and PNG into CPU images). No GPU types. | color | yes |
 | `silica-theme` | Theme data: typed roles, the theme file format, loading, extensions, variants, validation and fonts. The built-in themes. System theme discovery behind the `system` cargo feature. No GPU types. | color, asset | yes, without `system` |
 | `silica-gui` | Widget tree, input routing, focus, events, the renderer (which draws theme roles and uploads theme images), built-in widgets. | color, layout, wgpu, theme | yes |
-| `silica-app` | The desktop app layer, built on winit: the window, the event loop and `run`, and the platform integration (input and input methods, cursor, clipboard, accessibility). Later also multiple windows, menus and dialogs (Phase 7). Its conversions from winit events are public, for other winit hosts. Enables system themes. | gui, wgpu, theme | no |
+| `silica-app` | The API desktop apps are written against, implemented by both backends: the `App` trait and `run`, messages from other threads (`MessageSender`), unhandled input, windows, popups, dialogs, file dialogs and timers, and a way to ask what the backend supports ([Desktop backends](#desktop-backends)). | gui, theme | no |
+| `silica-wayland` | The native Linux backend, on smithay-client-toolkit and calloop: windows (`xdg_toplevel`), popups on surfaces of their own (`xdg_popup`), client-side decorations when the compositor has no server-side ones, input and input methods, cursor shapes, fractional scaling, clipboard and drag and drop (`wl_data_device`), accessibility (`accesskit_unix`), `xdg-activation`, `xdg-dialog-v1` and `xdg-foreign`. Layer-shell and session-lock surfaces, for panels and lock screens, are an extension only it offers. Enables system themes. | app, gui, wgpu, theme | no |
+| `silica-winit` | The cross-platform backend, on winit: one window, with popups and dialogs inside it, and no platform-specific code. Its conversions from winit events are public, for other winit hosts. Enables system themes. | app, gui, wgpu, theme | no |
 
-> **Current state:** `silica-theme` has every kind of role, variants, extensions and role sets, but not yet system theme discovery (Phase 8).
+> **Current state:** `silica-theme` has every kind of role, variants, extensions and role sets, but not yet system theme discovery (Phase 8). The backends are Phase 7: today `silica-app` is the winit host itself (what becomes `silica-winit`), with no messages and no API of its own, and `silica-wayland` is Quartz's `silica-shell`, which hosts only layer-shell and session-lock surfaces.
 
 ---
 
@@ -28,7 +30,9 @@ This document describes how silica's parts work: the crates, the core concepts, 
 - When a node is deleted or detached, `Gui` clears every reference it holds to it: focus, pointer capture, popups.
 - **Stale handles:** `Gui` accessors return `Option`, which is `None` for a deleted node. The convenience methods on `WidgetId<T>` (such as `label.set_text(gui, …)`) do nothing for a deleted node. This is deliberate: deferred callbacks can legitimately outlive the widget they refer to, as when a popup closes.
 - Tree operations that would corrupt the tree (adding a node as its own descendant, for example) panic with a clear message. These are programming errors in tree construction, not interaction-time failures.
-- **Popups** are nodes drawn above the root at a given point, outside normal layout. They are kept inside the window bounds and laid out again when the window resizes.
+- **Popups** are nodes drawn above the root, outside normal layout, placed against an anchor rectangle (the button that opened them, or the pointer). `Gui` asks the host to give a popup a surface of its own, with the same placement constraints as Wayland's `xdg_positioner` (flip, slide, resize), so a menu can extend past the window. The host either does, and tells `Gui` where the popup ended up and its size, or refuses, and then the popup is kept inside the GUI's area and laid out again when it resizes. Embedded hosts and `silica-winit` always refuse.
+
+> **Current state:** popups are always drawn inside the GUI's area; hosts can't give them surfaces yet (Phase 7).
 
 > **Current state:** Visual properties are still raw fields on `Style` (Phase 5).
 
@@ -102,7 +106,8 @@ The host converts platform events into silica input events and passes them to `G
 - Hit-testing happens in visual space: scroll offsets and clip regions are applied. The topmost widget is tried first: depth-first, children before parents, later children before earlier ones.
 - A widget returns `Pass` (not consumed) or `Block` (consumed). Widgets later in the routing still see a consumed event, marked as blocked, so they can update their hover state without reacting to it.
 - Pressing on a widget **captures** the pointer until release, so drags continue outside the widget. A click activates on release, and only if the pointer is still inside the widget.
-- A modal popup **grabs** input: while it is open, it receives all input, and a click outside it closes it.
+- A modal popup **grabs** input: while it is open, it receives all input, and a click outside it closes it. A popup on a surface of its own takes the host's grab instead (an `xdg_popup` grab), and closes when the host dismisses it.
+- Each surface (the root's, and each popup's) gets its own pointer events, in positions relative to it.
 - Moving the pointer out of the window clears hover state.
 - The wheel goes to the topmost widget under the pointer that consumes pointer events, then bubbles up through its ancestors until a scroll area that can scroll takes it. So it scrolls the innermost scroll area under the pointer.
 
@@ -144,7 +149,7 @@ Widgets don't call application code directly. They queue an event, and the host 
   - **prepare**, outside the render pass: lay out if needed, shape text, upload buffers and glyphs, and record the frame as a list of commands (runs of quads that share a texture, text, scissor changes), uploading all its quads in one buffer;
   - **render**, inside a render pass that the host provides: replay the commands as draw calls.
 - `Gui` borrows the host's wgpu device and queue. It owns only its own resources: pipelines, the glyph atlas, theme textures and a pool of text renderers (widgets don't own any).
-- The tree is drawn in order (root, then popups). Each node draws its surface, then its widget, then its children.
+- The tree is drawn in order (root, then popups). Each node draws its surface, then its widget, then its children. A popup on a surface of its own is prepared and rendered separately, into that surface's target.
 - Quads are batched into one instanced pipeline, with a new draw call each time the texture changes. A quad is a texture multiplied by a color (or a solid color), or a template from the theme's atlas whose four channels are painted in four colors. Text is drawn by glyphon.
 - Scroll areas clip and offset their subtree. Clip regions nest: each one is intersected with its parent's and with the render target.
 - The target format may be sRGB or not: on a target that isn't, the quad shader encodes sRGB and glyphon uses its matching color mode.
@@ -225,11 +230,23 @@ Silica can run inside a host that owns the window, such as a game engine. The re
 1. tells `Gui` the area it covers and the scale factor;
 2. calls prepare, then calls render inside its render pass. A game usually draws the GUI last, on top of the scene.
 
+**Popup surfaces** are optional. A host that never gives popups a surface of its own needs to do nothing about them; a host that does prepares and renders each popup surface like the root, and routes its input to it.
+
 **Self-contained.** An embedded app takes nothing from the system. It uses a built-in theme or one it embeds, with bundled fonts, and builds `silica-theme` without the `system` feature, so silica can't read system theme directories, settings or fonts.
 
-The contract is documented in the `silica_gui` crate docs (Embedding). `silica-app` is itself a host that follows it, and so is the `embed` example in `silica-app`, with its own winit loop, device and wgpu scene under a GUI overlay, so the contract is tested without the game.
+The contract is documented in the `silica_gui` crate docs (Embedding). Both desktop backends are hosts that follow it, and so is the `embed` example in `silica-winit`, with its own winit loop, device and wgpu scene under a GUI overlay, so the contract is tested without the game.
 
-> **Current state:** there is no `system` feature yet (Phase 5), so silica never reads from the system.
+> **Current state:** there is no `system` feature yet (Phase 5), so silica never reads from the system. The `embed` example is in `silica-app`, which becomes `silica-winit` in Phase 7.
+
+### Desktop backends
+Desktop apps are written against `silica-app` and run on one of two backends, which they pick when they start.
+
+- **`silica-wayland`** is for apps that should feel native on Linux. It speaks Wayland directly, so it can do what winit can't: menus and dropdown lists that extend past the window (`xdg_popup`), the clipboard and primary selection through `wl_data_device` with the seat's serial, dragging out of the app, parenting a window to another app's (`xdg-foreign`, which a portal backend's dialog needs), and modal dialogs the compositor knows about (`xdg-dialog-v1`). It also makes layer-shell and session-lock surfaces, for panels, launchers and lock screens; those are an extension of this backend, not part of the shared API.
+- **`silica-winit`** is for simple cross-platform apps, with one window on every platform winit supports and no platform-specific code. Popups and dialogs stay inside its window: a cross-platform app accepts that its menus can't extend past it.
+
+**The shared API.** An app implements `App` and receives messages from other threads (D-Bus, a file watcher, a tokio runtime) in `App::message`, through a `MessageSender` each backend implements (a calloop channel, winit's `EventLoopProxy`). Unhandled input reaches the app. What a backend can't do degrades rather than fails: a popup stays inside the window, and a dialog is a modal popup instead of a window. An app can ask whether the backend supports more than one window. So an app can move between backends without being rewritten.
+
+**Decorations.** `silica-wayland` uses server-side decorations whenever the compositor offers them (`xdg-decoration`). Otherwise it draws its own: a title bar that is part of the window's tree, drawn from the theme (a `titlebar` surface, `button.titlebar`, and the `window-*` icons), so it follows the theme and assistive technology sees it. Dragging it moves the window, double-clicking it maximizes, and the edges resize it; shadows lie outside the window geometry and go away when it is maximized or tiled. `silica-winit` keeps winit's decorations.
 
 ---
 
@@ -275,7 +292,7 @@ The step-by-step guide is the `custom_widget` example ([source](silica-app/examp
 | Themes can be switched at runtime, so widgets never keep values resolved from the theme. | Following the system's light or dark preference, and letting users change theme without restarting apps. Designing for it now costs little; retrofitting it would touch every widget. |
 | On Linux, apps can use the system theme, including themes users install, instead of bundling one. | Silica aims to be usable as a Linux desktop toolkit, where apps should look consistent and follow the user's choice. |
 | Access to the system (theme directories, settings, fonts) is behind a cargo feature and is never required. Built-in and embedded themes need nothing from the system. | Embedded apps such as games must be self-contained, and loading system fonts has caused games built with silica to be flagged by antivirus software on Windows. A cargo feature makes this a compile-time guarantee. |
-| The desktop host is an app layer (`silica-app`), not a generic winit wrapper. It has no trait for apps that take over the render loop: hosts that own the loop embed `silica-gui` directly. | The game engine has its own windowing, so a generic winit layer would have had no other user, and the app layer's features (multiple windows, menus, dialogs, accessibility, input methods) all need winit anyway. Its winit event conversions stay public for other winit hosts, and can become their own crate if one needs them without the app layer. |
+| Desktop apps are written against one app API (`silica-app`) with two backends: `silica-wayland`, a native Wayland backend, and `silica-winit`, a simple cross-platform one. Neither has a trait for apps that take over the render loop: hosts that own the loop embed `silica-gui` directly. | winit can't make a native Wayland app: it has no `xdg_popup` and a Wayland client can't place its own windows, so menus can't extend past the window; it can't start drags or import another app's window (`xdg-foreign`); and arboard's Wayland clipboard uses data-control, a privileged protocol some compositors lack. A Wayland backend also gives panels and lock screens their layer-shell and session-lock surfaces. Keeping winit for simple cross-platform apps, with no platform-specific code, avoids reimplementing every platform; one API means apps aren't tied to a backend, and the game engine still embeds `silica-gui` with its own windowing. Replaces the earlier decision that the desktop host is a single winit app layer. |
 | Colors are linear. Desktop apps render to an sRGB surface, so the GPU encodes colors and blends linearly. On a host's target that isn't sRGB, silica encodes colors itself, and blending happens in gamma space. | Linear blending is correct, and an sRGB surface gets it for free. A host's target is the host's choice; matching it keeps the GUI's colors right and its blending consistent with the host's own drawing. Float (HDR) targets are taken to be linear. glyphon's color modes follow the same rule: they only decide whether the text color is converted to linear, which a render test confirmed. |
 | Rendering borrows the host's device and is split into prepare and render. | Hosts (games especially) own the device and the frame. This is the usual wgpu integration pattern. |
 | The web isn't a supported target, but the core crates stay wasm-compatible. | The core crates already build for `wasm32-unknown-unknown`, and CI checks that they keep doing so. Keeping them that way should cost only that check and a memory asset source. Supporting the web would also need a web host (canvas, async startup) and fetch-based asset loading, which are out of scope for now. |

@@ -363,14 +363,60 @@ The tasks are grouped in the order they will be done, about one commit per group
 
 ## Phase 7: Desktop application features
 
-**Goal:** silica can build a complete small desktop application, not just a single window.
+**Goal:** silica can build a complete small desktop application, not just a single window, and on Linux it feels native: menus and dropdowns extend past the window, and the clipboard, drag and drop, input methods and dialogs work the way the desktop expects.
 
-- [ ] Multiple windows, which can be sized to fit their content (as dialogs and small tool windows usually are) rather than given a size.
-- [ ] Menu bar and context menus.
-  Menus, and popups such as a dropdown's, should be able to extend outside the GUI's area: on the desktop, a menu near the window's edge or a long dropdown list can go past the window, as a popup window of its own (`xdg_popup` on Wayland). Popups are drawn inside the GUI's area now, which an embedded host (a game) still needs, so this is something the host provides.
-- [ ] Modal dialogs: message box, confirmation (with the destructive action styled as `Delete`).
-- [ ] Native file open and save dialogs (via `rfd`).
-- [ ] Timers that widgets can ask for, through the host: the text field's caret blinks, and a spin box's buttons repeat while they are held.
+**Two backends, one app API.** winit can't do what a native Wayland app needs. It has no `xdg_popup`, and a Wayland client can't place its own windows, so a menu can never extend past the window. It can receive file drops but not start drags, and it can't parent a window to another app's (`xdg-foreign`), as a portal backend's dialog needs. Its clipboard goes through arboard, which on Wayland uses data-control: a privileged protocol that some compositors (GNOME) lack, and not how a focused app should use the clipboard. So silica gets two backends behind one API:
+- `silica-wayland`: a complete Wayland backend on smithay-client-toolkit and calloop, for apps that should feel native on Linux. It grows out of Quartz's `silica-shell`, which already hosts layer-shell and session-lock surfaces through silica-gui's embedding contract.
+- `silica-winit` (today's `silica-app`): for simple, single-window, cross-platform apps, with no platform-specific code. Popups and dialogs stay inside its window. Cross-platform apps accept that their menus can't extend past it.
+- `silica-app`: the API apps are written against, so an app can move between backends without being rewritten. What a backend can't do either degrades (a popup stays inside the window) or is an extension of one backend (layer-shell surfaces exist only in `silica-wayland`).
+
+Embedded hosts (a game) keep embedding `silica-gui` directly, as now.
+
+### 1. Popups in surfaces of their own
+- [ ] Let `Gui` draw a popup on a surface of its own, without knowing what the surface is. Popups are nodes drawn above the root inside the GUI's area now. This needs:
+  - a draw target per surface (the root, and each popup the host gave a surface), each prepared and rendered on its own;
+  - input routed by surface, with positions relative to it;
+  - a placement request: when a popup opens, `Gui` asks the host to place it against an anchor rectangle, with the same constraints as `xdg_positioner` (flip, slide, resize). The host either gives it a surface and reports where it ended up and its size, or refuses, and then the popup is kept inside the GUI's area as now;
+  - modal popups' grab handed to the host (an `xdg_popup` grab), and closing a popup when the host dismisses it (the compositor's `popup_done`).
+- [ ] Update the embedding contract (the `silica_gui` crate docs and ARCHITECTURE.md, Embedding). A host that never gives popups a surface, as embedded hosts and `silica-winit` don't, needs no changes.
+
+### 2. The app API (`silica-app`)
+- [ ] Split today's `silica-app`: the winit host becomes `silica-winit`, and `silica-app` keeps the API apps use. Update ARCHITECTURE.md's crate table, and replace the decision-log entry that says the app layer's features "all need winit anyway" with this one and its reasons (the paragraph above).
+- [ ] An `App` trait with messages from other threads: `type Message: Send`, a `message(&mut self, gui, message)` callback, and a `MessageSender` that both backends implement (a calloop channel in `silica-wayland`, winit's `EventLoopProxy` in `silica-winit`, whose user event also carries AccessKit's). Apps without messages keep a simple `run`.
+- [ ] Unhandled input returned to the app (keys no widget used, at least), as ARCHITECTURE.md already promises.
+- [ ] Windows and what the backend offers: opening and closing windows, popups with surfaces of their own, modal dialogs, and a way to ask whether the backend supports more than one window.
+
+### 3. The Wayland backend (`silica-wayland`)
+- [ ] Move Quartz's `silica-shell` into silica as `silica-wayland`. Share the code both backends would copy: presenting to a wgpu surface (sRGB format, resizing, recovering a lost surface), and the keyboard rules (when a key types text; shortcut keys from the layout first, then the physical key, so Ctrl+C works on Cyrillic layouts), in `silica-gui` or `silica-wgpu`.
+- [ ] Ordinary windows (`xdg_toplevel`): title, app ID, minimum size, resizing, maximized and fullscreen states, close requests, several windows.
+- [ ] Popups (`xdg_popup`) for task 1, parented to windows and to layer surfaces (a panel's menus), with the grab and dismissal.
+- [ ] Match `silica-winit` where they overlap: AccessKit (through `accesskit_unix`, which needs no winit), cursor shapes (`wp_cursor_shape_v1`, falling back to the cursor theme), input methods (`zwp_text_input_v3`), fractional scaling (`wp_fractional_scale_v1` and `wp_viewporter`), key repeat, and following the light or dark variant.
+- [ ] Clipboard and primary selection through `wl_data_device` and the primary-selection protocol, with the seat's serial, instead of arboard.
+- [ ] Drag and drop, as source and target, through `wl_data_device`, so a file manager can drag files out to other apps.
+- [ ] Desktop protocols: `xdg-activation` (being activated, and getting tokens for apps the program starts), `xdg-dialog-v1` (modal dialogs, task 6), `xdg-foreign` (parenting a window to another app's) and `xdg-toplevel-icon`.
+- [ ] Shell surfaces as an extension of this backend: layer-shell and session-lock, as `silica-shell` has them now, which can be sized to their content.
+- [ ] An example, and tests in `tools/headless`.
+
+### 4. Client-side decorations
+- [ ] Draw the title bar and window frame in `silica-wayland` when the compositor doesn't: when it has no `xdg-decoration`, or chooses client-side decorations. GNOME's Mutter has no server-side decorations, and Niri prefers client-side ones unless configured otherwise. Use server-side decorations whenever the compositor offers them.
+  - The title bar is part of the window's tree, drawn by `silica-gui` from the theme, so it follows the theme and assistive technology sees it. New roles: a `titlebar` surface, a `button.titlebar` visual, and `window-close`, `window-maximize`, `window-restore` and `window-minimize` icons in the built-in themes.
+  - Dragging the title bar moves the window (`xdg_toplevel.move`), a double-click maximizes it, a right-click opens the compositor's window menu (`show_window_menu`), and the edges and corners resize it (`xdg_toplevel.resize`) with resize cursors.
+  - Shadows and the resize border lie outside the window geometry (`xdg_surface.set_window_geometry`). Maximized and tiled windows drop them, and their rounded corners.
+  - Decide whether apps can put controls in the title bar, as GTK's header bars do. Start without.
+- [ ] `silica-winit` keeps winit's decorations.
+
+### 5. The winit backend (`silica-winit`)
+- [ ] One window, on every platform winit supports, with no platform-specific code. Popups (menus, dropdown lists) and dialogs stay inside the window. Its winit event conversions stay public, and the `embed` example stays with it.
+
+### 6. Application features
+These go through the app API, so both backends have them, each in its own way.
+- [ ] Multiple windows, which can be sized to fit their content (as dialogs and small tool windows usually are) rather than given a size. Only in `silica-wayland`. Sizing to content needs `Gui` to measure its root for a given limit.
+- [ ] Menu bar and context menus: `xdg_popup`s that can extend past the window in `silica-wayland`, popups inside the window in `silica-winit`.
+- [ ] Modal dialogs: message box, confirmation (with the destructive action styled as `Delete`). Enter triggers the default button. In `silica-wayland`, a window of its own marked modal with `xdg-dialog-v1`; in `silica-winit`, a modal popup inside the window.
+- [ ] Native file open and save dialogs: the FileChooser portal in `silica-wayland`, with the window exported through `xdg-foreign` as the dialog's parent; `rfd` in `silica-winit`.
+- [ ] Timers that widgets can ask for, through the host: the text field's caret blinks, and a spin box's buttons repeat while they are held. Calloop timers in `silica-wayland`, `ControlFlow::WaitUntil` in `silica-winit`.
+
+**Done when:** an example with a menu bar, a context menu, a dropdown list that extends past the window, a confirmation dialog and a file dialog runs on `silica-wayland` in headless sway, with client-side and with server-side decorations, and the same app runs on `silica-winit` with everything inside its window. Quartz then uses `silica-wayland` and has no host of its own.
 
 ---
 
