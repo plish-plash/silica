@@ -28,6 +28,15 @@ fn build_gui(gui: &mut Gui) -> NodeId {
     let label = Label::builder("Hello, World!").font(FontRole::TITLE).build(gui);
     // A progress bar, which the slider in the tabs below moves. In the column, it stretches to the full width.
     let progress = ProgressBar::builder("Progress").value(0.3).build(gui);
+    // The default button, which Enter triggers, is a property of the window rather than a role, so there is one. It is
+    // drawn in the accent color. Try Enter in the password field, which doesn't use the key itself, unlike the text
+    // field above it, whose `on_submit` does.
+    let default_button = Button::builder("Default Button")
+        .modify_style(|style| style.grow = true)
+        .build(gui, move |mut context| {
+            label.set_text(context.gui(), "Pressed Default Button");
+        });
+    gui.set_default_button(Some(default_button));
     // The theme spaces the layout, by what each space separates.
     Gui::node_builder()
         .modify_style(|style| style.direction = Direction::Column)
@@ -51,7 +60,7 @@ fn build_gui(gui: &mut Gui) -> NodeId {
                 .child(
                     Button::builder("Confirm Button")
                         .modify_style(|style| style.grow = true)
-                        .role(VisualRole::BUTTON_CONFIRM)
+                        .role(ButtonRole::CONFIRM)
                         .build(gui, move |mut context| {
                             label.set_text(context.gui(), "Pressed Confirm Button");
                         }),
@@ -59,25 +68,18 @@ fn build_gui(gui: &mut Gui) -> NodeId {
                 .child(
                     Button::builder("Delete Button")
                         .modify_style(|style| style.grow = true)
-                        .role(VisualRole::BUTTON_DELETE)
+                        .role(ButtonRole::DELETE)
                         .build(gui, move |mut context| {
                             label.set_text(context.gui(), "Pressed Delete Button");
                         }),
                 )
                 .build(gui),
         )
-        // The default button (the one Enter triggers in a dialog), and a disabled button, whose label is dimmed.
+        // The default button, and a disabled button, whose label is dimmed.
         .child(
             Gui::node_builder()
                 .metric_style(MetricStyle::new().gap(MetricRole::SPACING_RELATED))
-                .child(
-                    Button::builder("Default Button")
-                        .modify_style(|style| style.grow = true)
-                        .role(VisualRole::BUTTON_DEFAULT)
-                        .build(gui, move |mut context| {
-                            label.set_text(context.gui(), "Pressed Default Button");
-                        }),
-                )
+                .child(default_button)
                 .child(
                     Button::builder("Disabled Button")
                         .modify_style(|style| style.grow = true)

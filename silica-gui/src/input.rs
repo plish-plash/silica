@@ -496,7 +496,8 @@ impl Gui {
     ///   shortcuts), blocked if it was already consumed.
     /// - **Text** and IME preedits go only to the focused widget. While a widget that takes text (a text field) has the
     ///   focus, key events without Ctrl, Alt or the logo key don't go through the tree, so typing never triggers a
-    ///   shortcut.
+    ///   shortcut. Enter does, if the field didn't use it, so that it reaches the [default
+    ///   button](Self::set_default_button).
     /// - While a **modal** popup is open, it sees every event first, and everything below it sees the event blocked.
     ///   Focus stays inside it.
     /// - A **wheel** event is offered, through [`Widget::wheel`], to the topmost widget under the pointer and then to
@@ -585,7 +586,8 @@ impl Gui {
         }
         // While a widget that takes text has the focus, keys without Ctrl, Alt or the logo key are typing, so they
         // don't reach shortcuts.
-        let typing = matches!(&kind, InputKind::Key(key) if !key.modifiers.ctrl && !key.modifiers.alt && !key.modifiers.logo)
+        // Enter isn't typing in a field that passes it on, so it reaches the default button.
+        let typing = matches!(&kind, InputKind::Key(key) if !key.modifiers.ctrl && !key.modifiers.alt && !key.modifiers.logo && key.key != Key::Enter)
             && focus_takes_text;
         if !kind.is_text() && !typing {
             for (index, popup) in self.popups.iter().enumerate().rev() {
@@ -788,6 +790,41 @@ impl Gui {
             }
         }
         self.needs_redraw = true;
+    }
+    /// The default button, which Enter triggers, if there is one and it hasn't been deleted.
+    pub fn default_button(&self) -> Option<WidgetId<Button>> {
+        self.default_button
+            .filter(|button| self.nodes.contains_key((*button).into()))
+    }
+    /// Makes `button` the default button, the one Enter triggers, or removes the default with `None`. There is one
+    /// default button, so this replaces the one before. The default button is drawn as
+    /// [`VisualRole::BUTTON_DEFAULT`], in the accent color, whatever its role.
+    ///
+    /// Enter triggers it when nothing used the key first: a focused list, multi-line text field or other button uses
+    /// Enter itself, but a single-line text field without an [`on_submit`](TextFieldBuilder::on_submit) handler
+    /// doesn't, so Enter in a form triggers its default button. Like any key, it doesn't reach a default button below
+    /// a modal popup, or a disabled one. Phase 7's dialogs will each have a default button of their own.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `button` isn't a push button (a check box or a tab, say), or its role is destructive
+    /// ([`ButtonRole::is_destructive`]): a destructive action is never the default (DESIGN.md, principle 9).
+    pub fn set_default_button(&mut self, button: Option<WidgetId<Button>>) {
+        if let Some(old) = self.default_button.take()
+            && let Some(widget) = self.get_widget_mut(old)
+        {
+            widget.is_default = false;
+        }
+        if let Some(button) = button
+            && let Some(widget) = self.get_widget_mut(button)
+        {
+            assert!(
+                widget.can_be_default(),
+                "the default button must be a push button whose role isn't destructive"
+            );
+            widget.is_default = true;
+            self.default_button = Some(button);
+        }
     }
     /// Whether `node` or one of its ancestors is in `disabled`.
     pub(crate) fn disabled_in(

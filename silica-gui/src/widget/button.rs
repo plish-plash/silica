@@ -189,7 +189,7 @@ enum ButtonEvent {
 /// # use silica_gui::*;
 /// # fn example(gui: &mut Gui) -> WidgetId<Button> {
 /// Button::builder("Delete")
-///     .role(VisualRole::BUTTON_DELETE)
+///     .role(ButtonRole::DELETE)
 ///     .build(gui, |mut context| {
 ///         context.gui().request_exit();
 ///     })
@@ -227,7 +227,7 @@ pub struct ButtonBuilder<K> {
     name: Option<String>,
     /// The sides where a segment is joined to its neighbors.
     joined: Sides,
-    role: Option<VisualRole>,
+    role: Option<ButtonRole>,
     toggled: bool,
     shortcut: Option<Shortcut>,
     /// An icon before the label, or the whole content of an icon-only button. Created by `build`.
@@ -277,13 +277,6 @@ impl<K> ButtonBuilder<K> {
             button_kind: PhantomData,
         }
     }
-    /// Sets the visual role the button is drawn with, such as [`VisualRole::BUTTON_DELETE`] or an app's own role. The
-    /// default depends on the kind of button: [`VisualRole::BUTTON`], or [`VisualRole::BUTTON_CHECKBOX`] for a check
-    /// box.
-    pub fn role(mut self, role: VisualRole) -> Self {
-        self.role = Some(role);
-        self
-    }
     /// Sets a keyboard shortcut that activates the button.
     pub fn shortcut(mut self, shortcut: Shortcut) -> Self {
         self.shortcut = Some(shortcut);
@@ -296,7 +289,8 @@ impl<K> ButtonBuilder<K> {
     }
     fn finish(self, gui: &mut Gui, mut button: Button) -> WidgetId<Button> {
         button.kind = self.kind;
-        button.role = self.role.unwrap_or(self.kind.default_role());
+        button.role = self.role.map_or(self.kind.default_role(), ButtonRole::visual);
+        button.destructive = self.role.is_some_and(ButtonRole::is_destructive);
         button.shortcut = self.shortcut;
         button.joined = self.joined;
         let mut node = self.node;
@@ -362,7 +356,21 @@ impl<K> Builder for ButtonBuilder<K> {
 /// The children are the button's content, such as an icon.
 impl ContainerBuilder for ButtonBuilder<ContentButton> {}
 
+/// The role of a push button, with or without a label.
+macro_rules! push_role {
+    () => {
+        /// Sets what the button does, which its look shows by color, such as [`ButtonRole::CONFIRM`],
+        /// [`ButtonRole::DELETE`] or an app's own role. Without one, the button is drawn as [`VisualRole::BUTTON`].
+        ///
+        /// The default button, which Enter triggers, isn't a role: see [`Gui::set_default_button`].
+        pub fn role(mut self, role: ButtonRole) -> Self {
+            self.role = Some(role);
+            self
+        }
+    };
+}
 impl ButtonBuilder<PushButton> {
+    push_role!();
     /// Shows `role` before the label, centered with it. The label still names the button.
     pub fn icon(mut self, role: IconRole) -> Self {
         self.icon = Some(role);
@@ -390,6 +398,7 @@ impl ButtonBuilder<CheckBox> {
     }
 }
 impl ButtonBuilder<ContentButton> {
+    push_role!();
     /// Creates the push button, which calls `on_clicked` each time it is activated.
     pub fn build<F>(self, gui: &mut Gui, on_clicked: F) -> WidgetId<Button>
     where
@@ -452,6 +461,10 @@ impl ButtonBuilder<MenuItem> {
 pub struct Button {
     kind: ButtonKind,
     role: VisualRole,
+    /// Whether its role is for a destructive action, so it can't be the default button.
+    destructive: bool,
+    /// Whether it is the default button, which Enter triggers (see [`Gui::set_default_button`]).
+    pub(crate) is_default: bool,
     state: ButtonState,
     shortcut: Option<Shortcut>,
     toggled: bool,
@@ -548,6 +561,8 @@ impl Button {
         Button {
             kind: ButtonKind::Button,
             role: VisualRole::BUTTON,
+            destructive: false,
+            is_default: false,
             state: ButtonState::Normal,
             shortcut: None,
             toggled,
@@ -562,6 +577,10 @@ impl Button {
         F: Fn(EventContext<Button>) + 'static,
     {
         Button::builder(label).build(gui, on_clicked)
+    }
+    /// Whether the button can be a window's default button: a push button whose role isn't destructive.
+    pub(crate) fn can_be_default(&self) -> bool {
+        self.kind == ButtonKind::Button && !self.destructive
     }
     #[cfg(test)]
     pub(crate) fn state(&self) -> ButtonState {
@@ -647,6 +666,17 @@ impl Button {
 impl Widget for Button {
     fn input(&mut self, input: &GuiInput, context: &mut InputContext) -> InputAction {
         let area = context.area();
+        // Enter triggers the default button, unless the focused widget used it, as a list or a multi-line text field
+        // does, or something else did.
+        if self.is_default
+            && !input.blocked
+            && let Some(key) = input.event.key()
+            && key.is_first_press(Key::Enter)
+            && key.modifiers == Modifiers::NONE
+        {
+            self.activate(context);
+            return InputAction::Block;
+        }
         let state_input = self.state.handle_input(input, self.shortcut, self.hit_rect(area));
         if state_input.changed {
             context.request_redraw();
@@ -692,7 +722,13 @@ impl Widget for Button {
         }
         let toggled_look = active_tab || (self.kind == ButtonKind::Segment && self.toggled);
         let state = VisualState::new(self.state.into(), toggled_look);
-        let foreground = context.draw_visual_joined(self.role, state, rect, self.joined);
+        // The default button is in the accent color, whatever its role.
+        let role = if self.is_default {
+            VisualRole::BUTTON_DEFAULT
+        } else {
+            self.role
+        };
+        let foreground = context.draw_visual_joined(role, state, rect, self.joined);
         // The label is drawn in the button's foreground, which is dimmed when it is disabled. So is the check mark.
         context.set_foreground(foreground);
         if self.kind == ButtonKind::CheckBox && self.toggled {
@@ -715,6 +751,7 @@ impl Widget for Button {
             (_, ButtonKind::Tab) => Role::Tab,
             (_, ButtonKind::MenuItem) => Role::MenuItem,
             (ButtonEvent::Exclusive(..), ButtonKind::Segment) => Role::RadioButton,
+            (_, ButtonKind::Button) if self.is_default => Role::DefaultButton,
             (_, ButtonKind::Button | ButtonKind::Segment | ButtonKind::Stepper) => Role::Button,
         };
         node.set_role(role);

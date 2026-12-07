@@ -38,12 +38,13 @@
 //!
 //! fn build_gui(gui: &mut Gui) -> NodeId {
 //!     let status = Label::create(gui, "Not saved yet");
-//!     let save = Button::builder("Save")
-//!         .role(VisualRole::BUTTON_CONFIRM)
-//!         .build(gui, move |mut context| {
-//!             // Runs after input dispatch, with mutable access to the whole GUI.
-//!             status.set_text(context.gui(), "Saved");
-//!         });
+//!     let save =
+//!         Button::builder("Save")
+//!             .role(ButtonRole::CONFIRM)
+//!             .build(gui, move |mut context| {
+//!                 // Runs after input dispatch, with mutable access to the whole GUI.
+//!                 status.set_text(context.gui(), "Saved");
+//!             });
 //!     // The theme spaces the layout, by what each space separates.
 //!     Gui::node_builder()
 //!         .modify_style(|style| style.direction = Direction::Column)
@@ -131,9 +132,9 @@ pub use silica_layout::*;
 /// Theme data, re-exported for its value types, such as [`Look`](silica_theme::Look).
 pub use silica_theme;
 pub use silica_theme::{
-    ColorRole, Extension, ExtensionError, Font, FontRole, FontSystem, IconRole, Interaction, Metric, MetricRole,
-    MissingRoles, PartColors, RoleSet, SurfaceRole, SystemFonts, Theme, Themes, Variant, VariantMismatch, VisualRole,
-    VisualState,
+    ButtonRole, ColorRole, Extension, ExtensionError, Font, FontRole, FontSystem, IconRole, Interaction, Metric,
+    MetricRole, MissingRoles, PartColors, RoleSet, SurfaceRole, SystemFonts, Theme, Themes, Variant, VariantMismatch,
+    VisualRole, VisualState,
 };
 pub use silica_wgpu::draw::Sides;
 use silica_wgpu::{Gpu, Texture, wgpu};
@@ -243,6 +244,8 @@ pub struct Gui {
     names: SecondaryMap<NodeId, String>,
     /// The nodes disabled themselves. Their descendants are disabled too.
     disabled: SecondaryMap<NodeId, ()>,
+    /// The button Enter triggers, if any.
+    default_button: Option<WidgetId<Button>>,
     /// The node that labels each node that has one, for assistive technology.
     labelled_by: SecondaryMap<NodeId, NodeId>,
     root: NodeId,
@@ -292,6 +295,7 @@ impl Gui {
             metric_styles: SecondaryMap::new(),
             names: SecondaryMap::new(),
             disabled: SecondaryMap::new(),
+            default_button: None,
             labelled_by: SecondaryMap::new(),
             root,
             popups: Vec::new(),
@@ -404,6 +408,7 @@ impl Gui {
         self.metric_styles.clear();
         self.names.clear();
         self.disabled.clear();
+        self.default_button = None;
         self.labelled_by.clear();
         self.popups.clear();
         self.captured = None;

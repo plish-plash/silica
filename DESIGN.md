@@ -141,7 +141,7 @@ Borders carry meaning, so they come only from **surfaces** and **separators**. N
 - A surface's border, for layout, is the border of its image: the part of its nine-slice outside the middle.
 
 ### Color and contrast
-- **Color shows a button's role.** A role such as `button.confirm` or `button.delete` tints the button's fill, and its border slightly. The **default button** (the one Enter triggers) is a role too, in the accent color. A delete button is never the default (principle 9).
+- **Color shows a button's role.** A role such as `button.confirm` or `button.delete` tints the button's fill, and its border slightly. The **default button** (the one Enter triggers) is drawn in the accent color, whatever its role, but it isn't a role: it is a property of the window (or, later, the dialog), so there is one. A delete button is never the default (principle 9), and silica refuses to make one the default.
 - **The accent color** is for the default button, focus and selection. Check marks use the text color, not the accent, and selected segments the selection color.
 - Text meets WCAG's 4.5:1 contrast against its background, including on a selection.
 - **Each control as a whole stands out:** its border or its background meets 3:1 against what is around it (WCAG 1.4.11), though not necessarily both. Depth alone, in particular, doesn't have to.

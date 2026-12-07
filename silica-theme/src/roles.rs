@@ -374,6 +374,91 @@ impl VisualRole {
     ];
 }
 
+/// What a push button does, which its look shows by color: a [`VisualRole`] named `button.something`, such as
+/// [`CONFIRM`](Self::CONFIRM), [`DELETE`](Self::DELETE) or an app's own `button.publish`.
+///
+/// A button without a role is drawn as [`VisualRole::BUTTON`]. The roles of the other kinds of button (`button.tab`,
+/// `button.checkbox`, `button.segment`, `button.dropdown`, `button.handle`, `button.flat`) come from the widget that
+/// creates the button, and `button.default` from being a window's default button rather than from a role, so none of
+/// them, nor the roles named after them, can be a button role.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ButtonRole(VisualRole);
+
+impl ButtonRole {
+    /// The affirmative action, such as OK or Save.
+    pub const CONFIRM: ButtonRole = ButtonRole(VisualRole::BUTTON_CONFIRM);
+    /// A destructive action, such as Delete. A button with this role, or one named after it (`button.delete.forever`),
+    /// can't be a window's default button.
+    pub const DELETE: ButtonRole = ButtonRole(VisualRole::BUTTON_DELETE);
+    /// The visual roles of other kinds of button, which a button role can't be or be named after.
+    const RESERVED: &[&str] = &[
+        "button.default",
+        "button.flat",
+        "button.tab",
+        "button.checkbox",
+        "button.dropdown",
+        "button.handle",
+        "button.segment",
+    ];
+
+    /// A button role named `name`, such as an app's own `button.publish`, which falls back along its name to
+    /// `button`, as visual roles do.
+    ///
+    /// # Panics
+    ///
+    /// Panics, at compile time when used in a constant, if `name` doesn't start with `button.`, or is the role of
+    /// another kind of button or named after one (see [`ButtonRole`]).
+    pub const fn new(name: &'static str) -> Self {
+        assert!(
+            starts_with(name, "button.") && name.len() > "button.".len(),
+            "a button role's name starts with `button.`"
+        );
+        let mut index = 0;
+        while index < Self::RESERVED.len() {
+            assert!(
+                !is_or_under(name, Self::RESERVED[index]),
+                "a button role can't be the role of another kind of button"
+            );
+            index += 1;
+        }
+        ButtonRole(VisualRole::new(name))
+    }
+    /// The visual role the button is drawn with, for a [`RoleSet`](crate::RoleSet).
+    pub const fn visual(self) -> VisualRole {
+        self.0
+    }
+    /// Whether the role is for a destructive action: [`DELETE`](Self::DELETE), or a role named after it.
+    pub const fn is_destructive(self) -> bool {
+        is_or_under(self.0.name(), "button.delete")
+    }
+}
+impl fmt::Debug for ButtonRole {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "ButtonRole({:?})", self.0.name())
+    }
+}
+
+/// Whether `name` starts with `prefix`.
+const fn starts_with(name: &str, prefix: &str) -> bool {
+    let (name, prefix) = (name.as_bytes(), prefix.as_bytes());
+    if name.len() < prefix.len() {
+        return false;
+    }
+    let mut index = 0;
+    while index < prefix.len() {
+        if name[index] != prefix[index] {
+            return false;
+        }
+        index += 1;
+    }
+    true
+}
+
+/// Whether `name` is the role `role` or a role that falls back to it: `role` followed by a dot and more.
+const fn is_or_under(name: &str, role: &str) -> bool {
+    starts_with(name, role) && (name.len() == role.len() || name.as_bytes()[role.len()] == b'.')
+}
+
 /// How the user is interacting with something drawn with a visual role.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Interaction {

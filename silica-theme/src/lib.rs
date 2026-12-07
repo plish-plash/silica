@@ -839,6 +839,31 @@ mod tests {
     use super::*;
 
     #[test]
+    fn button_roles_are_button_visuals() {
+        const PUBLISH: ButtonRole = ButtonRole::new("button.publish");
+        assert_eq!(PUBLISH.visual(), VisualRole::new("button.publish"));
+        assert!(!PUBLISH.is_destructive() && !ButtonRole::CONFIRM.is_destructive());
+        assert!(ButtonRole::DELETE.is_destructive());
+        assert!(ButtonRole::new("button.delete.forever").is_destructive());
+        assert!(!ButtonRole::new("button.deleted").is_destructive());
+        // Named like a reserved role, but not after it.
+        ButtonRole::new("button.tabular");
+        for name in [
+            "track",
+            "button",
+            "button.",
+            "buttons.publish",
+            "button.default",
+            "button.tab.small",
+        ] {
+            assert!(
+                std::panic::catch_unwind(|| ButtonRole::new(name)).is_err(),
+                "{name} isn't a button role"
+            );
+        }
+    }
+
+    #[test]
     fn built_in_themes() {
         for theme in [Theme::light(), Theme::dark()] {
             assert!(theme.atlas().width() > 0);

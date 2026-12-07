@@ -163,11 +163,12 @@ fn build_gui(gui: &mut Gui) -> NodeId {
             autosave_value.set_text(gui, &minutes_text(minutes));
             status.set_text_and_color(gui, "You have unsaved changes.", None);
         });
-    let clear_history = Button::builder("Clear Recent Files")
-        .role(VisualRole::BUTTON_DELETE)
-        .build(gui, move |mut context| {
-            status.set_text_and_color(context.gui(), "Recent files cleared.", None);
-        });
+    let clear_history =
+        Button::builder("Clear Recent Files")
+            .role(ButtonRole::DELETE)
+            .build(gui, move |mut context| {
+                status.set_text_and_color(context.gui(), "Recent files cleared.", None);
+            });
     let display_name =
         TextField::builder("Display name")
             .text(&initial.display_name)
@@ -228,7 +229,7 @@ fn build_gui(gui: &mut Gui) -> NodeId {
     let spacer = Gui::node_builder().modify_style(|style| style.grow = true).build(gui);
     let close = Button::create(gui, "Close", |mut context| context.gui().request_exit());
     let save = Button::builder("Save")
-        .role(VisualRole::BUTTON_CONFIRM)
+        .role(ButtonRole::CONFIRM)
         .shortcut(Shortcut::new(Modifiers::COMMAND, Key::S))
         .build(gui, move |mut context| {
             // A real app would write the settings to disk here.

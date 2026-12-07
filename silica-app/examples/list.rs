@@ -74,7 +74,7 @@ fn build_gui(gui: &mut Gui) -> NodeId {
         });
     let remove = Button::builder("Remove Selected")
         .icon(IconRole::EDIT_DELETE)
-        .role(VisualRole::BUTTON_DELETE)
+        .role(ButtonRole::DELETE)
         .build(gui, move |mut context| {
             let gui = context.gui();
             // From the last, so that the indices still to remove don't move.

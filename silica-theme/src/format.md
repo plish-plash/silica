@@ -98,7 +98,7 @@ All metrics except `button.padding`, `field.padding`, `segment.overlap` and `lis
 | `button` | Ordinary buttons. Every role below starting with `button.` falls back to it. |
 | `button.confirm` | Buttons for the affirmative action, such as OK or Save. |
 | `button.delete` | Buttons for destructive actions, such as Delete. |
-| `button.default` | The default button, which Enter triggers, in the accent color. |
+| `button.default` | The default button, which Enter triggers, in the accent color. It is drawn for whichever button is the default, whatever its own role. |
 | `button.flat` | Buttons without a frame until hovered: menu items. |
 | `button.tab` | Tabs. Toggled on is the active tab, which joins the panel below: its look is drawn over the panel's top border too, so it must be open at the bottom, with the panel's fill. |
 | `button.checkbox` | The box of a check box, which shows `checkmark` when on rather than a toggled look. |
