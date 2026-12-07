@@ -108,6 +108,8 @@ pub mod accessibility;
 mod clipboard;
 mod context;
 mod events;
+mod glyph;
+mod glyph_atlas;
 mod input;
 mod metric_style;
 /// Drawing: the renderer passed to [`Widget::draw`], and the GPU resources it uses.
@@ -115,14 +117,13 @@ pub mod render;
 mod shortcut;
 #[cfg(test)]
 mod tests;
+mod text_layout;
 mod theme;
 mod tree;
 mod widget;
 
 use std::{any::Any, marker::PhantomData, rc::Rc};
 
-/// The text library used by [`Label`], re-exported for font and text attributes.
-pub use glyphon;
 /// A decoded image, such as what a [`Picture`] shows.
 pub use silica_asset::Image;
 pub use silica_color::*;
@@ -140,7 +141,9 @@ use slotmap::{SecondaryMap, SlotMap, new_key_type};
 
 pub(crate) use crate::events::CurrentWidget;
 use crate::render::{GuiRenderer, ScrollRegion};
-pub use crate::{clipboard::*, context::*, events::*, input::*, metric_style::*, shortcut::*, widget::*};
+pub use crate::{
+    clipboard::*, context::*, events::*, input::*, metric_style::*, shortcut::*, text_layout::*, widget::*,
+};
 
 new_key_type! {
     /// Identifies a node in a [`Gui`]'s tree.

@@ -14,12 +14,18 @@ silica-theme.workspace = true
 silica-wgpu.workspace = true
 accesskit.workspace = true
 bytemuck = { workspace = true, features = ["derive"] }
+etagere.workspace = true
 euclid = { workspace = true, features = ["bytemuck", "serde"] }
-glyphon.workspace = true
+parley = { workspace = true, features = ["std"] }
+skrifa = { workspace = true, features = ["std"] }
 slotmap.workspace = true
 unicode-segmentation.workspace = true
 web-time.workspace = true
+zeno = { workspace = true, features = ["std", "eval"] }
 
 [features]
 # Lets the host load system fonts (`SystemFonts`). See the `system` feature of silica-theme.
 system = ["silica-theme/system"]
+# Breaks lines in Thai, Khmer, Lao and Myanmar text, which has no spaces between words, at word boundaries. See the
+# `complex-scripts` feature of silica-theme.
+complex-scripts = ["silica-theme/complex-scripts"]

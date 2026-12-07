@@ -18,3 +18,6 @@ winit.workspace = true
 [features]
 # Lets the app load system fonts (`SystemFonts`). See the `system` feature of silica-theme.
 system = ["silica-gui/system"]
+# Breaks lines in Thai, Khmer, Lao and Myanmar text, which has no spaces between words, at word boundaries. See the
+# `complex-scripts` feature of silica-theme.
+complex-scripts = ["silica-gui/complex-scripts"]

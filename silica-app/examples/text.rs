@@ -12,6 +12,8 @@
 //! ```sh
 //! cargo run -p silica-app --example text --features system
 //! ```
+//!
+//! With the `complex-scripts` feature too, lines in Thai, Khmer, Lao and Myanmar text break between words.
 
 use silica_app::{Window, run};
 use silica_gui::*;

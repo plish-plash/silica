@@ -35,9 +35,9 @@ All keys are required, except `font_files` and `system_fonts`, of which a theme 
 
 ## Fonts
 
-Text is drawn in the theme's default family: the family of the first font file, or, without font files, the first system font. List the default family's weights together. For characters it lacks, the theme's other fonts are tried.
+Text is drawn in the theme's default family: the family of the first font file, or, without font files, the first system font. For characters it lacks, the theme's other fonts are tried, in order. A weight or italic style that the fonts lack is synthesized.
 
-A theme that bundles all its fonts works the same everywhere, and never touches the system's fonts. System fonts are only available when the app enables them: silica-theme's `system` cargo feature, and loading the theme with `SystemFonts` (`Theme::load_with`). Without them, a theme that names a system font fails to load, and so does one whose system font isn't installed. Of each system family, only the faces closest to the weights of the theme's font roles are loaded.
+A theme that bundles all its fonts works the same everywhere, and never touches the system's fonts. System fonts are only available when the app enables them: silica-theme's `system` cargo feature, and loading the theme with `SystemFonts` (`Theme::load_with`). Without them, a theme that names a system font fails to load, and so does one whose system font isn't installed. System fonts, including fallback fonts for characters the theme's fonts lack, are read only when text needs them.
 
 With system fonts enabled, characters that none of the theme's fonts have (such as CJK or emoji, which Inter lacks) are drawn in the system's fallback fonts, loaded the first time text needs them. This applies to every theme, including the built-in ones.
 
