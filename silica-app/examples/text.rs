@@ -39,7 +39,7 @@ fn build_gui(gui: &mut Gui) -> NodeId {
         .child(scripts)
         .child(label)
         .build(gui);
-    ScrollArea::builder().child(content).vertical_scroll().build(gui)
+    ScrollArea::builder().child(content).vertical_scroll().build(gui).into()
 }
 
 fn main() {

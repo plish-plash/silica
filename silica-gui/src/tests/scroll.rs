@@ -24,8 +24,9 @@ fn nested_scroll_regions_combine() {
 
 #[test]
 fn scroll_offset_is_zero_when_content_fits() {
-    let mut area = ScrollArea::new(Rc::default());
-    area.set_scroll(1.0, true);
+    let state = Rc::<ScrollState>::default();
+    let area = Viewport::new(state.clone());
+    state.set_position(1.0, true);
     let mut layout_area = Area::new();
     layout_area.content_rect = rect(0, 0, 100, 100);
     layout_area.children_size = PhysicalSize::new(100, 40);
@@ -57,8 +58,12 @@ fn scrolled_buttons(gui: &mut Gui) -> (WidgetId<ScrollArea>, Vec<WidgetId<Button
         .build(gui);
     gui.set_root(root);
     gui.layout();
-    let area = WidgetId(gui.get_parent(buttons[0]).unwrap(), PhantomData);
-    (area, buttons)
+    (container, buttons)
+}
+
+/// The viewport of the scroll area holding `content`.
+fn viewport(gui: &Gui, content: impl Into<NodeId>) -> WidgetId<Viewport> {
+    WidgetId(gui.get_parent(content.into()).unwrap(), PhantomData)
 }
 
 fn hovered(gui: &Gui, button: WidgetId<Button>) -> bool {
@@ -70,10 +75,11 @@ fn pointer_input_follows_scrolling() {
     let mut gui = test_gui();
     let (area, buttons) = scrolled_buttons(&mut gui);
     area.set_scroll(&mut gui, 1.0, true);
+    let viewport = viewport(&gui, buttons[0]);
     let offset = gui
-        .get_widget(area)
+        .get_widget(viewport)
         .unwrap()
-        .scroll_offset(gui.get_area(area).unwrap())
+        .scroll_offset(gui.get_area(viewport).unwrap())
         .unwrap();
     assert!(offset.y < 0);
 
@@ -87,8 +93,8 @@ fn pointer_input_follows_scrolling() {
 #[test]
 fn pointer_input_is_clipped() {
     let mut gui = test_gui();
-    let (area, buttons) = scrolled_buttons(&mut gui);
-    let clip = gui.get_area(area).unwrap().content_rect;
+    let (_, buttons) = scrolled_buttons(&mut gui);
+    let clip = gui.get_area(viewport(&gui, buttons[0])).unwrap().content_rect;
     // The last button is laid out below the visible part of the scroll area.
     let last = gui.get_area(buttons[4]).unwrap().content_rect.center();
     assert!(!clip.contains(last));
@@ -112,7 +118,7 @@ fn builder_style_and_parent_apply_to_the_frame() {
         .modify_style(|style| {
             style.min_size = size;
             style.max_size = size.into();
-            // Replaced by the builder, which arranges the scroll area and its scrollbar.
+            // Replaced by the builder, which arranges the viewport and its scrollbar.
             style.direction = Direction::Column;
             style.gap = 50;
         })
@@ -126,8 +132,8 @@ fn builder_style_and_parent_apply_to_the_frame() {
     assert_eq!(gui.get_parent(frame), Some(root));
     let frame_rect = gui.get_area(frame).unwrap().content_rect;
     assert_eq!(frame_rect.size, PhysicalSize::new(200, 100));
-    // The scroll area and the scrollbar share the frame's content box side by side, with no gap.
-    let area = gui.get_parent(content).unwrap();
+    // The viewport and the scrollbar share the frame's content box side by side, with no gap.
+    let area = viewport(&gui, content);
     let bar = metric(&gui, MetricRole::CONTROL_HEIGHT);
     assert_eq!(
         gui.get_area(area).unwrap().content_rect,
@@ -150,9 +156,9 @@ fn both_scrollbars() {
     gui.set_root(container);
     gui.layout();
 
-    let area = gui.get_parent(content).unwrap();
+    let area = viewport(&gui, content);
     assert!(gui.get_style(area).unwrap().overflow.all());
-    // The scroll area fills the window inside the panel's border, apart from a scrollbar as wide as the control height
+    // The viewport fills the window inside the panel's border, apart from a scrollbar as wide as the control height
     // on the right and at the bottom.
     let [top, right, bottom, left] = gui.theme().surface_border(SurfaceRole::PANEL).unwrap();
     let bar = metric(&gui, MetricRole::CONTROL_HEIGHT);
@@ -228,13 +234,11 @@ fn wheel_goes_to_outer_area_if_inner_cant_scroll() {
         .build(&mut gui);
     gui.set_root(outer);
     gui.layout();
-    let inner_area: WidgetId<ScrollArea> = WidgetId(gui.get_parent(inner_content).unwrap(), PhantomData);
-    let outer_area: WidgetId<ScrollArea> = WidgetId(gui.get_parent(inner).unwrap(), PhantomData);
     let point = gui.get_area(inner_content).unwrap().content_rect.center();
     send(&mut gui, InputEvent::MouseMotion(point));
     send(&mut gui, wheel_down(1.0));
-    assert_eq!(inner_area.scroll(&gui).y, 0.0);
-    assert!(outer_area.scroll(&gui).y > 0.0);
+    assert_eq!(inner.scroll(&gui).y, 0.0);
+    assert!(outer.scroll(&gui).y > 0.0);
 }
 
 #[test]

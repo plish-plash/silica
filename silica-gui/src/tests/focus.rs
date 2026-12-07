@@ -307,8 +307,8 @@ fn arrow_keys_scroll_the_area_holding_the_focus() {
         .children(buttons.iter().map(|button| NodeId::from(*button)))
         .vertical_scroll()
         .build(&mut gui);
-    column(&mut gui, &[container]);
-    let area: WidgetId<ScrollArea> = WidgetId(gui.get_parent(buttons[0]).unwrap(), std::marker::PhantomData);
+    column(&mut gui, &[container.into()]);
+    let area = container;
 
     // The first button has the focus and doesn't use the arrow keys, so the scroll area around it does.
     gui.set_focus(buttons[0]);

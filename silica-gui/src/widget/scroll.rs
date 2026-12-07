@@ -29,17 +29,16 @@ impl ScrollState {
     }
 }
 
-/// A viewport onto content larger than itself, which it offsets and clips.
+/// Content larger than the space it is shown in, with scrollbars, in a frame drawn as a [`SurfaceRole::PANEL`].
 ///
-/// The scroll position is a fraction from 0 to 1 on each axis, kept in a [`ScrollState`] shared with the scrollbars.
-/// The mouse wheel scrolls it when the pointer is over it. It is focusable when its content doesn't fit, and while it
-/// or a widget inside it has the focus, the arrow keys scroll it by lines, Page Up and Page Down by pages, and Home and
-/// End to either end. Create one with [`ScrollArea::builder`], which also adds the scrollbars.
+/// The scroll area is the frame. Inside it, a viewport offsets and clips the content, beside the scrollbars. The scroll
+/// position is a fraction from 0 to 1 on each axis, kept in a [`ScrollState`] shared with the scrollbars. The mouse
+/// wheel scrolls it when the pointer is over the viewport. The viewport is focusable when its content doesn't fit, and
+/// while it or a widget inside it has the focus, the arrow keys scroll it by lines, Page Up and Page Down by pages, and
+/// Home and End to either end. Create one with [`ScrollArea::builder`], and scroll it from the app with
+/// [`set_scroll`](WidgetId::<ScrollArea>::set_scroll).
 pub struct ScrollArea {
     scroll: Rc<ScrollState>,
-    /// The scroll area of a list view: not focusable itself (the list inside it is), and the focus indicator goes
-    /// around it while the list has the focus.
-    for_list: bool,
 }
 
 impl ScrollArea {
@@ -57,29 +56,40 @@ impl ScrollArea {
             for_list: false,
         }
     }
-    /// A scroll area widget, sharing its scroll position with `scroll`. Its style must set [`Style::overflow`] on the
-    /// scrolled axes.
+}
+impl Widget for ScrollArea {
+    fn input(&mut self, input: &GuiInput, context: &mut InputContext) -> InputAction {
+        // The frame has a background, so clicks don't fall through it to what is behind.
+        if input.event.is_pointer() && input.pointer_over(context.area().border_rect()) {
+            InputAction::Block
+        } else {
+            InputAction::Pass
+        }
+    }
+    fn draw(&mut self, _context: &mut DrawContext) {}
+}
+
+/// The viewport of a [`ScrollArea`], inside its frame: it offsets and clips the content, and takes the wheel and the
+/// scrolling keys.
+pub(crate) struct Viewport {
+    scroll: Rc<ScrollState>,
+    /// The viewport of a list view: not focusable itself (the list inside it is), and the focus indicator goes around
+    /// it while the list has the focus.
+    for_list: bool,
+}
+
+impl Viewport {
+    /// A viewport, sharing its scroll position with `scroll`. Its style must set [`Style::overflow`] on the scrolled
+    /// axes.
     #[cfg(test)]
     pub(crate) fn new(scroll: Rc<ScrollState>) -> Self {
-        ScrollArea {
+        Viewport {
             scroll,
             for_list: false,
         }
     }
-    /// The state shared with the scrollbars.
-    pub fn state(&self) -> &Rc<ScrollState> {
-        &self.scroll
-    }
-    /// The scroll position on each axis, from 0 (start) to 1 (end).
-    pub fn scroll(&self) -> Vector2D<f32, Physical> {
-        self.scroll.position()
-    }
-    /// Sets the scroll position on one axis, from 0 (start) to 1 (end). The scrollbar follows.
-    pub fn set_scroll(&mut self, scroll: f32, vertical: bool) {
-        self.scroll.set_position(scroll, vertical);
-    }
 }
-impl Widget for ScrollArea {
+impl Widget for Viewport {
     fn layout(&mut self, area: &Area) {
         self.scroll.view.set(area.content_rect.size);
         self.scroll.content.set(area.children_size);
@@ -214,7 +224,7 @@ impl Widget for ScrollArea {
     fn wheel(&mut self, delta: WheelDelta, context: &mut InputContext) -> bool {
         let area = context.area();
         let pixels = match delta {
-            WheelDelta::Lines(lines) => lines * Self::LINE_HEIGHT.to_physical(area.scale),
+            WheelDelta::Lines(lines) => lines * ScrollArea::LINE_HEIGHT.to_physical(area.scale),
             WheelDelta::Pixels(pixels) => pixels,
         };
         let range = (area.children_size - area.content_rect.size).max(PhysicalSize::zero());
@@ -234,11 +244,11 @@ impl Widget for ScrollArea {
         scrolled
     }
 }
-impl ScrollArea {
+impl Viewport {
     /// Scrolls for a key press, if it is one of the scrolling keys and the content can scroll that way. Returns
     /// whether it was.
     fn scroll_by_key(&mut self, key: &KeyInput, area: &Area) -> bool {
-        let line = Self::LINE_HEIGHT.to_physical(area.scale);
+        let line = ScrollArea::LINE_HEIGHT.to_physical(area.scale);
         let page = (area.content_rect.height() as f32 - line).max(line);
         let range = (area.children_size - area.content_rect.size).max(PhysicalSize::zero());
         let position = self.scroll.position();
@@ -279,14 +289,17 @@ impl ScrollArea {
     }
 }
 impl WidgetId<ScrollArea> {
-    /// The scroll position on each axis. Zero if the area has been deleted.
+    /// The scroll position on each axis, from 0 (start) to 1 (end). Zero if the area has been deleted.
     pub fn scroll(&self, gui: &Gui) -> Vector2D<f32, Physical> {
-        gui.get_widget(*self).map(|area| area.scroll()).unwrap_or_default()
+        gui.get_widget(*self)
+            .map(|area| area.scroll.position())
+            .unwrap_or_default()
     }
-    /// Sets the scroll position on one axis. Does nothing if the area has been deleted. The scrollbar follows.
+    /// Sets the scroll position on one axis, from 0 (start) to 1 (end), clamped. The scrollbar follows. Does nothing if
+    /// the area has been deleted.
     pub fn set_scroll(&self, gui: &mut Gui, scroll: f32, vertical: bool) {
         if let Some(area) = gui.get_widget_mut(*self) {
-            area.set_scroll(scroll, vertical);
+            area.scroll.set_position(scroll, vertical);
         }
     }
 }
@@ -294,14 +307,15 @@ impl WidgetId<ScrollArea> {
 /// Builds a [`ScrollArea`] with one or two scrollbars, in a frame drawn as a [`SurfaceRole::PANEL`]. Create one with
 /// [`ScrollArea::builder`].
 ///
-/// The builder's style is the frame's, which is the node placed in the parent: its size, margin and whether it grows
-/// include the scrollbars and the panel's border. The builder arranges what is inside the frame, so the style's
-/// direction, alignments and gap are replaced. The scroll area grows to fill the frame, and stacks its children (the
-/// scrolled content) in a column; for any other arrangement, give it one child arranged as you like.
+/// The builder's style is the scroll area's, the frame, which is the node placed in the parent: its size, margin and
+/// whether it grows include the scrollbars and the panel's border. The builder arranges what is inside the frame, so
+/// the style's direction, alignments and gap are replaced. The viewport grows to fill the frame, and stacks the
+/// builder's children (the scrolled content) in a column; for any other arrangement, give it one child arranged as you
+/// like.
 ///
 /// ```no_run
 /// # use silica_gui::*;
-/// # fn example(gui: &mut Gui, long_text: &str) -> NodeId {
+/// # fn example(gui: &mut Gui, long_text: &str) -> WidgetId<ScrollArea> {
 /// let text = Label::create(gui, long_text);
 /// ScrollArea::builder()
 ///     .child(text)
@@ -335,16 +349,16 @@ impl ScrollAreaBuilder {
         self.vertical = true;
         self
     }
-    /// Creates the scroll area, its scrollbars and its frame, and returns the frame.
+    /// Creates the scroll area: the frame, with the viewport and the scrollbars inside it.
     ///
     /// # Panics
     ///
     /// Panics if no scrollbar was added.
-    pub fn build(self, gui: &mut Gui) -> NodeId {
+    pub fn build(self, gui: &mut Gui) -> WidgetId<ScrollArea> {
         self.build_parts(gui).0
     }
     /// Builds like [`build`](Self::build), and also returns the state shared with the scrollbars.
-    pub(crate) fn build_parts(mut self, gui: &mut Gui) -> (NodeId, Rc<ScrollState>) {
+    pub(crate) fn build_parts(mut self, gui: &mut Gui) -> (WidgetId<ScrollArea>, Rc<ScrollState>) {
         assert!(self.horizontal || self.vertical, "no scrollbars");
         let parent = self.node.take_parent();
         let content = self.node.take_children();
@@ -360,7 +374,7 @@ impl ScrollAreaBuilder {
             .children(content)
             .build_widget(
                 gui,
-                ScrollArea {
+                Viewport {
                     scroll: scroll.clone(),
                     for_list: self.for_list,
                 },
@@ -373,7 +387,7 @@ impl ScrollAreaBuilder {
         };
         // The scroll area grows, so it is measured in the space the scrollbars leave (text wraps beside a vertical
         // scrollbar, for example).
-        let line = |gui: &mut Gui, node: NodeBuilder, direction: Direction, first: NodeId, second: NodeId| {
+        let line = |node: NodeBuilder, direction: Direction, first: NodeId, second: NodeId| {
             node.modify_style(|style| {
                 style.direction = direction;
                 style.main_align = Align::default();
@@ -382,37 +396,38 @@ impl ScrollAreaBuilder {
             })
             .child(first)
             .child(second)
-            .build(gui)
         };
         let frame = self.node.surface(SurfaceRole::PANEL);
-        let container = match (horizontal, vertical) {
+        let frame = match (horizontal, vertical) {
             (true, true) => {
                 let vertical = scrollbar(gui, true);
-                let content = line(gui, Gui::node_builder(), Direction::Row, area, vertical);
-                gui.modify_style(content, |style| style.grow = true);
+                let content = line(Gui::node_builder(), Direction::Row, area, vertical)
+                    .modify_style(|style| style.grow = true)
+                    .build(gui);
                 // An empty square below the vertical scrollbar, so the horizontal one ends where the content does.
                 let corner = Gui::node_builder()
                     .metric_style(MetricStyle::square(MetricRole::CONTROL_HEIGHT))
                     .build(gui);
                 let horizontal = scrollbar(gui, false);
                 gui.modify_style(horizontal, |style| style.grow = true);
-                let bottom = line(gui, Gui::node_builder(), Direction::Row, horizontal, corner);
-                line(gui, frame, Direction::Column, content, bottom)
+                let bottom = line(Gui::node_builder(), Direction::Row, horizontal, corner).build(gui);
+                line(frame, Direction::Column, content, bottom)
             }
             (true, false) => {
                 let horizontal = scrollbar(gui, false);
-                line(gui, frame, Direction::Column, area, horizontal)
+                line(frame, Direction::Column, area, horizontal)
             }
             (false, true) => {
                 let vertical = scrollbar(gui, true);
-                line(gui, frame, Direction::Row, area, vertical)
+                line(frame, Direction::Row, area, vertical)
             }
             (false, false) => unreachable!(),
         };
+        let frame = frame.build_widget(gui, ScrollArea { scroll: scroll.clone() });
         if let Some(parent) = parent {
-            gui.add_child(parent, container);
+            gui.add_child(parent, frame);
         }
-        (container, scroll)
+        (frame, scroll)
     }
 }
 impl Builder for ScrollAreaBuilder {

@@ -170,10 +170,9 @@ fn bounds_follow_scrolling() {
         .child(last)
         .vertical_scroll()
         .build(&mut gui);
-    column(&mut gui, &[container]);
-    let area: WidgetId<ScrollArea> = WidgetId(gui.get_parent(last).unwrap(), std::marker::PhantomData);
+    column(&mut gui, &[container.into()]);
     let laid_out = gui.get_area(last).unwrap().content_rect;
-    area.set_scroll(&mut gui, 1.0, true);
+    container.set_scroll(&mut gui, 1.0, true);
     let update = gui.accessibility_tree();
     let nodes = nodes(&update);
     let bounds = node(&nodes, last).bounds().unwrap();
@@ -181,7 +180,8 @@ fn bounds_follow_scrolling() {
         bounds.y0 < laid_out.min_y() as f64,
         "the label is drawn moved up, and reported where it is drawn"
     );
-    let area = node(&nodes, area);
+    // The viewport, inside the frame, is the scroll view.
+    let area = node(&nodes, gui.get_parent(last).unwrap());
     assert_eq!(area.role(), Role::ScrollView);
     assert!(area.scroll_y().unwrap() > 0.0);
     assert!(area.supports_action(Action::ScrollUp));

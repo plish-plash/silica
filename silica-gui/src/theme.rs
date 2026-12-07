@@ -92,15 +92,20 @@ impl GuiRenderer<'_> {
     /// Draws `role` over `rect`, a node's border box, and sets the foreground for the node's content if the surface has
     /// one. A role the theme doesn't define draws nothing, and logs a warning.
     ///
-    /// The surface of a disabled widget (`disabled_control`), such as a text field's frame, is drawn with the theme's
-    /// rule for disabled looks, flat and faded like a disabled button. A plain container's surface, such as a group
-    /// box's panel, isn't a control, so it keeps its look.
-    pub(crate) fn draw_surface(&mut self, role: SurfaceRole, rect: PhysicalRect, disabled_control: bool) {
+    /// A disabled [field](SurfaceRole::FIELD) (a role named `field` or `field.*`), such as a text field's frame, is
+    /// drawn with the theme's rule for disabled looks, flat and faded like a disabled button. Other surfaces, such as a
+    /// group box's panel or a scroll area's frame, aren't controls, so they keep their look.
+    pub(crate) fn draw_surface(&mut self, role: SurfaceRole, rect: PhysicalRect) {
         let Some(look) = self.theme.surface(role).copied() else {
             log::warn!("the theme has no surface for {role:?}");
             return;
         };
-        let tint = if disabled_control {
+        let field = SurfaceRole::FIELD.name();
+        let is_field = role
+            .name()
+            .strip_prefix(field)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'));
+        let tint = if self.disabled && is_field {
             self.theme.states().disabled
         } else {
             Tint::NONE

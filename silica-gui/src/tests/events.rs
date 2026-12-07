@@ -503,3 +503,33 @@ fn click_outside_dropdown_menu_closes_it() {
     assert_eq!(clicks.get(), 0);
     assert_eq!(dropdown.value(&gui), Some(1));
 }
+
+#[test]
+fn dropdown_selection_set_from_code() {
+    let mut gui = test_gui();
+    let calls = Rc::new(Cell::new(0));
+    let dropdown = {
+        let calls = calls.clone();
+        DropdownButton::builder("Size", [(12, "Small"), (16, "Medium"), (20, "Large")])
+            .build(&mut gui, move |_, _| calls.set(calls.get() + 1))
+    };
+    column_gui(&mut gui, &[dropdown.into()]);
+    dropdown.set_selected_index(&mut gui, 2);
+    assert_eq!(
+        (dropdown.value(&gui), dropdown.selected_index(&gui)),
+        (Some(20), Some(2))
+    );
+    dropdown.set_value(&mut gui, &16);
+    assert_eq!(
+        (dropdown.value(&gui), dropdown.selected_index(&gui)),
+        (Some(16), Some(1))
+    );
+    // A value that isn't an option changes nothing.
+    dropdown.set_value(&mut gui, &99);
+    assert_eq!(dropdown.selected_index(&gui), Some(1));
+    // The menu opens at the selected option, and the handler, which is for the user's choices, wasn't called.
+    click(&mut gui, dropdown);
+    let menu = gui.popups[0].node;
+    assert_eq!(gui.focused(), Some(gui.children[menu][1]));
+    assert_eq!(calls.get(), 0);
+}

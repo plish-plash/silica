@@ -79,8 +79,11 @@ impl<T: Clone + 'static> DropdownButton<T> {
             builder = builder.child(Button::menu_item_builder(label).build(gui, move |mut context| {
                 let gui = context.gui();
                 dropdown.hide_menu(gui);
-                if let Some((event, param)) = dropdown.set_value_event(gui, index) {
-                    context.executor().queue_from(dropdown, &event, param);
+                if let Some(value) = dropdown.select(gui, index) {
+                    let event = gui.get_widget(dropdown).map(|dropdown| dropdown.on_selected.clone());
+                    if let Some(event) = event {
+                        context.executor().queue_from(dropdown, &event, value);
+                    }
                 }
             }));
         }
@@ -272,19 +275,55 @@ impl<T: Clone + 'static> WidgetId<DropdownButton<T>> {
             gui.delete(menu);
         }
     }
-    fn set_value_event(&self, gui: &mut Gui, index: usize) -> Option<(EventFn<T, DropdownButton<T>>, T)> {
+    /// Selects the option at `index` and shows its label, and returns the option. `None` if the dropdown has been
+    /// deleted.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `index` is out of range.
+    fn select(&self, gui: &mut Gui, index: usize) -> Option<T> {
         let dropdown = gui.get_widget_mut(*self)?;
+        let count = dropdown.options.len();
+        assert!(
+            index < count,
+            "dropdown index {index} is out of range for {count} options"
+        );
         let value = dropdown.options[index].clone();
         dropdown.value = value.clone();
         dropdown.selected_index = index;
         let label = dropdown.label;
         let option_labels = dropdown.option_labels.clone();
-        let event = dropdown.on_selected.clone();
         label.set_text(gui, &option_labels[index]);
-        Some((event, value))
+        Some(value)
     }
     /// The selected option, or `None` if the dropdown has been deleted.
     pub fn value(&self, gui: &Gui) -> Option<T> {
         gui.get_widget(*self).map(|dropdown| dropdown.value.clone())
+    }
+    /// Selects the first option equal to `value`. Does nothing if no option is equal to it, or if the dropdown has
+    /// been deleted. The handler isn't called: it is for the user's choices.
+    pub fn set_value(&self, gui: &mut Gui, value: &T)
+    where
+        T: PartialEq,
+    {
+        let index = gui
+            .get_widget(*self)
+            .and_then(|dropdown| dropdown.options.iter().position(|option| option == value));
+        if let Some(index) = index {
+            self.select(gui, index);
+        }
+    }
+    /// The index of the selected option, or `None` if the dropdown has been deleted.
+    pub fn selected_index(&self, gui: &Gui) -> Option<usize> {
+        gui.get_widget(*self).map(|dropdown| dropdown.selected_index)
+    }
+    /// Selects the option at `index`. Does nothing if the dropdown has been deleted. The handler isn't called: it is
+    /// for the user's choices.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `index` is out of range.
+    pub fn set_selected_index(&self, gui: &mut Gui, index: usize) {
+        self.select(gui, index);
     }
 }

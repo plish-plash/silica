@@ -342,7 +342,7 @@ fn scroll_areas_follow_the_caret_and_the_focus() {
         .build(&mut gui);
     gui.set_root(container);
     gui.layout();
-    let area: WidgetId<ScrollArea> = WidgetId(gui.get_parent(field).unwrap(), std::marker::PhantomData);
+    let area = container;
 
     // Tab to the button below the visible part (after the scroll area itself and the field): the scroll area follows
     // the focus.

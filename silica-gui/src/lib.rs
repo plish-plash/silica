@@ -565,8 +565,7 @@ impl Gui {
             renderer.foreground = renderer.faded_if_disabled(foreground);
         }
         if let Some(surface) = surfaces.get(id) {
-            let disabled_control = renderer.disabled && node.widget.is_some();
-            renderer.draw_surface(*surface, node.area.border_rect(), disabled_control);
+            renderer.draw_surface(*surface, node.area.border_rect());
         }
         if let Some(widget) = node.widget.as_mut() {
             widget.draw(&mut DrawContext::new(renderer, &node.area));

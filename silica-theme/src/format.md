@@ -146,7 +146,7 @@ fonts:
 
 ## Surface
 
-How a container looks: a [look](#look) without states, drawn behind the container's content over its border and padding. It is a nine-slice or a solid color, not an icon. A nine-slice's insets are the container's border in layout, in logical pixels after dividing by `texture_scale`, so they must be multiples of it; a solid color has no border. A surface's `foreground` applies to the container's content. The surface of a disabled control, such as a text field's frame, is drawn with the [`disabled` state rule](#state-rules), flat and faded like a disabled button; a plain container's surface, such as a panel, keeps its look when disabled.
+How a container looks: a [look](#look) without states, drawn behind the container's content over its border and padding. It is a nine-slice or a solid color, not an icon. A nine-slice's insets are the container's border in layout, in logical pixels after dividing by `texture_scale`, so they must be multiples of it; a solid color has no border. A surface's `foreground` applies to the container's content. A disabled `field` surface (or a `field.*` one), such as a text field's frame, is drawn with the [`disabled` state rule](#state-rules), flat and faded like a disabled button; other surfaces, such as a panel, keep their look when disabled.
 
 ```yaml
 surfaces:
@@ -223,7 +223,7 @@ Every theme must have these icons, or icons they fall back to: `list-add`, `list
 
 ## State rules
 
-How a missing state's look is derived from the look it comes from. `disabled` also applies to the surfaces of disabled controls (see [surfaces](#surface)), which have no states of their own. Each of `hover`, `press` and `disabled` is a map of:
+How a missing state's look is derived from the look it comes from. `disabled` also applies to disabled fields' surfaces (see [surfaces](#surface)), which have no states of their own. Each of `hover`, `press` and `disabled` is a map of:
 
 | Key | Type | Meaning |
 |---|---|---|
