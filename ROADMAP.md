@@ -175,8 +175,6 @@ These change callback signatures everywhere, so they come first.
   `Gui` keeps both flags until it is laid out or rendered. During input, widgets call `request_redraw` or `request_layout` on the `EventExecutor`, which passes them on to `Gui`. Outside input, `get_widget_mut` requests a redraw, so every `WidgetId` setter does too (`Button::set_enabled` and `set_toggled` used to request nothing), and `Gui::request_layout(node)` requests layout. Showing or removing a popup requests a redraw.
 - [x] Give the host an API it can use to ask whether a frame is needed, for timers, async results and animations.
   `Gui::needs_redraw`, which the host can ask at any time. `execute` no longer returns a flag.
-- [ ] *(Phase 6, with the list view)* Re-lay-out only dirty subtrees instead of the whole tree.
-  Not needed yet: cosmic-text caches shaping, so laying out an unchanged label again only re-wraps it (and not even that if its width is the same), and the trees silica builds today are small. Doing it now would also mean reworking it soon: Phase 4.3 changes what `measure` depends on (the scale factor), and Phase 5 adds theme metrics and runtime theme switching, which invalidate everything. The list view, table and tree view in Phase 6 are the first widgets with large trees, so do it then, against a benchmark of one of them. `request_layout` already takes the node, so callers won't change.
 
 ### 4.2 Pointer model
 - [x] Activate buttons on **release** inside the widget, so dragging off cancels the click. This is a desktop convention silica should enforce.
@@ -367,13 +365,12 @@ The tasks are grouped in the order they will be done, about one commit per group
 
 **Goal:** silica can build a complete small desktop application, not just a single window.
 
-- [ ] Multiple windows.
-- [ ] Menu bar and context menus. Consider native menus (via `muda`) to match platform conventions.
+- [ ] Multiple windows, which can be sized to fit their content (as dialogs and small tool windows usually are) rather than given a size.
+- [ ] Menu bar and context menus.
+  Menus, and popups such as a dropdown's, should be able to extend outside the GUI's area: on the desktop, a menu near the window's edge or a long dropdown list can go past the window, as a popup window of its own (`xdg_popup` on Wayland). Popups are drawn inside the GUI's area now, which an embedded host (a game) still needs, so this is something the host provides.
 - [ ] Modal dialogs: message box, confirmation (with the destructive action styled as `Delete`).
 - [ ] Native file open and save dialogs (via `rfd`).
-- [ ] Remember window size and position between runs.
 - [ ] Timers that widgets can ask for, through the host: the text field's caret blinks, and a spin box's buttons repeat while they are held.
-- [ ] Desktop crash reporting, if wanted (see the `silica-env` decision in Phase 0).
 
 ---
 
@@ -406,7 +403,7 @@ Not scheduled into a phase; to be decided when it would help.
 
 - [ ] Tooltip, after Phase 7's timers (moved from Phase 6). It should appear once the pointer has rested over a widget for a moment and hide on a press, a key or the pointer leaving, which needs a wakeup while no input arrives. Sketch: a `tooltip(text)` method on the `Builder` trait, a non-modal popup near the pointer that never takes the focus, and the text as the widget's AccessKit description.
 - [ ] Virtualize the list view, so that only the rows in view have nodes (moved from Phase 6). Long lists are legitimate where the order means something (logs, message history, file manager folders), but the simple list view builds every row. Do it with the next item, once a benchmark of a long list shows where the simple version gets slow.
-- [ ] Re-lay-out only dirty subtrees instead of the whole tree (moved from Phase 4.1, then from Phase 6), measured against a benchmark of a long list or a large table. A node's measured size can be reused while it and its descendants are unchanged and it is offered the same `SizeLimit`.
+- [ ] Re-lay-out only dirty subtrees instead of the whole tree (moved from Phase 4.1, then from Phase 6), measured against a benchmark of a long list or a large table. A node's measured size can be reused while it and its descendants are unchanged and it is offered the same `SizeLimit`. Until then, laying out the whole tree is cheap for the trees silica builds: cosmic-text caches shaping, so laying out an unchanged label again only re-wraps it, and not even that if its width is the same. `Gui::request_layout` already takes the node, so callers won't change.
 - [ ] Tree view (moved from Phase 6). Complex, and not needed for typical small tools.
 - [ ] Table (moved from Phase 6). Complex, and not needed for typical small tools.
 - [ ] Tell the selection color and the default button's fill apart. They are nearly the same light blue (the selection is blue 0.84 and the default button blue 0.88 in the light theme, 0.36 and 0.32 in the dark one), so a selected segment and a default button, or selected text next to one, look almost alike without quite matching. Pick distinct colors, or make them the same on purpose.
@@ -414,6 +411,7 @@ Not scheduled into a phase; to be decided when it would help.
 - [x] Improve the slider. Grabbing the handle should move it relative to the pointer, keeping the handle where it was grabbed, rather than jumping its center to the pointer; a press on the track away from the handle can still jump. And the handle needs a graphic of some kind (grip lines, for example), so it reads as something to drag rather than a small button.
   A press on the handle keeps the spot grabbed under the pointer while dragging, and a press on the track elsewhere still brings the handle's middle to the pointer. A slider's handle draws grip lines across the way it moves, in the button border's color and the handle's state: the new `grip` visual (three vertical lines) on a horizontal slider and `grip.column` (three horizontal lines, falling back to `grip`) on a vertical one. A scrollbar's handle stays plain, since its length shows how much is visible.
 - [ ] Evaluate replacing glyphon (cosmic-text) with parley for text layout and editing. parley uses fontique, which silica already uses for system fonts, so font fallback would need no glue; it has ICU4X line breaking and bidi, rich text spans and inline boxes (icons in text), and is actively developed. But it has no rasterizer or renderer: silica would rasterize glyphs itself (swash or skrifa) into its own atlas, including color emoji and subpixel positioning, and draw them with its quads, which would also replace glyphon's separate text renderers. The text field, labels and text rendering would be rewritten, the ICU data adds to the binary, and its API changes often.
+- [ ] Remember window size and position between runs (moved from Phase 7).
 - [ ] Tell input methods when a password field has the focus, with winit's `set_ime_purpose(ImePurpose::Password)`, so that they don't learn from or suggest what is typed. A widget needs a way to give the purpose of its text input (like `Widget::text_input_area`), which `silica-app` passes to winit.
 - [ ] A way to show a password field's text, such as a button beside it that reveals it. While it is revealed, assistive technology should see a `TextInput` rather than a `PasswordInput`.
 - [ ] Clear a password field's text from memory when it is replaced or the field is dropped (with `zeroize`, for example), rather than leaving it in freed `String`s; undo snapshots and the strings passed to handlers hold copies too.
