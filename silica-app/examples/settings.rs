@@ -127,7 +127,7 @@ fn build_gui(gui: &mut Gui) -> NodeId {
     // Every control does the same two things when it changes: update the state and say there is something to save.
     // `update` returns a handler that does both, given what to change.
     let update = move |change: fn(&mut Settings, bool)| {
-        move |mut context: EventContext<Button>, value: bool| {
+        move |mut context: EventContext<Button<CheckBox>>, value: bool| {
             change(context.app(), value);
             status.set_text_and_color(context.gui(), "You have unsaved changes.", None);
         }

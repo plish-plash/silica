@@ -12,7 +12,7 @@ use crate::*;
 /// The tabs sit directly on the panel, and are drawn after it, so the active tab's look covers the panel's top border
 /// beneath it (see [`VisualRole::BUTTON_TAB`]).
 pub struct TabView {
-    tabs: Vec<WidgetId<Button>>,
+    tabs: Vec<WidgetId<Button<Tab>>>,
     /// The page of each tab, if the tab view switches pages itself. Empty if the tabs share one content.
     pages: Vec<NodeId>,
 }
@@ -32,9 +32,9 @@ impl TabView {
 }
 
 /// Turns the tab at `index` on and the other `tabs` off, and shows its page of `pages` (if any) and hides the others.
-fn show(gui: &mut Gui, tabs: &[WidgetId<Button>], pages: &[NodeId], index: usize) {
+fn show(gui: &mut Gui, tabs: &[WidgetId<Button<Tab>>], pages: &[NodeId], index: usize) {
     for (tab_index, tab) in tabs.iter().enumerate() {
-        tab.set_toggled(gui, tab_index == index);
+        tab.set_on(gui, tab_index == index);
     }
     for (page_index, page) in pages.iter().enumerate() {
         // Hidden pages keep their space, so the panel is as large as the largest page, and doesn't change size when the
@@ -55,7 +55,7 @@ impl WidgetId<TabView> {
     /// The index of the active tab. `None` if the tab view has been deleted.
     pub fn selected(&self, gui: &Gui) -> Option<usize> {
         let view = gui.get_widget(*self)?;
-        view.tabs.iter().position(|tab| tab.toggled(gui))
+        view.tabs.iter().position(|tab| tab.is_on(gui))
     }
     /// Makes the tab at `index` active and shows its page, without calling the handler. Does nothing if the tab view
     /// has been deleted.
@@ -173,7 +173,7 @@ impl<M> TabViewBuilder<M> {
                 context.executor().queue_from(view, on_selected, index);
             }
         });
-        let tabs: Vec<WidgetId<Button>> = labels
+        let tabs: Vec<WidgetId<Button<Tab>>> = labels
             .iter()
             .enumerate()
             .map(|(index, label)| {

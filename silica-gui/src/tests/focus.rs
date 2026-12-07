@@ -213,7 +213,7 @@ fn single_selection_is_one_stop_and_arrow_keys_select() {
             .segments(["0", "1", "2"])
             .build(&mut gui, move |_, index| selected.set(Some(index)))
     };
-    let tabs: Vec<WidgetId<Button>> = gui
+    let tabs: Vec<WidgetId<Button<Segment>>> = gui
         .children(control)
         .iter()
         .map(|segment| WidgetId(*segment, std::marker::PhantomData))
@@ -231,7 +231,7 @@ fn single_selection_is_one_stop_and_arrow_keys_select() {
     send(&mut gui, tap(Key::ArrowRight));
     assert_eq!(selected.get(), Some(1));
     assert_eq!(focused(&gui), Some(tabs[1].into()));
-    assert!(tabs[1].toggled(&gui) && !tabs[0].toggled(&gui));
+    assert!(tabs[1].is_on(&gui) && !tabs[0].is_on(&gui));
     send(&mut gui, tap(Key::ArrowLeft));
     send(&mut gui, tap(Key::ArrowLeft));
     assert_eq!(selected.get(), Some(2));
@@ -355,7 +355,7 @@ fn focus_order_follows_reversed_directions() {
     send(&mut gui, tap(Key::Tab));
     let first = focused(&gui).unwrap();
     assert!(
-        gui.get_widget(WidgetId::<Button>(first, std::marker::PhantomData))
+        gui.get_widget(WidgetId::<Button<Tab>>(first, std::marker::PhantomData))
             .unwrap()
             .toggled()
     );

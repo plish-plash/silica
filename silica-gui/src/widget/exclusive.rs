@@ -5,6 +5,9 @@ use std::{
 
 use crate::*;
 
+/// What a group's button queues to select its neighbor: the group, the button's index and how far to step.
+type SelectNeighbor<K> = EventFn<(Rc<ExclusiveGroup<K>>, usize, isize), Button<K>>;
+
 /// A group of buttons where one is on at a time: the tabs of a [`TabView`], or the segments of a single-selection
 /// [`SegmentedControl`].
 ///
@@ -14,32 +17,34 @@ use crate::*;
 ///
 /// From the keyboard, the group is a single stop for Tab, and the arrow keys select the previous or next button, which
 /// calls the handler too.
-pub(crate) struct ExclusiveGroup {
-    pub(super) deselect_others: EventFn<(Rc<ExclusiveGroup>, usize), Button>,
-    pub(super) select_neighbor: EventFn<(Rc<ExclusiveGroup>, usize, isize), Button>,
-    pub(super) on_selected: EventFn<usize, Button>,
-    pub(super) buttons: RefCell<Vec<WidgetId<Button>>>,
+pub(crate) struct ExclusiveGroup<K> {
+    pub(super) deselect_others: EventFn<(Rc<ExclusiveGroup<K>>, usize), Button<K>>,
+    pub(super) select_neighbor: SelectNeighbor<K>,
+    pub(super) on_selected: EventFn<usize, Button<K>>,
+    pub(super) buttons: RefCell<Vec<WidgetId<Button<K>>>>,
     /// How many buttons are on, so that buttons know whether they are focusable. A button deleted while on isn't
     /// counted off.
     pub(super) on_count: Cell<usize>,
 }
 
-impl ExclusiveGroup {
+impl<K: 'static> ExclusiveGroup<K> {
     /// Creates an empty group, which calls `on_selected` with the index of the button that was selected.
     pub(crate) fn new<F>(on_selected: F) -> Rc<Self>
     where
-        F: Fn(EventContext<Button>, usize) + 'static,
+        F: Fn(EventContext<Button<K>>, usize) + 'static,
     {
-        let deselect_others = EventFn::new(|mut context: EventContext<Button>, (group, index): (Rc<Self>, usize)| {
-            for (other_index, other_button) in group.buttons.borrow().iter().enumerate() {
-                if other_index != index {
-                    other_button.set_toggled(context.gui(), false);
+        let deselect_others = EventFn::new(
+            |mut context: EventContext<Button<K>>, (group, index): (Rc<Self>, usize)| {
+                for (other_index, other_button) in group.buttons.borrow().iter().enumerate() {
+                    if other_index != index {
+                        other_button.set_on(context.gui(), false);
+                    }
                 }
-            }
-        });
+            },
+        );
         // Selects the nearest enabled button `step` away from the one at `index`, wrapping around, and focuses it.
         let select_neighbor = EventFn::new(
-            |mut context: EventContext<Button>, (group, index, step): (Rc<Self>, usize, isize)| {
+            |mut context: EventContext<Button<K>>, (group, index, step): (Rc<Self>, usize, isize)| {
                 let buttons = group.buttons.borrow().clone();
                 let count = buttons.len() as isize;
                 let gui = context.gui();
@@ -50,7 +55,7 @@ impl ExclusiveGroup {
                     return;
                 };
                 for (other_index, button) in buttons.iter().enumerate() {
-                    button.set_toggled(gui, other_index == target);
+                    button.set_on(gui, other_index == target);
                 }
                 gui.set_focus_from_keyboard(buttons[target]);
                 context

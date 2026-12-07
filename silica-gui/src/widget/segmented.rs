@@ -18,7 +18,7 @@ use crate::*;
 /// right methods on its [`WidgetId`].
 pub struct SegmentedControl<M = SingleSelection> {
     multiple: bool,
-    segments: Vec<WidgetId<Button>>,
+    segments: Vec<WidgetId<Button<Segment>>>,
     mode: PhantomData<M>,
 }
 
@@ -57,7 +57,7 @@ impl<M: 'static> Widget for SegmentedControl<M> {
 }
 impl<M: 'static> WidgetId<SegmentedControl<M>> {
     /// The segments, in order. Empty if the control has been deleted.
-    fn segments(&self, gui: &Gui) -> Vec<WidgetId<Button>> {
+    fn segments(&self, gui: &Gui) -> Vec<WidgetId<Button<Segment>>> {
         gui.get_widget(*self)
             .map(|control| control.segments.clone())
             .unwrap_or_default()
@@ -67,7 +67,7 @@ impl<M: 'static> WidgetId<SegmentedControl<M>> {
     /// # Panics
     ///
     /// Panics if `index` is out of range.
-    fn segment(&self, gui: &Gui, index: usize) -> Option<WidgetId<Button>> {
+    fn segment(&self, gui: &Gui, index: usize) -> Option<WidgetId<Button<Segment>>> {
         let segments = &gui.get_widget(*self)?.segments;
         assert!(
             index < segments.len(),
@@ -80,7 +80,7 @@ impl<M: 'static> WidgetId<SegmentedControl<M>> {
 impl WidgetId<SegmentedControl<SingleSelection>> {
     /// The index of the selected segment. `None` if the control has been deleted.
     pub fn selected(&self, gui: &Gui) -> Option<usize> {
-        self.segments(gui).iter().position(|segment| segment.toggled(gui))
+        self.segments(gui).iter().position(|segment| segment.is_on(gui))
     }
     /// Selects the segment at `index`, without calling the handler. Does nothing if the control has been deleted.
     ///
@@ -90,7 +90,7 @@ impl WidgetId<SegmentedControl<SingleSelection>> {
     pub fn set_selected(&self, gui: &mut Gui, index: usize) {
         if self.segment(gui, index).is_some() {
             for (segment_index, segment) in self.segments(gui).into_iter().enumerate() {
-                segment.set_toggled(gui, segment_index == index);
+                segment.set_on(gui, segment_index == index);
             }
         }
     }
@@ -102,7 +102,7 @@ impl WidgetId<SegmentedControl<MultipleSelection>> {
     ///
     /// Panics if `index` is out of range.
     pub fn is_selected(&self, gui: &Gui, index: usize) -> bool {
-        self.segment(gui, index).is_some_and(|segment| segment.toggled(gui))
+        self.segment(gui, index).is_some_and(|segment| segment.is_on(gui))
     }
     /// Selects the segment at `index`, or not, without calling the handler. Does nothing if the control has been
     /// deleted.
@@ -112,7 +112,7 @@ impl WidgetId<SegmentedControl<MultipleSelection>> {
     /// Panics if `index` is out of range.
     pub fn set_selected(&self, gui: &mut Gui, index: usize, selected: bool) {
         if let Some(segment) = self.segment(gui, index) {
-            segment.set_toggled(gui, selected);
+            segment.set_on(gui, selected);
         }
     }
 }
@@ -183,7 +183,7 @@ impl<M: 'static> SegmentedControlBuilder<M> {
             usize,
             ButtonBuilder<Segment>,
             WidgetId<SegmentedControl<M>>,
-        ) -> WidgetId<Button>,
+        ) -> WidgetId<Button<Segment>>,
     ) -> WidgetId<SegmentedControl<M>> {
         let count = self.labels.len();
         assert!(count > 0, "a segmented control needs at least one segment");
@@ -209,7 +209,7 @@ impl<M: 'static> SegmentedControlBuilder<M> {
                     mode: PhantomData::<M>,
                 },
             );
-        let segments: Vec<WidgetId<Button>> = self
+        let segments: Vec<WidgetId<Button<Segment>>> = self
             .labels
             .iter()
             .enumerate()

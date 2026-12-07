@@ -805,10 +805,20 @@ impl Gui {
     /// doesn't, so Enter in a form triggers its default button. Like any key, it doesn't reach a default button below
     /// a modal popup, or a disabled one. Phase 7's dialogs will each have a default button of their own.
     ///
+    /// Only a push button can be the default, so a check box doesn't compile:
+    ///
+    /// ```compile_fail,E0308
+    /// # use silica_gui::*;
+    /// # fn example(gui: &mut Gui) {
+    /// let check = Button::checkbox_builder("Remember me").build(gui, |_, _| {});
+    /// gui.set_default_button(Some(check));
+    /// # }
+    /// ```
+    ///
     /// # Panics
     ///
-    /// Panics if `button` isn't a push button (a check box or a tab, say), or its role is destructive
-    /// ([`ButtonRole::is_destructive`]): a destructive action is never the default (DESIGN.md, principle 9).
+    /// Panics if the button's role is destructive ([`ButtonRole::is_destructive`]): a destructive action is never the
+    /// default (DESIGN.md, principle 9).
     pub fn set_default_button(&mut self, button: Option<WidgetId<Button>>) {
         if let Some(old) = self.default_button.take()
             && let Some(widget) = self.get_widget_mut(old)
@@ -820,7 +830,7 @@ impl Gui {
         {
             assert!(
                 widget.can_be_default(),
-                "the default button must be a push button whose role isn't destructive"
+                "the default button's role can't be destructive"
             );
             widget.is_default = true;
             self.default_button = Some(button);

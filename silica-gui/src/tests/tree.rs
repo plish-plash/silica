@@ -536,7 +536,7 @@ fn segments_are_joined_to_their_neighbors() {
         let joined: Vec<Sides> = segments
             .iter()
             .map(|segment| {
-                gui.get_widget(WidgetId::<Button>(*segment, PhantomData))
+                gui.get_widget(WidgetId::<Button<Segment>>(*segment, PhantomData))
                     .unwrap()
                     .joined()
             })
@@ -573,7 +573,9 @@ fn segments_are_joined_to_their_neighbors() {
     // The focus indicator follows what a segment draws, which extends over the edge it shares with the one before.
     let overlap = gui.theme().metric_sides(MetricRole::SEGMENT_OVERLAP).unwrap().sides[1] as i32;
     let focus_rect = |gui: &Gui, segment: NodeId| {
-        let button = gui.get_widget(WidgetId::<Button>(segment, PhantomData)).unwrap();
+        let button = gui
+            .get_widget(WidgetId::<Button<Segment>>(segment, PhantomData))
+            .unwrap();
         button.focus_rect(gui.get_area(segment).unwrap(), gui.theme())
     };
     assert_eq!(focus_rect(&gui, segments[0]), first);

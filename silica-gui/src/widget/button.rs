@@ -163,10 +163,10 @@ impl ButtonState {
 }
 
 #[derive(Clone)]
-enum ButtonEvent {
-    Normal(EventFn<(), Button>),
-    Toggle(EventFn<bool, Button>),
-    Exclusive(Rc<ExclusiveGroup>, usize),
+enum ButtonEvent<K> {
+    Normal(EventFn<(), Button<K>>),
+    Toggle(EventFn<bool, Button<K>>),
+    Exclusive(Rc<ExclusiveGroup<K>>, usize),
 }
 
 /// Builds a [`Button`]. Create one with the function on [`Button`] for the kind of button:
@@ -287,7 +287,7 @@ impl<K> ButtonBuilder<K> {
         self.toggled = toggled;
         self
     }
-    fn finish(self, gui: &mut Gui, mut button: Button) -> WidgetId<Button> {
+    fn finish<W: 'static>(self, gui: &mut Gui, mut button: Button<W>) -> WidgetId<Button<W>> {
         button.kind = self.kind;
         button.role = self.role.map_or(self.kind.default_role(), ButtonRole::visual);
         button.destructive = self.role.is_some_and(ButtonRole::is_destructive);
@@ -323,21 +323,23 @@ impl<K> ButtonBuilder<K> {
         }
         widget
     }
-    fn build_push<F>(self, gui: &mut Gui, on_clicked: F) -> WidgetId<Button>
+    /// Creates a button of kind `W` that calls `on_clicked` each time it is activated.
+    fn build_push<W: 'static, F>(self, gui: &mut Gui, on_clicked: F) -> WidgetId<Button<W>>
     where
-        F: Fn(EventContext<Button>) + 'static,
+        F: Fn(EventContext<Button<W>>) + 'static,
     {
         let event = ButtonEvent::Normal(EventFn::new(move |context, ()| on_clicked(context)));
         self.finish(gui, Button::new(event, false))
     }
-    fn build_toggled<F>(self, gui: &mut Gui, on_toggled: F) -> WidgetId<Button>
+    /// Creates a button of kind `W` that turns on or off each time it is activated, and calls `on_toggled`.
+    fn build_toggled<W: 'static, F>(self, gui: &mut Gui, on_toggled: F) -> WidgetId<Button<W>>
     where
-        F: Fn(EventContext<Button>, bool) + 'static,
+        F: Fn(EventContext<Button<W>>, bool) + 'static,
     {
         let toggled = self.toggled;
         self.finish(gui, Button::new(ButtonEvent::Toggle(EventFn::new(on_toggled)), toggled))
     }
-    fn build_exclusive(self, gui: &mut Gui, group: &Rc<ExclusiveGroup>) -> WidgetId<Button> {
+    fn build_exclusive<W: 'static>(self, gui: &mut Gui, group: &Rc<ExclusiveGroup<W>>) -> WidgetId<Button<W>> {
         let index = group.buttons.borrow().len();
         if self.toggled {
             group.on_count.set(group.on_count.get() + 1);
@@ -389,17 +391,19 @@ impl ButtonBuilder<CheckBox> {
     pub fn toggled(self, toggled: bool) -> Self {
         self.set_toggled(toggled)
     }
-    /// Creates the check box, which calls `on_toggled` with its new state each time it is activated.
-    pub fn build<F>(self, gui: &mut Gui, on_toggled: F) -> WidgetId<Button>
+    /// Creates the check box, which calls `on_toggled` with its new state each time it is activated. Its handle is a
+    /// `WidgetId<Button<CheckBox>>`, which can be checked and unchecked.
+    pub fn build<F>(self, gui: &mut Gui, on_toggled: F) -> WidgetId<Button<CheckBox>>
     where
-        F: Fn(EventContext<Button>, bool) + 'static,
+        F: Fn(EventContext<Button<CheckBox>>, bool) + 'static,
     {
         self.build_toggled(gui, on_toggled)
     }
 }
 impl ButtonBuilder<ContentButton> {
     push_role!();
-    /// Creates the push button, which calls `on_clicked` each time it is activated.
+    /// Creates the push button, which calls `on_clicked` each time it is activated. It is a push button like a labeled
+    /// one, with the same handle.
     pub fn build<F>(self, gui: &mut Gui, on_clicked: F) -> WidgetId<Button>
     where
         F: Fn(EventContext<Button>) + 'static,
@@ -413,7 +417,7 @@ impl ButtonBuilder<Tab> {
         self.set_toggled(toggled)
     }
     /// Creates the tab in `group`.
-    pub(crate) fn build(self, gui: &mut Gui, group: &Rc<ExclusiveGroup>) -> WidgetId<Button> {
+    pub(crate) fn build(self, gui: &mut Gui, group: &Rc<ExclusiveGroup<Tab>>) -> WidgetId<Button<Tab>> {
         self.build_exclusive(gui, group)
     }
 }
@@ -423,31 +427,35 @@ impl ButtonBuilder<Segment> {
         self.set_toggled(toggled)
     }
     /// Creates the segment in `group`, for a segmented control where one segment is selected.
-    pub(crate) fn build_in_group(self, gui: &mut Gui, group: &Rc<ExclusiveGroup>) -> WidgetId<Button> {
+    pub(crate) fn build_in_group(
+        self,
+        gui: &mut Gui,
+        group: &Rc<ExclusiveGroup<Segment>>,
+    ) -> WidgetId<Button<Segment>> {
         self.build_exclusive(gui, group)
     }
     /// Creates the segment on its own, for a segmented control where each segment is selected or not.
-    pub(crate) fn build_toggle<F>(self, gui: &mut Gui, on_toggled: F) -> WidgetId<Button>
+    pub(crate) fn build_toggle<F>(self, gui: &mut Gui, on_toggled: F) -> WidgetId<Button<Segment>>
     where
-        F: Fn(EventContext<Button>, bool) + 'static,
+        F: Fn(EventContext<Button<Segment>>, bool) + 'static,
     {
         self.build_toggled(gui, on_toggled)
     }
 }
 impl ButtonBuilder<Stepper> {
     /// Creates the button, which calls `on_clicked` each time it is activated.
-    pub(crate) fn build<F>(self, gui: &mut Gui, on_clicked: F) -> WidgetId<Button>
+    pub(crate) fn build<F>(self, gui: &mut Gui, on_clicked: F) -> WidgetId<Button<Stepper>>
     where
-        F: Fn(EventContext<Button>) + 'static,
+        F: Fn(EventContext<Button<Stepper>>) + 'static,
     {
         self.build_push(gui, on_clicked)
     }
 }
 impl ButtonBuilder<MenuItem> {
     /// Creates the menu item, which calls `on_clicked` when it is activated.
-    pub(crate) fn build<F>(self, gui: &mut Gui, on_clicked: F) -> WidgetId<Button>
+    pub(crate) fn build<F>(self, gui: &mut Gui, on_clicked: F) -> WidgetId<Button<MenuItem>>
     where
-        F: Fn(EventContext<Button>) + 'static,
+        F: Fn(EventContext<Button<MenuItem>>) + 'static,
     {
         self.build_push(gui, on_clicked)
     }
@@ -456,9 +464,22 @@ impl ButtonBuilder<MenuItem> {
 /// A push button or check box, or a tab, segment or menu item inside another widget.
 ///
 /// Create one with one of the builders ([`builder`](Self::builder), [`checkbox_builder`](Self::checkbox_builder),
-/// [`content_builder`](Self::content_builder); see [`ButtonBuilder`]), or with [`create`](Self::create). Its content (usually a label) is its children. It is activated when the
-/// primary button is released over it, having been pressed over it, or when its shortcut is pressed.
-pub struct Button {
+/// [`content_builder`](Self::content_builder); see [`ButtonBuilder`]), or with [`create`](Self::create). Its content
+/// (usually a label) is its children. It is activated when the primary button is released over it, having been pressed
+/// over it, or when its shortcut is pressed.
+///
+/// The type parameter is the kind of button, as on [`ButtonBuilder`], so each kind's handle has only its own methods: a
+/// push button, labeled or with content, is a `Button` ([`PushButton`]), and a check box a `Button<CheckBox>`, which
+/// can be checked. A push button can't, since there are no toggle buttons (DESIGN.md, principle 9):
+///
+/// ```compile_fail,E0599
+/// # use silica_gui::*;
+/// # fn example(gui: &mut Gui) {
+/// let button = Button::create(gui, "Bold", |_| {});
+/// button.set_toggled(gui, true);
+/// # }
+/// ```
+pub struct Button<K = PushButton> {
     kind: ButtonKind,
     role: VisualRole,
     /// Whether its role is for a destructive action, so it can't be the default button.
@@ -468,7 +489,7 @@ pub struct Button {
     state: ButtonState,
     shortcut: Option<Shortcut>,
     toggled: bool,
-    on_clicked: ButtonEvent,
+    on_clicked: ButtonEvent<K>,
     /// The sides where a segment is joined to its neighbors.
     joined: Sides,
 }
@@ -556,8 +577,22 @@ impl Button {
     pub(crate) fn menu_item_builder(label: &str) -> ButtonBuilder<MenuItem> {
         ButtonBuilder::new(ButtonKind::MenuItem, Some(label), None)
     }
+    /// Creates a detached push button with a text label. A shortcut for `Button::builder(label).build(gui,
+    /// on_clicked)`.
+    pub fn create<F>(gui: &mut Gui, label: &str, on_clicked: F) -> WidgetId<Self>
+    where
+        F: Fn(EventContext<Button>) + 'static,
+    {
+        Button::builder(label).build(gui, on_clicked)
+    }
+    /// Whether the button can be a window's default button: its role isn't destructive.
+    pub(crate) fn can_be_default(&self) -> bool {
+        !self.destructive
+    }
+}
+impl<K: 'static> Button<K> {
     /// A button widget, of [`ButtonKind::Button`] until the builder sets its kind.
-    fn new(on_clicked: ButtonEvent, toggled: bool) -> Self {
+    fn new(on_clicked: ButtonEvent<K>, toggled: bool) -> Self {
         Button {
             kind: ButtonKind::Button,
             role: VisualRole::BUTTON,
@@ -569,18 +604,6 @@ impl Button {
             on_clicked,
             joined: Sides::NONE,
         }
-    }
-    /// Creates a detached push button with a text label. A shortcut for `Button::builder(label).build(gui,
-    /// on_clicked)`.
-    pub fn create<F>(gui: &mut Gui, label: &str, on_clicked: F) -> WidgetId<Self>
-    where
-        F: Fn(EventContext<Button>) + 'static,
-    {
-        Button::builder(label).build(gui, on_clicked)
-    }
-    /// Whether the button can be a window's default button: a push button whose role isn't destructive.
-    pub(crate) fn can_be_default(&self) -> bool {
-        self.kind == ButtonKind::Button && !self.destructive
     }
     #[cfg(test)]
     pub(crate) fn state(&self) -> ButtonState {
@@ -647,11 +670,11 @@ impl Button {
         rect
     }
     /// Whether a check box is checked, a segment selected or a tab active.
-    pub fn toggled(&self) -> bool {
+    pub(crate) fn toggled(&self) -> bool {
         self.toggled
     }
     /// Turns the button on or off, without calling its handler.
-    pub fn set_toggled(&mut self, toggled: bool) {
+    pub(crate) fn set_toggled(&mut self, toggled: bool) {
         if let ButtonEvent::Exclusive(group, _) = &self.on_clicked
             && toggled != self.toggled
         {
@@ -663,7 +686,7 @@ impl Button {
         self.toggled = toggled;
     }
 }
-impl Widget for Button {
+impl<K: 'static> Widget for Button<K> {
     fn input(&mut self, input: &GuiInput, context: &mut InputContext) -> InputAction {
         let area = context.area();
         // Enter triggers the default button, unless the focused widget used it, as a list or a multi-line text field
@@ -794,16 +817,27 @@ impl Widget for Button {
             }
     }
 }
-impl WidgetId<Button> {
-    /// Whether the check box is checked (or the segment selected, or the tab active). `false` if the button has been
+impl<K: 'static> WidgetId<Button<K>> {
+    /// Whether the check box is checked, the segment selected or the tab active. `false` if the button has been
     /// deleted.
-    pub fn toggled(&self, gui: &Gui) -> bool {
-        gui.get_widget(*self).map(|button| button.toggled()).unwrap_or(false)
+    pub(crate) fn is_on(&self, gui: &Gui) -> bool {
+        gui.get_widget(*self).is_some_and(|button| button.toggled())
     }
-    /// Turns the button on or off, without calling its handler. Does nothing if the button has been deleted.
-    pub fn set_toggled(&self, gui: &mut Gui, toggled: bool) {
+    /// Turns the check box, segment or tab on or off, without calling its handler. Does nothing if the button has been
+    /// deleted.
+    pub(crate) fn set_on(&self, gui: &mut Gui, on: bool) {
         if let Some(button) = gui.get_widget_mut(*self) {
-            button.set_toggled(toggled);
+            button.set_toggled(on);
         }
+    }
+}
+impl WidgetId<Button<CheckBox>> {
+    /// Whether the check box is checked. `false` if it has been deleted.
+    pub fn toggled(&self, gui: &Gui) -> bool {
+        self.is_on(gui)
+    }
+    /// Checks or unchecks the check box, without calling its handler. Does nothing if it has been deleted.
+    pub fn set_toggled(&self, gui: &mut Gui, toggled: bool) {
+        self.set_on(gui, toggled);
     }
 }
