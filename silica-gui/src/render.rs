@@ -1,14 +1,23 @@
-use std::{num::NonZeroU64, ops::Range, rc::Rc};
+use std::{
+    hash::{Hash, Hasher},
+    num::NonZeroU64,
+    ops::Range,
+    rc::Rc,
+};
 
 use bytemuck::{Pod, Zeroable};
 use euclid::{Box2D, point2, size2};
-use glyphon::TextRenderer;
+use parley::{Layout, PositionedLayoutItem};
 use silica_asset::Image;
 use silica_layout::{PhysicalPoint, PhysicalRect, PhysicalVector, ScaleFactor};
-use silica_theme::PartColors;
+use silica_theme::{PartColors, TextBrush};
 use silica_wgpu::{Gpu, ResizableBuffer, TargetSize, Texture, TextureConfig, UvRect, draw::DrawQuad, wgpu};
 
-use crate::{ColorRole, Physical, Rgba, Theme};
+use crate::{
+    ColorRole, Physical, Rgba, TextLayout, Theme,
+    glyph::{GlyphRequest, SUBPIXEL_STEPS},
+    glyph_atlas::{GlyphAtlas, GlyphKey},
+};
 
 /// A rectangle drawn by the GUI pipeline: a region of a texture, multiplied by a color.
 ///
@@ -220,50 +229,8 @@ impl QuadPipeline {
     }
 }
 
-/// The glyphon resources shared by all text.
-pub struct TextResources {
-    /// The cache of rasterized glyphs.
-    pub swash_cache: glyphon::SwashCache,
-    /// The texture atlas the glyphs are packed into. [`Gui::prepare`](crate::Gui::prepare) trims it at the start of
-    /// each frame, so glyphs not drawn in the previous frame are evicted.
-    pub atlas: glyphon::TextAtlas,
-    /// The size of the render target, in physical pixels.
-    pub viewport: glyphon::Viewport,
-}
-
-impl TextResources {
-    fn new(gpu: Gpu, format: wgpu::TextureFormat) -> Self {
-        let swash_cache = glyphon::SwashCache::new();
-        let cache = glyphon::Cache::new(gpu.device);
-        // `Web` passes the text color through as sRGB, for targets that store gamma-encoded values; `Accurate` converts
-        // it to linear, for every other target. The mode doesn't change how text is blended: the GPU blends linearly
-        // exactly when the target is sRGB.
-        let color_mode = if stores_gamma(format) {
-            glyphon::ColorMode::Web
-        } else {
-            glyphon::ColorMode::Accurate
-        };
-        let atlas = glyphon::TextAtlas::with_color_mode(gpu.device, gpu.queue, &cache, format, color_mode);
-        let viewport = glyphon::Viewport::new(gpu.device, &cache);
-        TextResources {
-            swash_cache,
-            atlas,
-            viewport,
-        }
-    }
-    fn resize(&mut self, gpu: Gpu, size: TargetSize) {
-        self.viewport.update(
-            gpu.queue,
-            glyphon::Resolution {
-                width: size.width,
-                height: size.height,
-            },
-        );
-    }
-}
-
 /// The GPU resources the GUI renders with, for one render target format: the quad pipeline, the texture
-/// configuration and the text resources.
+/// configuration and the glyph atlas.
 ///
 /// Create one with the format of the target you render the GUI into, and call [`resize`](Self::resize) whenever the
 /// target's size changes, including once before the first frame.
@@ -276,7 +243,7 @@ pub struct GuiResources {
     size: TargetSize,
     texture_config: TextureConfig,
     quad_pipeline: QuadPipeline,
-    text_resources: TextResources,
+    glyph_atlas: GlyphAtlas,
 }
 
 impl GuiResources {
@@ -284,13 +251,12 @@ impl GuiResources {
     pub fn new(gpu: Gpu, format: wgpu::TextureFormat) -> Self {
         let texture_config = TextureConfig::new(gpu, wgpu::FilterMode::Linear);
         let quad_pipeline = QuadPipeline::new(gpu, &texture_config, format);
-        let text_resources = TextResources::new(gpu, format);
         GuiResources {
             format,
             size: TargetSize::zero(),
             texture_config,
             quad_pipeline,
-            text_resources,
+            glyph_atlas: GlyphAtlas::new(),
         }
     }
     /// The render target size last given to [`resize`](Self::resize).
@@ -330,11 +296,6 @@ impl GuiResources {
     pub fn resize(&mut self, gpu: Gpu, size: TargetSize) {
         self.size = size;
         self.quad_pipeline.resize(gpu, size);
-        self.text_resources.resize(gpu, size);
-    }
-    /// The text resources.
-    pub fn text_resources(&mut self) -> &mut TextResources {
-        &mut self.text_resources
     }
 }
 
@@ -347,17 +308,13 @@ enum Command {
         texture: wgpu::BindGroup,
         range: Range<u32>,
     },
-    /// Draw the text prepared in a text renderer.
-    Text(usize),
 }
 
 /// What [`Gui::prepare`](crate::Gui::prepare) records and [`Gui::render`](crate::Gui::render) draws: the quads in one
-/// buffer, the text renderers, and the commands that draw them in order.
+/// buffer, and the commands that draw them in order.
 pub(crate) struct Frame {
     quads: Vec<QuadInstance>,
     buffer: ResizableBuffer<QuadInstance>,
-    text_renderers: Vec<TextRenderer>,
-    text_renderers_used: usize,
     commands: Vec<Command>,
 }
 
@@ -366,14 +323,11 @@ impl Frame {
         Frame {
             quads: Vec::new(),
             buffer: ResizableBuffer::new(gpu),
-            text_renderers: Vec::new(),
-            text_renderers_used: 0,
             commands: Vec::new(),
         }
     }
     fn clear(&mut self) {
         self.quads.clear();
-        self.text_renderers_used = 0;
         self.commands.clear();
     }
     /// Uploads the quads. Called at the end of preparing.
@@ -384,25 +338,16 @@ impl Frame {
     pub fn render(&self, resources: &GuiResources, pass: &mut wgpu::RenderPass) {
         let size = resources.size;
         pass.set_scissor_rect(0, 0, size.width, size.height);
-        let mut bound = false;
+        if self.quads.is_empty() {
+            return;
+        }
+        resources.quad_pipeline.bind(pass, self.buffer.buffer());
         for command in &self.commands {
             match command {
                 Command::Scissor(rect) => pass.set_scissor_rect(rect.min.x, rect.min.y, rect.width(), rect.height()),
                 Command::Quads { texture, range } => {
-                    if !bound {
-                        resources.quad_pipeline.bind(pass, self.buffer.buffer());
-                        bound = true;
-                    }
                     pass.set_bind_group(1, texture, &[]);
                     pass.draw(0..4, range.clone());
-                }
-                Command::Text(index) => {
-                    let text = &resources.text_resources;
-                    self.text_renderers[*index]
-                        .render(&text.atlas, &text.viewport, pass)
-                        .unwrap();
-                    // The text renderer bound its own pipeline.
-                    bound = false;
                 }
             }
         }
@@ -441,8 +386,9 @@ impl ScrollRegion {
 
 /// What [`Widget::draw`](crate::Widget::draw) draws with. [`Gui::prepare`](crate::Gui::prepare) creates one.
 ///
-/// Drawing records quads and text in order, to be drawn by [`Gui::render`](crate::Gui::render) inside the host's
-/// render pass. Everything drawn is offset and clipped by the innermost scroll area.
+/// Drawing records quads in order, text included (its glyphs are quads from a glyph atlas), to be drawn by
+/// [`Gui::render`](crate::Gui::render) inside the host's render pass. Everything drawn is offset and clipped by the
+/// innermost scroll area.
 pub struct GuiRenderer<'a> {
     pub(crate) theme: Rc<Theme>,
     /// The color of text and icons, which widgets set for what they draw on (see [`DrawContext`](crate::DrawContext)).
@@ -468,8 +414,7 @@ impl<'a> GuiRenderer<'a> {
         scale: ScaleFactor,
     ) -> Self {
         frame.clear();
-        // Free the space of glyphs that weren't drawn in the previous frame.
-        resources.text_resources.atlas.trim();
+        resources.glyph_atlas.begin_frame();
         let foreground = crate::theme::role_color(&theme, ColorRole::FOREGROUND);
         GuiRenderer {
             theme,
@@ -539,47 +484,110 @@ impl<'a> GuiRenderer<'a> {
             range: index..index + 1,
         });
     }
-    /// Draws text: shapes and uploads `text_areas`, offset by the current scroll area, to be drawn in order with the
-    /// quads.
-    ///
-    /// # Panics
-    ///
-    /// Panics if the glyph atlas is full.
-    pub fn draw_text<'t>(&mut self, text_areas: impl IntoIterator<Item = glyphon::TextArea<'t>>) {
-        let index = self.frame.text_renderers_used;
-        if index == self.frame.text_renderers.len() {
-            let renderer = TextRenderer::new(
-                &mut self.resources.text_resources.atlas,
-                self.gpu.device,
-                wgpu::MultisampleState::default(),
-                None,
-            );
-            self.frame.text_renderers.push(renderer);
+    /// Draws `text` with the top left corner of its layout at `origin`, in `color`, except for spans with a color of
+    /// their own. Lay the text out first ([`TextLayout::layout`]).
+    pub fn draw_text(&mut self, text: &TextLayout, origin: PhysicalPoint, color: Rgba) {
+        self.draw_layout(text.parley(), (origin.x as f32, origin.y as f32), color);
+    }
+    /// Draws a parley layout with its top left corner at `origin`, in layout coordinates. Glyphs are rasterized into
+    /// the glyph atlas the first time they are drawn, at a quarter-pixel horizontal position, and lines outside the
+    /// current clip are skipped.
+    pub(crate) fn draw_layout(&mut self, layout: &Layout<TextBrush>, origin: (f32, f32), color: Rgba) {
+        let region = self.region();
+        // The clip in layout coordinates, for skipping lines that can't be seen.
+        let visible = region.clip.map(|clip| clip.translate(-region.offset));
+        for line in layout.lines() {
+            let metrics = line.metrics();
+            if let Some(visible) = visible {
+                // Glyphs can reach outside their line box, by up to a line.
+                let top = origin.1 + metrics.block_min_coord - metrics.line_height;
+                let bottom = origin.1 + metrics.block_max_coord + metrics.line_height;
+                if bottom < visible.min_y() as f32 || top > visible.max_y() as f32 {
+                    continue;
+                }
+            }
+            for item in line.items() {
+                let PositionedLayoutItem::GlyphRun(glyph_run) = item else {
+                    continue;
+                };
+                let color = glyph_run.style().brush.map_or(color, |role| self.color(role));
+                let run = glyph_run.run();
+                let font = run.font();
+                let synthesis = run.synthesis();
+                let coords = run.normalized_coords();
+                let mut hasher = std::hash::DefaultHasher::new();
+                for coord in coords {
+                    coord.to_bits().hash(&mut hasher);
+                }
+                let key = GlyphKey {
+                    font: font.data.id(),
+                    index: font.index,
+                    glyph: 0,
+                    size: run.font_size().to_bits(),
+                    coords: hasher.finish(),
+                    subpixel: 0,
+                    embolden: synthesis.embolden(),
+                    skew: synthesis.skew().unwrap_or(0.0).to_bits(),
+                };
+                let steps = SUBPIXEL_STEPS as f32;
+                for glyph in glyph_run.positioned_glyphs() {
+                    let x = origin.0 + glyph.x;
+                    let y = (origin.1 + glyph.y).round() as i32;
+                    let mut left = x.floor();
+                    let mut subpixel = ((x - left) * steps).round();
+                    if subpixel >= steps {
+                        left += 1.0;
+                        subpixel = 0.0;
+                    }
+                    let key = GlyphKey {
+                        glyph: glyph.id,
+                        subpixel: subpixel as u8,
+                        ..key
+                    };
+                    let atlas_glyph =
+                        self.resources
+                            .glyph_atlas
+                            .get(self.gpu, &self.resources.texture_config, key, |rasterizer| {
+                                let coords: Vec<_> = coords
+                                    .iter()
+                                    .map(|coord| skrifa::instance::NormalizedCoord::from_bits(coord.to_bits()))
+                                    .collect();
+                                rasterizer.rasterize(
+                                    key.font,
+                                    &GlyphRequest {
+                                        data: font.data.data(),
+                                        index: font.index,
+                                        glyph: glyph.id,
+                                        size: run.font_size(),
+                                        coords: &coords,
+                                        subpixel: key.subpixel,
+                                        embolden: key.embolden,
+                                        skew: synthesis.skew(),
+                                    },
+                                )
+                            });
+                    let (Some(atlas_glyph), Some(texture)) = (atlas_glyph, self.resources.glyph_atlas.texture()) else {
+                        continue;
+                    };
+                    let texture = texture.bind_group().clone();
+                    let min = point2(left as i32 + atlas_glyph.left, y + atlas_glyph.top);
+                    let quad = Quad {
+                        rect: Box2D::new(
+                            min,
+                            point2(min.x + atlas_glyph.width as i32, min.y + atlas_glyph.height as i32),
+                        ),
+                        uv: atlas_glyph.uv,
+                        // A color glyph keeps its colors, and is only faded with the text.
+                        color: if atlas_glyph.color {
+                            Rgba::new(1.0, 1.0, 1.0, color.a)
+                        } else {
+                            color
+                        },
+                    };
+                    self.push_quad(texture, quad.into());
+                }
+            }
         }
-        self.frame.text_renderers_used += 1;
-        let offset = self.scroll_offset();
-        let text = &mut self.resources.text_resources;
-        self.frame.text_renderers[index]
-            .prepare(
-                self.gpu.device,
-                self.gpu.queue,
-                &mut self.theme.font_system().borrow_mut(),
-                &mut text.atlas,
-                &text.viewport,
-                text_areas.into_iter().map(|mut area| {
-                    area.left += offset.x as f32;
-                    area.top += offset.y as f32;
-                    // Labels use unbounded bounds, which must stay unbounded.
-                    area.bounds.left = area.bounds.left.saturating_add(offset.x);
-                    area.bounds.right = area.bounds.right.saturating_add(offset.x);
-                    area.bounds.top = area.bounds.top.saturating_add(offset.y);
-                    area.bounds.bottom = area.bounds.bottom.saturating_add(offset.y);
-                    area
-                }),
-                &mut text.swash_cache,
-            )
-            .unwrap();
-        self.frame.commands.push(Command::Text(index));
     }
 
     fn region(&self) -> ScrollRegion {

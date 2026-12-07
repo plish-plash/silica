@@ -23,25 +23,32 @@ arboard = { version = "3.7", default-features = false }
 bytemuck = "1.25"
 # Only the atlas tool converts colors with it.
 color = "0.3"
-# Must stay the version glyphon uses, so that silica-theme's font system is the one glyphon draws with.
-cosmic-text = "0.19"
+# The glyph atlas's allocator.
+etagere = "0.3"
 euclid = "0.22"
 fast-srgb8 = "1.0"
-# Only behind the `system` feature of silica-theme: finds system fonts through fontconfig, DirectWrite or CoreText.
+# The version parley uses. Only for its `logging` feature.
+icu_provider = { version = "2.4", default-features = false }
+# The version parley uses. silica-theme enables its system backends (fontconfig, DirectWrite, CoreText) only with
+# its `system` feature.
 fontique = { version = "0.14", default-features = false }
-glyphon = "0.12"
 log = "0.4"
+# Text layout and editing. Its `system` feature (system fonts) is only enabled by silica-theme's.
+parley = { version = "0.14", default-features = false }
 png = "0.18"
 pollster = "1.0"
 # Only the atlas tool rasterizes SVGs; silica itself never does.
 resvg = "0.50"
 serde = "1.0"
 serde-saphyr = "2.0"
+# Reads glyph outlines, color glyphs and bitmaps for the glyph atlas. Uses the same read-fonts as parley.
+skrifa = { version = "0.50", default-features = false }
 slotmap = "1.1"
-unicode-script = "0.5"
 unicode-segmentation = "1.12"
 sys-locale = "0.3"
 web-time = "1.1"
 wgpu = "30.0"
 winit = "0.30"
+# Rasterizes glyph outlines.
+zeno = { version = "0.3", default-features = false }
 zip = "9.1"

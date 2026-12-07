@@ -8,14 +8,15 @@ repository.workspace = true
 [dependencies]
 silica-asset.workspace = true
 silica-color.workspace = true
-# No `fontconfig`: system fonts are found with fontique, and only with the `system` feature (ARCHITECTURE.md, Theming).
-cosmic-text = { workspace = true, default-features = false, features = ["std"] }
 euclid = { workspace = true, features = ["serde"] }
+# `logging`: ICU4X's data errors (such as no line-breaking dictionary for Thai, which parley's `complex-scripts`
+# feature would add) go to `log`, rather than to stderr in debug builds.
+icu_provider = { workspace = true, features = ["logging"] }
 log.workspace = true
+# No `system`: system fonts are only reachable with this crate's `system` feature (ARCHITECTURE.md, Theming).
+parley = { workspace = true, features = ["std"] }
 serde = { workspace = true, features = ["derive"] }
 sys-locale.workspace = true
-# The version cosmic-text uses: its `Fallback` trait takes its `Script`.
-unicode-script.workspace = true
 # `fontconfig-dlopen`: fontconfig is loaded when the program runs, so building needs no fontconfig headers, and the
 # program still runs (without system fonts) where it isn't installed.
 fontique = { workspace = true, optional = true, features = ["system", "fontconfig-dlopen"] }
@@ -23,4 +24,4 @@ fontique = { workspace = true, optional = true, features = ["system", "fontconfi
 [features]
 # Lets the host load system fonts, for themes that name them and for characters the theme's fonts lack. Embedded apps
 # leave it off, so that silica can't touch system fonts.
-system = ["dep:fontique"]
+system = ["parley/system", "dep:fontique"]

@@ -1,10 +1,11 @@
 use std::{marker::PhantomData, ops::Range};
 
 use euclid::SideOffsets2D;
-use glyphon::{
-    Attrs, Buffer, Metrics, Shaping, TextArea, TextBounds,
-    cosmic_text::{Action, Cursor, Edit, Editor, Motion, Selection, Wrap},
+use parley::{
+    Affinity, BoundingBox, Cursor, FontWeight, Layout, LineHeight, PlainEditor, PlainEditorDriver, Selection,
+    StyleProperty,
 };
+use silica_theme::TextBrush;
 
 use crate::*;
 
@@ -141,12 +142,12 @@ impl<K> Builder for TextFieldBuilder<K> {
     }
 }
 
-/// The text and selection of a field, kept for undo.
+/// The text and selection of a field, kept for undo. The selection is in bytes of the text as shown.
 #[derive(Clone)]
 struct Snapshot {
     text: String,
-    cursor: Cursor,
-    selection: Selection,
+    anchor: usize,
+    focus: usize,
 }
 
 /// The kind of the last edit, so that a run of edits of the same kind is undone together.
@@ -159,10 +160,13 @@ enum EditKind {
     Other,
 }
 
-/// Text that an input method is composing, shown in the field at `start` but not part of its text.
-struct Preedit {
-    start: Cursor,
-    len: usize,
+/// What Backspace or Delete deletes when nothing is selected.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Deletion {
+    Backward,
+    BackwardWord,
+    Forward,
+    ForwardWord,
 }
 
 /// The character a password field shows for each character of its text.
@@ -173,21 +177,37 @@ fn masked(text: &str) -> String {
     std::iter::repeat_n(MASK, text.chars().count()).collect()
 }
 
-/// The byte range of a password field's text `secret` shown by the range `start..end` of its masked buffer, in which
-/// each character takes [`MASK`]'s length.
-fn secret_range(secret: &str, start: Cursor, end: Cursor) -> Range<usize> {
-    let byte = |cursor: Cursor| {
-        let index = cursor.index / MASK.len_utf8();
-        secret.char_indices().nth(index).map_or(secret.len(), |(byte, _)| byte)
+/// The byte range of a password field's text `secret` shown by the bytes `range` of its mask, in which each
+/// character takes [`MASK`]'s length.
+fn secret_range(secret: &str, range: Range<usize>) -> Range<usize> {
+    let byte = |index: usize| {
+        let character = index / MASK.len_utf8();
+        secret
+            .char_indices()
+            .nth(character)
+            .map_or(secret.len(), |(byte, _)| byte)
     };
-    byte(start)..byte(end)
+    byte(range.start)..byte(range.end)
 }
 
 /// What a key or text event did to a field.
-#[derive(Default)]
+#[derive(Clone, Copy, Default)]
 struct Outcome {
     consumed: bool,
     changed: bool,
+}
+
+/// Runs `f` with a driver for `editor`, which edits it and keeps its layout up to date.
+fn drive<R>(
+    font_system: &FontSystem,
+    editor: &mut PlainEditor<TextBrush>,
+    f: impl FnOnce(&mut PlainEditorDriver<'_, TextBrush>) -> R,
+) -> R {
+    let (mut fonts, mut layouts) = font_system.contexts();
+    let mut driver = editor.driver(&mut fonts, &mut layouts);
+    let result = f(&mut driver);
+    driver.refresh_layout();
+    result
 }
 
 /// An editable text field, single-line or multi-line.
@@ -209,9 +229,9 @@ struct Outcome {
 /// Screen readers see the text as one run per line, with the caret and selection, and can move them.
 ///
 /// A password field, from [`TextField::password_builder`], shows a mask character (•) for each character, and its
-/// text can't be copied or cut, only replaced. Since the mask characters make one word, Ctrl+Backspace and a
-/// double-click take all of it, which doesn't give away where the words are. Screen readers see it as a password
-/// input, with the mask characters as its value.
+/// text can't be copied or cut, only replaced. Its text is one word: Ctrl+Backspace deletes everything before the caret
+/// and a double-click selects everything, which doesn't give away where the words are. Screen readers see it as a
+/// password input, with the mask characters as its value.
 ///
 /// The caret doesn't blink yet: hosts have no timers (ROADMAP Phase 4.6).
 pub struct TextField {
@@ -219,9 +239,11 @@ pub struct TextField {
     /// The minimum number of lines of a multi-line field, or `None` for a single-line field.
     rows: Option<u32>,
     font_system: FontSystem,
-    editor: Editor<'static>,
-    /// The font ([`FontRole::BODY`]) the buffer was last shaped with, and the scale. The buffer holds its sizes in
-    /// physical pixels.
+    /// The editor, which holds the text as it is shown (a password field's mask) and the text an input method is
+    /// composing.
+    editor: PlainEditor<TextBrush>,
+    /// The font ([`FontRole::BODY`]) the editor was last given, and the scale. The editor's layout is in physical
+    /// pixels.
     shaped: Option<Font>,
     scale: ScaleFactor,
     /// The width of the caret and of an input method's underline, in logical pixels, from the theme.
@@ -231,7 +253,6 @@ pub struct TextField {
     /// The width of the content box at the last layout.
     view_width: f32,
     focused: bool,
-    preedit: Option<Preedit>,
     undo: Vec<Snapshot>,
     redo: Vec<Snapshot>,
     last_edit: Option<EditKind>,
@@ -239,8 +260,8 @@ pub struct TextField {
     on_submit: Option<EventFn<String, TextField>>,
     /// Called with the text when the field loses keyboard focus, for a widget built on it.
     on_focus_lost: Option<EventFn<String, TextField>>,
-    /// A password field's text. The buffer then holds a mask character for each of its characters, so that editing
-    /// works on the buffer as usual, and every change to the text is made to both.
+    /// A password field's text. The editor then holds a mask character for each of its characters, so that editing
+    /// works on the editor as usual, and every change to the text is made to both.
     secret: Option<String>,
     copy: EventFn<String, TextField>,
     paste: EventFn<(), TextField>,
@@ -265,9 +286,6 @@ impl TextField {
     where
         F: Fn(EventContext<TextField>, String) + 'static,
     {
-        // A placeholder size, replaced by the theme's when the field is first measured.
-        let mut buffer = Buffer::new(&mut font_system.borrow_mut(), Metrics::new(1.0, 1.0));
-        buffer.set_wrap(if rows.is_some() { Wrap::WordOrGlyph } else { Wrap::None });
         let paste = EventFn::new(|mut context: EventContext<TextField>, ()| {
             let id = context.widget();
             let gui = context.gui();
@@ -286,18 +304,18 @@ impl TextField {
                 context.executor().queue(&on_changed, new_text);
             }
         });
-        TextField {
+        let mut field = TextField {
             name: name.to_string(),
             rows,
             font_system: font_system.clone(),
-            editor: Editor::new(buffer),
+            // A placeholder size, replaced by the theme's when the field is first measured.
+            editor: PlainEditor::new(14.0),
             shaped: None,
             scale: ScaleFactor::identity(),
             caret_width: 1,
             scroll_x: 0.0,
             view_width: 0.0,
             focused: false,
-            preedit: None,
             undo: Vec::new(),
             redo: Vec::new(),
             last_edit: None,
@@ -307,41 +325,50 @@ impl TextField {
             secret: None,
             copy: EventFn::new(|mut context, text: String| context.gui().clipboard().set_text(&text)),
             paste,
-        }
+        };
+        field.apply_styles();
+        field
     }
 
     fn multi_line(&self) -> bool {
         self.rows.is_some()
+    }
+    /// Runs `f` with a driver for the editor, then brings its layout up to date.
+    fn drive<R>(&mut self, f: impl FnOnce(&mut PlainEditorDriver<'_, TextBrush>) -> R) -> R {
+        drive(&self.font_system, &mut self.editor, f)
+    }
+    /// Gives the editor the theme's fonts, the font role's size, line height and weight, and the scale.
+    fn apply_styles(&mut self) {
+        let font = self.shaped.unwrap_or(Font {
+            size: 14.0,
+            line_height: 20.0,
+            weight: 400,
+        });
+        let styles = self.editor.edit_styles();
+        styles.insert(StyleProperty::FontFamily(self.font_system.family().clone()));
+        styles.insert(StyleProperty::FontSize(font.size));
+        styles.insert(StyleProperty::LineHeight(LineHeight::Absolute(font.line_height)));
+        styles.insert(StyleProperty::FontWeight(FontWeight::new(font.weight as f32)));
+        styles.insert(StyleProperty::Locale(self.font_system.locale()));
+        self.editor.set_scale(self.scale.get());
+        self.drive(|_| ());
+    }
+    /// The layout of the text as shown, which is kept up to date after every change.
+    fn layout_ref(&self) -> Option<&Layout<TextBrush>> {
+        self.editor.try_layout()
     }
     /// The text, without the text an input method is composing. Lines are separated by newlines.
     pub fn text(&self) -> String {
         if let Some(secret) = &self.secret {
             return secret.clone();
         }
-        self.editor.with_buffer(|buffer| {
-            let lines: Vec<String> = buffer
-                .lines
-                .iter()
-                .enumerate()
-                .map(|(index, line)| {
-                    let mut text = line.text().to_string();
-                    if let Some(preedit) = self.preedit.as_ref().filter(|p| p.start.line == index) {
-                        text.replace_range(preedit.start.index..preedit.start.index + preedit.len, "");
-                    }
-                    text
-                })
-                .collect();
-            lines.join("\n")
-        })
+        self.editor.text().to_string()
     }
     /// Replaces the text, puts the caret at its end, and forgets the undo history. The handler isn't called. A
     /// single-line field turns line breaks into spaces.
     pub fn set_text(&mut self, text: &str) {
-        self.preedit = None;
-        self.set_buffer_text(&self.clean(text));
-        self.editor.set_selection(Selection::None);
-        self.editor
-            .action(&mut self.font_system.borrow_mut(), Action::Motion(Motion::BufferEnd));
+        self.set_editor_text(&self.clean(text));
+        self.drive(|driver| driver.move_to_text_end());
         self.undo.clear();
         self.redo.clear();
         self.last_edit = None;
@@ -355,9 +382,8 @@ impl TextField {
             text.replace("\r\n", " ").replace(['\n', '\r'], " ")
         }
     }
-    fn set_buffer_text(&mut self, text: &str) {
-        let weight = self.shaped.map_or(400, |font| font.weight);
-        let attrs = Attrs::new().weight(glyphon::Weight(weight));
+    /// Replaces the editor's text with `text` (masked in a password field), ending any composition.
+    fn set_editor_text(&mut self, text: &str) {
         let shown = match &mut self.secret {
             Some(secret) => {
                 *secret = text.to_string();
@@ -365,12 +391,10 @@ impl TextField {
             }
             None => text.to_string(),
         };
-        self.font_system.load_fallbacks(&shown);
-        self.editor.with_buffer_mut(|buffer| {
-            buffer.set_text(&shown, &attrs, Shaping::Advanced, None);
-        });
+        self.editor.set_text(&shown);
+        self.drive(|_| ());
     }
-    /// What the buffer shows for `text`: the text itself, or for a password field, its mask.
+    /// What the editor shows for `text`: the text itself, or for a password field, its mask.
     fn shown(&self, text: &str) -> String {
         if self.secret.is_some() {
             masked(text)
@@ -378,27 +402,34 @@ impl TextField {
             text.to_string()
         }
     }
-    /// Deletes the selection, if any, and in a password field puts `text` in its place in the field's text, which
-    /// the caller then inserts into the buffer.
+    /// The selection as the anchor and the focus, in bytes of the text as shown.
+    fn selection(&self) -> (usize, usize) {
+        let selection = self.editor.raw_selection();
+        (selection.anchor().index(), selection.focus().index())
+    }
+    fn has_selection(&self) -> bool {
+        !self.editor.raw_selection().is_collapsed()
+    }
+    /// Replaces the selection with `text` (masked in a password field, whose text changes the same way).
     fn replace_selection(&mut self, text: &str) {
         if let Some(secret) = &mut self.secret {
-            let cursor = self.editor.cursor();
-            let (start, end) = self.editor.selection_bounds().unwrap_or((cursor, cursor));
-            secret.replace_range(secret_range(secret, start, end), text);
+            let range = self.editor.raw_selection().text_range();
+            secret.replace_range(secret_range(secret, range), text);
         }
-        self.editor.delete_selection();
+        let shown = self.shown(text);
+        self.drive(|driver| driver.insert_or_replace_selection(&shown));
     }
     fn snapshot(&self) -> Snapshot {
+        let (anchor, focus) = self.selection();
         Snapshot {
             text: self.text(),
-            cursor: self.editor.cursor(),
-            selection: self.editor.selection(),
+            anchor,
+            focus,
         }
     }
     fn restore(&mut self, snapshot: Snapshot) {
-        self.set_buffer_text(&snapshot.text);
-        self.editor.set_cursor(snapshot.cursor);
-        self.editor.set_selection(snapshot.selection);
+        self.set_editor_text(&snapshot.text);
+        self.drive(|driver| driver.select_byte_range(snapshot.anchor, snapshot.focus));
     }
     /// Records the state before an edit of `kind`, unless it continues a run of edits of the same kind.
     fn begin_edit(&mut self, kind: EditKind) {
@@ -433,97 +464,79 @@ impl TextField {
     /// Replaces the selection with `text`, as an edit of `kind`.
     fn insert(&mut self, text: &str, kind: EditKind) -> Outcome {
         let text = self.clean(text);
-        if text.is_empty() && self.editor.selection_bounds().is_none() {
+        if text.is_empty() && !self.has_selection() {
             return Outcome::default();
         }
         // A word boundary ends a run of typing, so typing is undone a word at a time.
-        let kind = if kind == EditKind::Typing && text.chars().any(char::is_whitespace) {
+        if kind == EditKind::Typing && text.chars().any(char::is_whitespace) {
             self.last_edit = None;
-            EditKind::Typing
-        } else {
-            kind
-        };
+        }
         self.begin_edit(kind);
         self.replace_selection(&text);
-        let shown = self.shown(&text);
-        self.font_system.load_fallbacks(&shown);
-        self.editor.insert_string(&shown, None);
         Outcome {
             consumed: true,
             changed: true,
         }
     }
-    /// Deletes the selection, or what `motion` moves over, as an edit of `kind`.
-    fn delete(&mut self, motion: Motion, kind: EditKind) -> Outcome {
+    /// Deletes the selection, or what `deletion` deletes from the caret, as an edit of `kind`.
+    fn delete(&mut self, deletion: Deletion, kind: EditKind) -> Outcome {
         let before = self.text();
         self.begin_edit(kind);
-        if self.editor.selection_bounds().is_none() {
-            self.editor.set_selection(Selection::Normal(self.editor.cursor()));
-            self.editor
-                .action(&mut self.font_system.borrow_mut(), Action::Motion(motion));
+        if !self.has_selection() {
+            if self.secret.is_some() {
+                // The mask is one word, and each of its characters is one cluster.
+                let caret = self.selection().1;
+                let len = self.editor.raw_text().len();
+                let range = match deletion {
+                    Deletion::Backward => caret.saturating_sub(MASK.len_utf8())..caret,
+                    Deletion::BackwardWord => 0..caret,
+                    Deletion::Forward => caret..(caret + MASK.len_utf8()).min(len),
+                    Deletion::ForwardWord => caret..len,
+                };
+                self.drive(|driver| driver.select_byte_range(range.start, range.end));
+            } else {
+                self.drive(|driver| match deletion {
+                    Deletion::Backward => driver.backdelete(),
+                    Deletion::BackwardWord => driver.backdelete_word(),
+                    Deletion::Forward => driver.delete(),
+                    Deletion::ForwardWord => driver.delete_word(),
+                });
+            }
         }
-        self.replace_selection("");
-        self.editor.set_selection(Selection::None);
+        if self.has_selection() {
+            self.replace_selection("");
+        }
         Outcome {
             consumed: true,
             changed: self.text() != before,
         }
     }
-    /// Moves the caret by `motion`, extending the selection if `select` is true. Without `select`, Left and Right
-    /// collapse a selection to its start or end.
-    fn motion(&mut self, motion: Motion, select: bool) {
-        self.last_edit = None;
-        if select {
-            if self.editor.selection() == Selection::None {
-                self.editor.set_selection(Selection::Normal(self.editor.cursor()));
-            }
-        } else if let Some((start, end)) = self.editor.selection_bounds() {
-            self.editor.set_selection(Selection::None);
-            match motion {
-                Motion::Left | Motion::Previous => return self.editor.set_cursor(start),
-                Motion::Right | Motion::Next => return self.editor.set_cursor(end),
-                _ => {}
-            }
-        }
-        self.editor
-            .action(&mut self.font_system.borrow_mut(), Action::Motion(motion));
-    }
     fn select_all(&mut self) {
         self.last_edit = None;
-        let mut font_system = self.font_system.borrow_mut();
-        self.editor
-            .action(&mut font_system, Action::Motion(Motion::BufferStart));
-        self.editor.set_selection(Selection::Normal(self.editor.cursor()));
-        self.editor.action(&mut font_system, Action::Motion(Motion::BufferEnd));
+        self.drive(|driver| driver.select_all());
     }
 
     /// Shows `text` from an input method at the caret, replacing the previous preedit, with the caret at `cursor`.
     fn set_preedit(&mut self, text: &str, cursor: Option<(usize, usize)>) {
-        self.remove_preedit();
         let text = text.replace(['\n', '\r'], " ");
         if text.is_empty() {
+            self.remove_preedit();
             return;
         }
-        if self.editor.selection_bounds().is_some() {
+        if !self.editor.is_composing() && self.has_selection() {
             // Composing replaces the selection.
             self.begin_edit(EditKind::Other);
             self.replace_selection("");
         }
-        let caret = cursor.map_or(text.len(), |(start, _)| start.min(text.len()));
         // A password field masks what is being composed too, with the caret after the same characters.
-        let caret = self.shown(text.get(..caret).unwrap_or(&text)).len();
-        let text = self.shown(&text);
-        self.font_system.load_fallbacks(&text);
-        let start = self.editor.cursor();
-        self.editor.insert_at(start, &text, None);
-        self.editor.set_cursor(Cursor::new(start.line, start.index + caret));
-        self.preedit = Some(Preedit { start, len: text.len() });
+        let shown_index = |index: usize| self.shown(text.get(..index.min(text.len())).unwrap_or(&text)).len();
+        let cursor = cursor.map(|(start, end)| (shown_index(start), shown_index(end)));
+        let shown = self.shown(&text);
+        self.drive(|driver| driver.set_compose(&shown, cursor));
     }
     fn remove_preedit(&mut self) {
-        if let Some(preedit) = self.preedit.take() {
-            let end = Cursor::new(preedit.start.line, preedit.start.index + preedit.len);
-            self.editor.delete_range(preedit.start, end);
-            self.editor.set_cursor(preedit.start);
+        if self.editor.is_composing() {
+            self.drive(|driver| driver.clear_compose());
         }
     }
 
@@ -533,10 +546,11 @@ impl TextField {
             consumed: true,
             changed: false,
         };
-        if !key.pressed || self.preedit.is_some() {
+        let composing = self.editor.is_composing();
+        if !key.pressed || composing {
             // While composing, the input method handles keys.
             return Outcome {
-                consumed: self.preedit.is_some(),
+                consumed: composing,
                 changed: false,
             };
         }
@@ -547,44 +561,65 @@ impl TextField {
         let word = base == Modifiers::WORD;
         let plain = base == Modifiers::NONE;
         let multi_line = self.multi_line();
+        let motion = |field: &mut Self, f: fn(&mut PlainEditorDriver<'_, TextBrush>)| {
+            field.last_edit = None;
+            field.drive(f);
+            consumed
+        };
         match key.key {
-            Key::ArrowLeft | Key::ArrowRight if plain || word => {
-                let left = key.key == Key::ArrowLeft;
-                let motion = match (left, word) {
-                    (true, false) => Motion::Left,
-                    (false, false) => Motion::Right,
-                    (true, true) => Motion::LeftWord,
-                    (false, true) => Motion::RightWord,
-                };
-                self.motion(motion, shift);
-                consumed
+            Key::ArrowLeft if plain || word => motion(
+                self,
+                match (word, shift) {
+                    (false, false) => |d| d.move_left(),
+                    (false, true) => |d| d.select_left(),
+                    (true, false) => |d| d.move_word_left(),
+                    (true, true) => |d| d.select_word_left(),
+                },
+            ),
+            Key::ArrowRight if plain || word => motion(
+                self,
+                match (word, shift) {
+                    (false, false) => |d| d.move_right(),
+                    (false, true) => |d| d.select_right(),
+                    (true, false) => |d| d.move_word_right(),
+                    (true, true) => |d| d.select_word_right(),
+                },
+            ),
+            Key::ArrowUp if plain && multi_line => {
+                motion(self, if shift { |d| d.select_up() } else { |d| d.move_up() })
             }
-            Key::ArrowUp | Key::ArrowDown if plain && multi_line => {
-                let motion = if key.key == Key::ArrowUp {
-                    Motion::Up
-                } else {
-                    Motion::Down
-                };
-                self.motion(motion, shift);
-                consumed
+            Key::ArrowDown if plain && multi_line => {
+                motion(self, if shift { |d| d.select_down() } else { |d| d.move_down() })
             }
-            Key::Home | Key::End if plain || command => {
-                let motion = match (key.key == Key::Home, command) {
-                    (true, false) => Motion::Home,
-                    (false, false) => Motion::End,
-                    (true, true) => Motion::BufferStart,
-                    (false, true) => Motion::BufferEnd,
-                };
-                self.motion(motion, shift);
-                consumed
-            }
+            Key::Home if plain || command => motion(
+                self,
+                match (command, shift) {
+                    (false, false) => |d| d.move_to_line_start(),
+                    (false, true) => |d| d.select_to_line_start(),
+                    (true, false) => |d| d.move_to_text_start(),
+                    (true, true) => |d| d.select_to_text_start(),
+                },
+            ),
+            Key::End if plain || command => motion(
+                self,
+                match (command, shift) {
+                    (false, false) => |d| d.move_to_line_end(),
+                    (false, true) => |d| d.select_to_line_end(),
+                    (true, false) => |d| d.move_to_text_end(),
+                    (true, true) => |d| d.select_to_text_end(),
+                },
+            ),
             Key::Backspace if plain || word => {
-                let motion = if word { Motion::PreviousWord } else { Motion::Previous };
-                self.delete(motion, EditKind::DeleteBackward)
+                let deletion = if word {
+                    Deletion::BackwardWord
+                } else {
+                    Deletion::Backward
+                };
+                self.delete(deletion, EditKind::DeleteBackward)
             }
             Key::Delete if plain || word => {
-                let motion = if word { Motion::NextWord } else { Motion::Next };
-                self.delete(motion, EditKind::DeleteForward)
+                let deletion = if word { Deletion::ForwardWord } else { Deletion::Forward };
+                self.delete(deletion, EditKind::DeleteForward)
             }
             Key::Enter if plain && !shift && multi_line => self.insert("\n", EditKind::Other),
             Key::Enter if plain && !shift => match &self.on_submit {
@@ -601,12 +636,12 @@ impl TextField {
             // A password can't be copied or cut, so that it doesn't end up on the clipboard.
             Key::C | Key::X if command && !shift && self.secret.is_some() => consumed,
             Key::C | Key::X if command && !shift => {
-                let Some(selected) = self.editor.copy_selection() else {
+                let Some(selected) = self.editor.selected_text().map(str::to_string) else {
                     return consumed;
                 };
                 context.queue(&self.copy, selected);
                 if key.key == Key::X {
-                    self.delete(Motion::Next, EditKind::Other)
+                    self.delete(Deletion::Forward, EditKind::Other)
                 } else {
                     consumed
                 }
@@ -639,19 +674,25 @@ impl TextField {
         };
         (content.min_x() as f32 - self.scroll_x, top)
     }
+    /// The height of a line, in physical pixels.
     pub(crate) fn line_height(&self) -> f32 {
-        self.editor.with_buffer(|buffer| buffer.metrics().line_height)
+        self.shaped
+            .map_or(20.0, |font| font.line_height)
+            .to_physical(self.scale)
     }
-    /// The caret, relative to the text's top left corner.
-    fn caret(&mut self) -> Option<(f32, f32)> {
-        self.editor.shape_as_needed(&mut self.font_system.borrow_mut(), false);
-        self.editor.cursor_position().map(|(x, y)| (x as f32, y as f32))
+    /// The caret's rectangle, relative to the text's top left corner, if it is shown.
+    fn caret(&self) -> Option<BoundingBox> {
+        self.layout_ref()?;
+        self.editor
+            .cursor_geometry(self.caret_width.to_physical(self.scale) as f32)
     }
     fn caret_rect(&self, area: &Area) -> PhysicalRect {
         let (left, top) = self.text_origin(area.content_rect);
-        let (x, y) = self.editor.cursor_position().unwrap_or((0, 0));
+        let (x, y) = self
+            .caret()
+            .map_or((0.0, 0.0), |caret| (caret.x0 as f32, caret.y0 as f32));
         PhysicalRect::new(
-            PhysicalPoint::new((left + x as f32).round() as i32, (top + y as f32).round() as i32),
+            PhysicalPoint::new((left + x).round() as i32, (top + y).round() as i32),
             PhysicalSize::new(
                 self.caret_width.to_physical(self.scale),
                 self.line_height().ceil() as i32,
@@ -663,11 +704,12 @@ impl TextField {
         if self.multi_line() {
             return;
         }
-        let Some((x, _)) = self.caret() else {
+        let Some(caret) = self.caret() else {
             return;
         };
+        let x = caret.x0 as f32;
         let caret_width = self.caret_width.to_physical(self.scale) as f32;
-        let text_width = self.editor.with_buffer(|buffer| buffer.text_size().width) as f32;
+        let text_width = self.layout_ref().map_or(0.0, |layout| layout.width().ceil());
         let max_scroll = (text_width + caret_width - self.view_width).max(0.0);
         if x < self.scroll_x {
             self.scroll_x = x;
@@ -679,60 +721,46 @@ impl TextField {
     /// The rectangles to draw for the selection (`false`) and the underline of an input method's preedit (`true`), in
     /// layout coordinates, for a field whose content box is `content`. The selection is only drawn while focused.
     pub(crate) fn highlights(&self, content: PhysicalRect) -> Vec<(PhysicalRect, bool)> {
-        let (left, top) = self.text_origin(content);
-        let rect = |x: f32, y: f32, width: f32, height: f32| {
-            PhysicalRect::new(
-                PhysicalPoint::new((left + x).floor() as i32, (top + y).floor() as i32),
-                PhysicalSize::new(width.ceil() as i32, height.ceil() as i32),
-            )
+        let Some(layout) = self.layout_ref() else {
+            return Vec::new();
         };
-        let selection = self.editor.selection_bounds().filter(|_| self.focused);
-        let preedit = self
-            .preedit
-            .as_ref()
-            .map(|p| (p.start, Cursor::new(p.start.line, p.start.index + p.len)));
-        let underline = self.caret_width.to_physical(self.scale) as f32;
+        let (left, top) = self.text_origin(content);
+        let rect = |x0: f64, y0: f64, x1: f64, y1: f64| {
+            let min = PhysicalPoint::new((left + x0 as f32).floor() as i32, (top + y0 as f32).floor() as i32);
+            let max = PhysicalPoint::new((left + x1 as f32).ceil() as i32, (top + y1 as f32).ceil() as i32);
+            PhysicalRect::new(min, (max - min).to_size())
+        };
         let mut highlights = Vec::new();
-        self.editor.with_buffer(|buffer| {
-            for run in buffer.layout_runs() {
-                // A bug in cosmic-text 0.19: `LayoutRun::highlight` treats every line outside the range as selected
-                // (it only compares positions on the start and end lines), although its docs say it returns nothing
-                // for them. So lines outside the range are left out here. When upgrading cosmic-text, check whether
-                // it is fixed; this filter is harmless either way. `selection_highlights_only_selected_lines` tests it.
-                let on_lines = |start: Cursor, end: Cursor| (start.line..=end.line).contains(&run.line_i);
-                if let Some((start, end)) = selection.filter(|(start, end)| on_lines(*start, *end)) {
-                    for (x, width) in run.highlight(start, end) {
-                        highlights.push((rect(x, run.line_top, width, run.line_height), false));
-                    }
-                }
-                if let Some((start, end)) = preedit.filter(|(start, end)| on_lines(*start, *end)) {
-                    for (x, width) in run.highlight(start, end) {
-                        let y = run.line_top + run.line_height - underline;
-                        highlights.push((rect(x, y, width, underline), true));
-                    }
-                }
+        if self.focused && self.has_selection() {
+            for (bounds, _) in self.editor.selection_geometry() {
+                highlights.push((rect(bounds.x0, bounds.y0, bounds.x1, bounds.y1), false));
             }
-        });
+        }
+        if let Some(compose) = self.editor.raw_compose() {
+            let underline = self.caret_width.to_physical(self.scale) as f64;
+            let selection = Selection::new(
+                Cursor::from_byte_index(layout, compose.start, Affinity::Downstream),
+                Cursor::from_byte_index(layout, compose.end, Affinity::Upstream),
+            );
+            for (bounds, _) in selection.geometry(layout) {
+                highlights.push((rect(bounds.x0, bounds.y1 - underline, bounds.x1, bounds.y1), true));
+            }
+        }
         highlights
     }
     /// The point in the text, relative to its top left corner, under the pointer.
-    fn hit_point(&self, input: &GuiInput, area: &Area) -> (i32, i32) {
+    fn hit_point(&self, input: &GuiInput, area: &Area) -> (f32, f32) {
         let (left, top) = self.text_origin(area.content_rect);
-        (
-            (input.pointer.x as f32 - left).round() as i32,
-            (input.pointer.y as f32 - top).round() as i32,
-        )
+        (input.pointer.x as f32 - left, input.pointer.y as f32 - top)
     }
 }
 
 /// One line of a field's text as it is shown, for screen readers (AccessKit's text runs).
 struct TextRun {
-    /// The line of the buffer, which can be shown as several runs when it wraps.
-    line: usize,
-    /// The bytes of the line in the run.
+    /// The bytes of the text in the run. The runs cover the text in order, and a line ending with a newline includes
+    /// it.
     start: usize,
     end: usize,
-    /// The text, with a newline at the end if the line ends here and isn't the last one.
     value: String,
     /// The length in bytes of each character (grapheme), including the newline.
     lengths: Vec<u8>,
@@ -741,103 +769,89 @@ struct TextRun {
     widths: Vec<f32>,
     /// The characters that start words.
     word_starts: Vec<u8>,
+    /// The run's rectangle, relative to the text's top left corner.
+    left: f32,
     top: f32,
-    height: f32,
     width: f32,
+    height: f32,
 }
 
 impl TextField {
-    /// The text as runs, one for each line as shown, covering all of the text in order.
+    /// The text as shown, as runs, one for each line, covering all of the text in order.
     fn text_runs(&self) -> Vec<TextRun> {
         use unicode_segmentation::UnicodeSegmentation;
-        self.editor.with_buffer(|buffer| {
-            let line_count = buffer.lines.len();
-            let layout_runs: Vec<_> = buffer.layout_runs().collect();
-            let mut runs = Vec::new();
-            for (index, run) in layout_runs.iter().enumerate() {
-                let line_text = buffer.lines[run.line_i].text();
-                let first = index == 0 || layout_runs[index - 1].line_i != run.line_i;
-                let last_in_line = layout_runs.get(index + 1).is_none_or(|next| next.line_i != run.line_i);
-                let start_of = |run: &glyphon::LayoutRun| run.glyphs.iter().map(|g| g.start).min();
-                let start = if first { 0 } else { start_of(run).unwrap_or(0) };
-                let end = if last_in_line {
-                    line_text.len()
+        let Some(layout) = self.layout_ref() else {
+            return Vec::new();
+        };
+        let text = self.editor.raw_text();
+        let mut runs = Vec::new();
+        for line in layout.lines() {
+            let range = line.text_range();
+            let metrics = line.metrics();
+            let value = text[range.clone()].to_string();
+            let line_start = metrics.offset;
+            let line_end = line_start + metrics.advance;
+            let mut lengths = Vec::new();
+            let mut positions = Vec::new();
+            let mut word_starts = Vec::new();
+            let mut offset = range.start;
+            let mut previous_space = true;
+            for (character, grapheme) in value.graphemes(true).enumerate() {
+                let is_space = grapheme.chars().all(char::is_whitespace);
+                if !is_space && previous_space && character > 0 {
+                    word_starts.push(character.min(u8::MAX as usize) as u8);
+                }
+                previous_space = is_space;
+                lengths.push(grapheme.len().min(u8::MAX as usize) as u8);
+                let x = if grapheme.contains('\n') {
+                    line_end
                 } else {
-                    start_of(&layout_runs[index + 1]).unwrap_or(line_text.len())
+                    Cursor::from_byte_index(layout, offset, Affinity::Downstream)
+                        .geometry(layout, 0.0)
+                        .x0 as f32
                 };
-                let newline = last_in_line && run.line_i + 1 < line_count;
-                let mut value = line_text[start..end].to_string();
-                if newline {
-                    value.push('\n');
-                }
-                let mut lengths = Vec::new();
-                let mut positions = Vec::new();
-                let mut word_starts = Vec::new();
-                let mut offset = 0;
-                let mut previous_space = true;
-                for (character, grapheme) in value.graphemes(true).enumerate() {
-                    let is_space = grapheme.chars().all(char::is_whitespace);
-                    if !is_space && previous_space && character > 0 {
-                        word_starts.push(character.min(u8::MAX as usize) as u8);
-                    }
-                    previous_space = is_space;
-                    lengths.push(grapheme.len().min(u8::MAX as usize) as u8);
-                    let x = run
-                        .cursor_position(&Cursor::new(run.line_i, start + offset))
-                        .unwrap_or(run.line_w);
-                    positions.push(x);
-                    offset += grapheme.len();
-                }
-                let widths = (0..positions.len())
-                    .map(|i| {
-                        let next = positions.get(i + 1).copied().unwrap_or(run.line_w);
-                        (next - positions[i]).max(0.0)
-                    })
-                    .collect();
-                runs.push(TextRun {
-                    line: run.line_i,
-                    start,
-                    end,
-                    value,
-                    lengths,
-                    positions,
-                    widths,
-                    word_starts,
-                    top: run.line_top,
-                    height: run.line_height,
-                    width: run.line_w,
-                });
+                positions.push(x - line_start);
+                offset += grapheme.len();
             }
-            runs
-        })
+            let widths = (0..positions.len())
+                .map(|i| {
+                    let next = positions.get(i + 1).copied().unwrap_or(line_end - line_start);
+                    (next - positions[i]).max(0.0)
+                })
+                .collect();
+            runs.push(TextRun {
+                start: range.start,
+                end: range.end,
+                value,
+                lengths,
+                positions,
+                widths,
+                word_starts,
+                left: line_start,
+                top: metrics.block_min_coord,
+                width: metrics.advance,
+                height: metrics.block_max_coord - metrics.block_min_coord,
+            });
+        }
+        runs
     }
 }
 
-/// The run and the character in it where `cursor` is. At the end of a line that ends with a newline, that is the
-/// newline; where a wrapped line continues, it is the start of the next run.
-fn position_in_runs(runs: &[TextRun], cursor: Cursor) -> Option<(usize, usize)> {
-    let index = runs.iter().position(|run| {
-        run.line == cursor.line
-            && cursor.index >= run.start
-            && (cursor.index < run.end || (cursor.index == run.end && !runs_continue(runs, run)))
-    })?;
-    let run = &runs[index];
+/// The run and the character in it where the byte `index` of the text is: the last run that starts at or before it,
+/// so that where a line wraps or after a newline, it is the start of the next run.
+fn position_in_runs(runs: &[TextRun], index: usize) -> Option<(usize, usize)> {
+    let run_index = runs.iter().rposition(|run| run.start <= index && index <= run.end)?;
+    let run = &runs[run_index];
     let mut bytes = run.start;
     let mut character = 0;
     for length in &run.lengths {
-        if bytes >= cursor.index {
+        if bytes >= index {
             break;
         }
         bytes += *length as usize;
         character += 1;
     }
-    Some((index, character))
-}
-
-/// Whether the line of `run` continues in a later run.
-fn runs_continue(runs: &[TextRun], run: &TextRun) -> bool {
-    runs.iter()
-        .any(|other| other.line == run.line && other.start > run.start)
+    Some((run_index, character))
 }
 
 /// Whether a key without modifiers types text, rather than doing something else.
@@ -869,13 +883,10 @@ fn typing_key(key: Key) -> bool {
 
 impl Widget for TextField {
     fn theme_changed(&mut self, theme: &Theme) {
-        // Shape the text again, with the new theme's fonts and font sizes, keeping the caret and selection.
+        // Lay the text out again, with the new theme's fonts and font sizes, keeping the caret and selection.
         self.font_system = theme.font_system().clone();
         self.shaped = None;
-        let (cursor, selection) = (self.editor.cursor(), self.editor.selection());
-        self.set_buffer_text(&self.text());
-        self.editor.set_cursor(cursor);
-        self.editor.set_selection(selection);
+        self.apply_styles();
     }
     fn measure(&mut self, available_space: PhysicalSizeLimit, context: &mut MeasureContext) -> PhysicalSize {
         let scale = context.scale();
@@ -883,28 +894,18 @@ impl Widget for TextField {
         let font = crate::theme::font(theme, FontRole::BODY);
         self.caret_width = theme.metric(MetricRole::CARET_WIDTH).unwrap_or(1.0).round() as i32;
         if scale != self.scale || Some(font) != self.shaped {
-            let weight_changed = self.shaped.map_or(400, |shaped| shaped.weight) != font.weight;
             self.scale = scale;
             self.shaped = Some(font);
-            if weight_changed {
-                // Set the text again in the new weight, keeping the caret and selection.
-                let (cursor, selection) = (self.editor.cursor(), self.editor.selection());
-                self.set_buffer_text(&self.text());
-                self.editor.set_cursor(cursor);
-                self.editor.set_selection(selection);
-            }
-            let metrics = Metrics::new(font.size.to_physical(scale), font.line_height.to_physical(scale));
-            self.editor.with_buffer_mut(|buffer| buffer.set_metrics(metrics));
+            self.apply_styles();
         }
         let line_height = self.line_height();
         match self.rows {
             None => PhysicalSize::new(0, line_height.ceil() as i32),
             Some(rows) => {
                 let width = available_space.width.bound();
-                self.editor
-                    .with_buffer_mut(|buffer| buffer.set_size(width.map(|w| w as f32), None));
-                self.editor.shape_as_needed(&mut self.font_system.borrow_mut(), false);
-                let text_height = self.editor.with_buffer(|buffer| buffer.text_size().height);
+                self.editor.set_width(width.map(|width| width as f32));
+                self.drive(|_| ());
+                let text_height = self.layout_ref().map_or(0.0, |layout| layout.height()).ceil() as i32;
                 let height = (rows as f32 * line_height).ceil() as i32;
                 PhysicalSize::new(width.unwrap_or(0), height.max(text_height))
             }
@@ -913,14 +914,14 @@ impl Widget for TextField {
     fn layout(&mut self, area: &Area) {
         self.view_width = area.content_rect.width() as f32;
         if self.multi_line() {
-            self.editor
-                .with_buffer_mut(|buffer| buffer.set_size(Some(self.view_width), None));
+            self.editor.set_width(Some(self.view_width));
+            self.drive(|_| ());
         }
         self.follow_caret();
     }
     fn input(&mut self, input: &GuiInput, context: &mut InputContext) -> InputAction {
         let area = context.area();
-        let before_cursor = (self.editor.cursor(), self.editor.selection());
+        let before = (self.selection(), self.editor.raw_compose().clone());
         let outcome = match &input.event {
             InputKind::Key(key) if input.focused => self.key(key, context),
             InputKind::Text(text) if input.focused => {
@@ -942,18 +943,15 @@ impl Widget for TextField {
                 self.remove_preedit();
                 self.last_edit = None;
                 let (x, y) = self.hit_point(input, area);
-                let action = match clicks {
-                    1 if input.modifiers.shift => {
-                        if self.editor.selection() == Selection::None {
-                            self.editor.set_selection(Selection::Normal(self.editor.cursor()));
-                        }
-                        Action::Drag { x, y }
-                    }
-                    1 => Action::Click { x, y },
-                    2 => Action::DoubleClick { x, y },
-                    _ => Action::TripleClick { x, y },
-                };
-                self.editor.action(&mut self.font_system.borrow_mut(), action);
+                let password = self.secret.is_some();
+                self.drive(|driver| match clicks {
+                    1 if input.modifiers.shift => driver.shift_click_extension(x, y),
+                    1 => driver.move_to_point(x, y),
+                    // A password field's text is one word.
+                    2 if password => driver.select_all(),
+                    2 => driver.select_word_at_point(x, y),
+                    _ => driver.select_hard_line_at_point(x, y),
+                });
                 Outcome {
                     consumed: true,
                     changed: false,
@@ -961,8 +959,7 @@ impl Widget for TextField {
             }
             InputKind::PointerMove if input.captured => {
                 let (x, y) = self.hit_point(input, area);
-                self.editor
-                    .action(&mut self.font_system.borrow_mut(), Action::Drag { x, y });
+                self.drive(|driver| driver.extend_selection_to_point(x, y));
                 Outcome {
                     consumed: true,
                     changed: false,
@@ -974,7 +971,7 @@ impl Widget for TextField {
             },
             _ => Outcome::default(),
         };
-        let moved = (self.editor.cursor(), self.editor.selection()) != before_cursor;
+        let moved = (self.selection(), self.editor.raw_compose().clone()) != before;
         if outcome.changed {
             context.queue(&self.on_changed, self.text());
             context.request_layout();
@@ -991,21 +988,15 @@ impl Widget for TextField {
         }
     }
     fn draw(&mut self, context: &mut DrawContext) {
+        self.drive(|_| ());
         let area = context.area();
         let renderer = context.renderer();
         let foreground = renderer.foreground();
         let selection = renderer.color(ColorRole::SELECTION);
         let content = area.content_rect;
-        let caret = self.caret();
         let (left, top) = self.text_origin(content);
         renderer.push_scroll_area(content, PhysicalVector::zero());
         let highlights = self.highlights(content);
-        let rect = |x: f32, y: f32, width: f32, height: f32| {
-            PhysicalRect::new(
-                PhysicalPoint::new((left + x).floor() as i32, (top + y).floor() as i32),
-                PhysicalSize::new(width.ceil() as i32, height.ceil() as i32),
-            )
-        };
         let fill = |renderer: &mut GuiRenderer, rect: PhysicalRect, color: Rgba| {
             renderer.draw_theme_quad(render::Quad {
                 rect: rect.to_box2d(),
@@ -1016,31 +1007,22 @@ impl Widget for TextField {
         for (rect, _) in highlights.iter().filter(|(_, underline)| !underline) {
             fill(renderer, *rect, selection);
         }
-        let default_color = glyphon::Color(foreground.into());
-        self.editor.with_buffer(|buffer| {
-            renderer.draw_text([TextArea {
-                buffer,
-                left,
-                top,
-                scale: 1.0,
-                bounds: TextBounds {
-                    left: content.min_x(),
-                    top: content.min_y(),
-                    right: content.max_x(),
-                    bottom: content.max_y(),
-                },
-                default_color,
-                custom_glyphs: &[],
-            }]);
-        });
+        if let Some(layout) = self.layout_ref() {
+            renderer.draw_layout(layout, (left, top), foreground);
+        }
         for (rect, _) in highlights.iter().filter(|(_, underline)| *underline) {
             fill(renderer, *rect, foreground);
         }
         if self.focused
-            && let Some((x, y)) = caret
+            && let Some(caret) = self.caret()
         {
-            let width = self.caret_width.to_physical(self.scale) as f32;
-            fill(renderer, rect(x, y, width, self.line_height()), foreground);
+            let x = (left + caret.x0 as f32).round() as i32;
+            let y = (top + caret.y0 as f32).round() as i32;
+            let size = PhysicalSize::new(
+                self.caret_width.to_physical(self.scale),
+                self.line_height().ceil() as i32,
+            );
+            fill(renderer, PhysicalRect::new(PhysicalPoint::new(x, y), size), foreground);
         }
         renderer.pop_scroll_area();
     }
@@ -1108,7 +1090,7 @@ impl Widget for TextField {
         for run in &runs {
             let mut access = AccessNode::new(Role::TextRun);
             let bounds = PhysicalRect::new(
-                PhysicalPoint::new(left.floor() as i32, (top + run.top).floor() as i32),
+                PhysicalPoint::new((left + run.left).floor() as i32, (top + run.top).floor() as i32),
                 PhysicalSize::new(run.width.ceil() as i32, run.height.ceil() as i32),
             );
             access.set_bounds(context.bounds(bounds));
@@ -1119,20 +1101,17 @@ impl Widget for TextField {
             access.set_word_starts(run.word_starts.clone());
             context.add_child(access);
         }
-        let position = |cursor: Cursor| {
-            let (run, character_index) = position_in_runs(&runs, cursor)?;
+        let position = |index: usize| {
+            let (run, character_index) = position_in_runs(&runs, index)?;
             Some(TextPosition {
                 node: context.child_id(run),
                 character_index,
             })
         };
-        let focus = self.editor.cursor();
-        let anchor = match self.editor.selection_bounds() {
-            Some((start, end)) if start == focus => end,
-            Some((start, _)) => start,
-            None => focus,
-        };
-        if let (Some(anchor), Some(focus)) = (position(anchor), position(focus)) {
+        let (anchor, focus) = self.selection();
+        if self.editor.is_cursor_visible()
+            && let (Some(anchor), Some(focus)) = (position(anchor), position(focus))
+        {
             node.set_text_selection(TextSelection { anchor, focus });
         }
     }
@@ -1153,8 +1132,9 @@ impl Widget for TextField {
                 true
             }
             (AccessAction::SetTextSelection, Some(ActionData::SetTextSelection(selection))) => {
+                self.remove_preedit();
                 let runs = self.text_runs();
-                let cursor = |position: &accessibility::accesskit::TextPosition| {
+                let index = |position: &accessibility::accesskit::TextPosition| {
                     let run = runs.get(accessibility::AccessibilityContext::child_index(position.node)?)?;
                     let bytes: usize = run
                         .lengths
@@ -1162,19 +1142,13 @@ impl Widget for TextField {
                         .take(position.character_index)
                         .map(|l| *l as usize)
                         .sum();
-                    Some(Cursor::new(run.line, (run.start + bytes).min(run.end)))
+                    Some((run.start + bytes).min(run.end))
                 };
-                let (Some(anchor), Some(focus)) = (cursor(&selection.anchor), cursor(&selection.focus)) else {
+                let (Some(anchor), Some(focus)) = (index(&selection.anchor), index(&selection.focus)) else {
                     return false;
                 };
-                self.remove_preedit();
                 self.last_edit = None;
-                self.editor.set_selection(if anchor == focus {
-                    Selection::None
-                } else {
-                    Selection::Normal(anchor)
-                });
-                self.editor.set_cursor(focus);
+                self.drive(|driver| driver.select_byte_range(anchor, focus));
                 self.follow_caret();
                 context.request_redraw();
                 context.request_reveal();

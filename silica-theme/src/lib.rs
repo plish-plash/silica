@@ -41,22 +41,22 @@ mod fonts;
 mod roles;
 
 use std::{
-    collections::{BTreeSet, HashMap},
+    collections::HashMap,
     fmt,
     io::{Error as IoError, ErrorKind},
     rc::Rc,
 };
 
-/// The text library whose font system [`FontSystem`] wraps. It is the one `glyphon` uses.
-pub use cosmic_text;
 use euclid::SideOffsets2D;
+/// The text layout library whose contexts [`FontSystem`] holds.
+pub use parley;
 use serde::{Deserialize, Deserializer, de::Error as _};
 use silica_asset::{AssetError, AssetSource, Image, MemorySource};
 use silica_color::Rgba;
 
 pub use crate::{
     extension::{Extension, ExtensionError},
-    fonts::{FontSystem, SystemFonts},
+    fonts::{FontSystem, SystemFonts, TextBrush},
     roles::*,
 };
 
@@ -377,21 +377,12 @@ impl Theme {
                 "the theme has no fonts: it needs font_files, system_fonts or both".to_string()
             ));
         }
-        let mut loader = fonts::FontLoader::default();
+        let mut loader = fonts::FontLoader::new(system_fonts);
         loader
             .load_assets(asset_source, config.font_files.iter().map(String::as_str))
             .map_err(Ok)?;
-        // Each weight the font roles use, so that only those faces of a system family are loaded.
-        let weights: Vec<u16> = config
-            .fonts
-            .values()
-            .map(|font| font.weight)
-            .chain([400])
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .collect();
         for name in &config.system_fonts {
-            let Some(system_fonts) = system_fonts else {
+            if system_fonts.is_none() {
                 let reason = if cfg!(feature = "system") {
                     "the theme wasn't loaded with system fonts"
                 } else {
@@ -400,12 +391,12 @@ impl Theme {
                 return Err(Err(format!(
                     "the theme names the system font {name}, but system fonts aren't available: {reason}"
                 )));
-            };
-            if !loader.load_system_family(system_fonts, name, &weights) {
+            }
+            if !loader.add_system_family(name) {
                 return Err(Err(format!("the system font {name} isn't installed")));
             }
         }
-        Ok(loader.finish(system_fonts))
+        Ok(loader.finish())
     }
     fn check(&self) -> Result<(), String> {
         if !(self.texture_scale > 0.0 && self.texture_scale.is_finite()) {
@@ -851,7 +842,7 @@ mod tests {
     fn built_in_themes() {
         for theme in [Theme::light(), Theme::dark()] {
             assert!(theme.atlas().width() > 0);
-            assert!(theme.font_system().borrow_mut().db().faces().count() > 0);
+            assert!(matches!(theme.font_system().family(), parley::FontFamily::List(families) if families.len() == 1));
         }
         assert_ne!(
             Theme::light().color(ColorRole::BACKGROUND),
@@ -1230,9 +1221,8 @@ surfaces:
         let mut source = light_source("system_fonts: [No Such Font Family]");
         let error = Theme::load_with(&mut source, Some(&system_fonts)).err().unwrap();
         assert!(error.to_string().contains("No Such Font Family"), "{error}");
-        // Without system families, the theme loads, and looking for missing characters never fails.
-        let theme = Theme::light_with(Some(&system_fonts));
-        theme.font_system().load_fallbacks("こんにちは ✓ 🙂");
+        // Without system families, the theme loads with system fonts for fallback.
+        Theme::light_with(Some(&system_fonts));
     }
 
     #[test]
