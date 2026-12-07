@@ -361,6 +361,30 @@ The tasks are grouped in the order they will be done, about one commit per group
 
 ---
 
+## Phase 6.5: API consistency
+
+**Goal:** close the gaps a design review found between the principles in DESIGN.md and the public API, before Phase 7 builds dialogs and menus on it. Inside a widget, silica already enforces good practice; these items carry it to how apps put widgets together (spacing, labels, disabled states) and make widgets that do the same job have the same API.
+
+The items are roughly in priority order. The glyphon types in the public API (`LabelBuilder::font_family`, `font_stretch` and `font_style`, and `pub use glyphon`) aren't here: replacing glyphon with parley (Future work) will change them anyway.
+
+- [ ] **Semantic spacing for app layouts.** Widgets have no appearance constants, but app layouts do: the `settings` example sets gaps of 16, 12 and 8 and a padding of 16 with literal numbers, and `Style::gap` is a plain `u32`, so nothing keeps them on the theme's grid (DESIGN.md, Metrics) or consistent between apps. The metric roles are all for widgets' insides. Add metric roles for spacing between things, named by what they separate (for example related controls, groups, sections, and a window's or page's padding), make them easy to use in a `MetricStyle`, and use them in the examples instead of literals. Then decide whether `Style`'s own lengths stay as an escape hatch (a slider's minimum width is a real need) or become grid units.
+- [ ] **A check box's label belongs to it.** A check box has no text of its own, so the `settings` example writes each name twice, as the row's label and as the check box's accessible name, and clicking the label does nothing. On every desktop platform, clicking a check box's label toggles it, and it makes the control easier to hit (DESIGN.md, principle 9). Give check boxes a label that is part of the control and of its hit area, which also names it.
+- [ ] **A form layout.** Rows of a label and a control are the most common layout in small tools, and the `settings` example builds them by hand with a growing label, so the controls don't line up in a column. Add a form widget that aligns labels in one column and controls in another, spaced by the theme, and ties each label to its control: the control is named by its label (AccessKit's `labelled_by`), so the name isn't written twice, and clicking the label focuses or operates the control.
+- [ ] **Every input widget can be disabled.** Only buttons and segmented controls have `set_enabled`; text fields, sliders, dropdowns, spin boxes, list views, splitters and tab views don't, although DESIGN.md says how a disabled control looks. Add `enabled` to their builders and `enabled`/`set_enabled` to their handles, drawn with the disabled state and not focusable while disabled.
+- [ ] **A button role type.** `ButtonBuilder::role` takes any `VisualRole`, so `VisualRole::TRACK` compiles as a button's look, and nothing stops a delete button from being the default, or several buttons from being default (DESIGN.md, principle 9). Give buttons their own role type, limited to `button.*` roles (an app's `button.publish` too), and make the default button a property of the dialog or window that Enter triggers, rather than a look; a delete button can then be refused as the default. Do this before Phase 7's dialogs, which build on it.
+- [ ] **Check boxes get their own handle.** Every button kind's handle is a `WidgetId<Button>`, so `set_toggled` compiles on a push button and makes it a toggle button, which the design rules out, and check box handlers get an `EventContext<Button>`. Keep the kind in the handle (a `WidgetId<CheckBox>`, say), as `SegmentedControl<M>` and `ListView<T, M>` already do. Also make `Button::set_accessible_label` unable to remove a name the builder required (it takes `Option<String>` and is public).
+- [ ] **Setters for everything apps can read.** `DropdownButton` has `value` but no way to change the selection from code. `ScrollAreaBuilder::build` returns the frame's `NodeId`, so the `WidgetId<ScrollArea>` methods can't be reached. Add `set_value` (or `set_selected`) to dropdowns, and return a handle from the scroll area's builder that can scroll.
+- [ ] **Choices return the app's values.** `DropdownButton<T>` returns the app's own option type, but `SegmentedControl` returns an index, so the `settings` example maps it back (`TextSize::ALL[index]`). DESIGN.md treats the two as one choice, picked by the number of options, so switching between them should change one line rather than the handler. Make single-selection segmented controls generic over the option type, as dropdowns are.
+- [ ] **One way to give a number.** A `Slider` is a value from 0 to 1, with no range or step, so the `settings` example converts minutes to and from it; a `SpinBox` takes a `RangeInclusive<f64>`, a step and decimals; a `ProgressBar` is 0 to 1; a `Splitter`'s position is in logical pixels. Give sliders a range and a step like spin boxes (a slider of minutes should snap to whole minutes). App-facing setters should take logical units: `ScrollArea::scroll` and `set_scroll` are in physical pixels, and `set_scroll` takes a `vertical: bool` where an axis would be clearer.
+- [ ] **Smaller API cleanups.**
+  - `Label::set_text_and_color(text, Option<ColorRole>)`, where `None` means the default color: split it into `set_text` and `set_color`.
+  - Widgets have `create` shortcuts beside their builders (`Label::create`, `Button::create`, `Separator::create`), and `Gui::create_widget` and `create_node` are public, although builders are meant to be the one way to create a widget (ARCHITECTURE.md, Decision log), and `create_widget` skips surfaces and metric styles. Make the `Gui` methods crate-private, and either drop the shortcuts or record them as an accepted exception.
+  - Setters that take an index (`SegmentedControl::set_selected`, a dropdown's selected index) panic when it is out of range. Decide whether that is a construction bug, as tree corruption is, or should be ignored like a stale handle, and do the same everywhere.
+
+**Done when:** every item above is done, and the `settings` example has no literal lengths, writes each control's name once, and needs no conversions between the GUI's values and its own.
+
+---
+
 ## Phase 7: Desktop application features
 
 **Goal:** silica can build a complete small desktop application, not just a single window, and on Linux it feels native: menus and dropdowns extend past the window, and the clipboard, drag and drop, input methods and dialogs work the way the desktop expects.
@@ -376,7 +400,7 @@ Embedded hosts (a game) keep embedding `silica-gui` directly, as now.
 - [ ] Let `Gui` draw a popup on a surface of its own, without knowing what the surface is. Popups are nodes drawn above the root inside the GUI's area now. This needs:
   - a draw target per surface (the root, and each popup the host gave a surface), each prepared and rendered on its own;
   - input routed by surface, with positions relative to it;
-  - a placement request: when a popup opens, `Gui` asks the host to place it against an anchor rectangle, with the same constraints as `xdg_positioner` (flip, slide, resize). The host either gives it a surface and reports where it ended up and its size, or refuses, and then the popup is kept inside the GUI's area as now;
+  - a placement request: when a popup opens, `Gui` asks the host to place it against an anchor rectangle, with the same constraints as `xdg_positioner` (flip, slide, resize). The host either gives it a surface and reports where it ended up and its size, or refuses, and then the popup is kept inside the GUI's area as now. `Gui::add_popup` then takes the anchor instead of the absolute physical point it takes now, which is the one place apps can position something by coordinates (DESIGN.md, principle 4);
   - modal popups' grab handed to the host (an `xdg_popup` grab), and closing a popup when the host dismisses it (the compositor's `popup_done`).
 - [ ] Update the embedding contract (the `silica_gui` crate docs and ARCHITECTURE.md, Embedding). A host that never gives popups a surface, as embedded hosts and `silica-winit` don't, needs no changes.
 
@@ -412,7 +436,7 @@ Embedded hosts (a game) keep embedding `silica-gui` directly, as now.
 These go through the app API, so both backends have them, each in its own way.
 - [ ] Multiple windows, which can be sized to fit their content (as dialogs and small tool windows usually are) rather than given a size. Only in `silica-wayland`. Sizing to content needs `Gui` to measure its root for a given limit.
 - [ ] Menu bar and context menus: `xdg_popup`s that can extend past the window in `silica-wayland`, popups inside the window in `silica-winit`.
-- [ ] Modal dialogs: message box, confirmation (with the destructive action styled as `Delete`). Enter triggers the default button. In `silica-wayland`, a window of its own marked modal with `xdg-dialog-v1`; in `silica-winit`, a modal popup inside the window.
+- [ ] Modal dialogs: message box, confirmation (with the destructive action styled as `Delete`). Enter triggers the default button (the dialog property from Phase 6.5). Silica orders a dialog's buttons by the platform's convention (the confirming button last on GNOME and macOS, first on Windows), so apps don't. In `silica-wayland`, a window of its own marked modal with `xdg-dialog-v1`; in `silica-winit`, a modal popup inside the window.
 - [ ] Native file open and save dialogs: the FileChooser portal in `silica-wayland`, with the window exported through `xdg-foreign` as the dialog's parent; `rfd` in `silica-winit`.
 - [ ] Timers that widgets can ask for, through the host: the text field's caret blinks, and a spin box's buttons repeat while they are held. Calloop timers in `silica-wayland`, `ControlFlow::WaitUntil` in `silica-winit`.
 
@@ -461,6 +485,8 @@ Not scheduled into a phase; to be decided when it would help.
 - [ ] Tell input methods when a password field has the focus, with winit's `set_ime_purpose(ImePurpose::Password)`, so that they don't learn from or suggest what is typed. A widget needs a way to give the purpose of its text input (like `Widget::text_input_area`), which `silica-app` passes to winit.
 - [ ] A way to show a password field's text, such as a button beside it that reveals it. While it is revealed, assistive technology should see a `TextInput` rather than a `PasswordInput`.
 - [ ] Clear a password field's text from memory when it is replaced or the field is dropped (with `zeroize`, for example), rather than leaving it in freed `String`s; undo snapshots and the strings passed to handlers hold copies too.
+- [ ] State synchronization. Each handler updates the app's state and then every widget that shows it, by hand: in the `settings` example, every control's handler also sets the status label. That is the model of GTK and Qt, and it works, but it is the largest ergonomic cost compared with reactive Rust toolkits (iced, Xilem, Slint, Floem). Consider something small that fits the retained tree, such as a value in the app's state that several widgets observe, or record in the decision log why silica doesn't.
+- [ ] Keyboard mnemonics: Alt and an underlined letter activates a button, a menu or the control a label belongs to, as on Windows and Linux desktops. It needs the label association from Phase 6.5 and the menus from Phase 7, and the underline shown only while Alt is held.
 
 ## Non-goals
 

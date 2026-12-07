@@ -20,7 +20,7 @@ Silica's distinguishing trait is that it **enforces good UI practice**. Where th
 - Rich text editing beyond multi-line plain text with attributes.
 - Mobile platforms.
 - Imitating the native appearance of other toolkits (Windows, macOS, GTK). Silica themes can follow system preferences such as dark mode and the accent color, but silica draws its own widgets.
-- **The web, as a supported target.** However, the core crates (`silica-color`, `silica-layout`, `silica-wgpu`, `silica-gui`) are kept compatible with `wasm32-unknown-unknown`, and CI checks that they build for it. A web host is not provided. See the [decision log](ARCHITECTURE.md#decision-log) for what this costs.
+- **The web, as a supported target.** However, the core crates (`silica-color`, `silica-layout`, `silica-wgpu`, `silica-asset`, `silica-theme` without its `system` feature, and `silica-gui`) are kept compatible with `wasm32-unknown-unknown`, and CI checks that they build for it. A web host is not provided. See the [decision log](ARCHITECTURE.md#decision-log) for what this costs.
 
 ---
 

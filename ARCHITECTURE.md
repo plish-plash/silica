@@ -34,10 +34,8 @@ This document describes how silica's parts work: the crates, the core concepts, 
 
 > **Current state:** popups are always drawn inside the GUI's area; hosts can't give them surfaces yet (Phase 7).
 
-> **Current state:** Visual properties are still raw fields on `Style` (Phase 5).
-
 ### The `Widget` trait
-A widget implements four responsibilities. The contracts are part of the design.
+Four methods are the core of every widget, and their contracts are part of the design. Only `draw` is required; the others have defaults.
 
 Most methods get a **context** besides their own arguments: what the widget can see and do at that point (its area, the theme, the scale, and the requests it can make). New things reach widgets by being added to a context, without changing every widget's signature.
 
@@ -49,7 +47,13 @@ Most methods get a **context** besides their own arguments: what the widget can 
 - **`input(event, context)`:** called for every routed event, including events another widget has already consumed (so the widget can clear its hover state). Returns whether it consumed the event. See [Input](#input).
 - **`draw(context)`:** draws within the node's area, using theme roles.
 
-A widget also declares whether it can take focus and what it exposes to accessibility.
+The other methods are optional, each for one concern, and their defaults suit a widget that doesn't take part in it:
+
+- **Focus:** `focusable`, `focus_changed`, and how the theme shows the focus (`focus_role`, `focus_rect`, `shows_focus_for_descendants`). See [Input](#input).
+- **Scrolling:** `scroll_offset` for a widget that scrolls its children, `wheel`, and revealing a part of a widget (`reveal_rect`, `scroll_to_reveal`).
+- **Accessibility:** `accessibility` describes the widget, and `accessibility_action` performs what assistive technology asks.
+- **Text input:** `text_input_area`, for a widget that takes text, so that shortcuts stay out of typing and the host enables the input method.
+- **Others:** `cursor` chooses the pointer's cursor, and `theme_changed` tells a widget that keeps something from the theme (a label's font system) to take the new theme's.
 
 ### Style and layout
 - **Box model**, from the outside in: margin → border → padding → content.
@@ -71,8 +75,6 @@ A widget also declares whether it can take focus and what it exposes to accessib
 - **Content that doesn't fit:** children keep their measured size and overflow the parent's content box. The parent records this in its `Area`, the overflowing parts are clipped to the content box when drawing and for pointer input, and debug builds log a warning naming the parent.
 - **Visibility:** a node is `Visible`, `Hidden` (not shown, but keeps its space) or `Collapsed` (not shown, and takes no space and no gaps). A node is also hidden if it receives no more space than its box offsets.
 - **Surfaces:** a container's background and border come from a **surface role** (`panel`, `popup`, `field`, `track`), not from colors or widths set in code. `Style` has no colors and no border. The theme draws each surface as a nine-slice or a solid color, and `Gui` feeds the nine-slice's border (the part outside its middle, in whole logical pixels) into layout as the node's border, which `silica-layout` keeps on the `Node` rather than in its `Style`. Separators are widgets (DESIGN.md, Surfaces and borders).
-
-> **Current state:** tabs use a negative gap as a workaround.
 
 ### Units and scaling
 Layout runs in **integer physical pixels**.
@@ -129,12 +131,10 @@ The host converts platform events into silica input events and passes them to `G
 - Widgets choose the cursor shown over them (a text beam over text, a resize arrow over a splitter). The host applies it.
 - A second press of the same button close by, soon after the first, counts as a double click, and a third as a triple click.
 
-> **Current state:** the focus indicator is a ring around the widget in the theme's accent color, not the inner border that DESIGN.md describes, until themes have a focus visual (Phase 5).
-
 ### Events and callbacks
 Widgets don't call application code directly. They queue an event, and the host runs the queue after dispatch.
 
-- **Typed events.** An event handler has a parameter type known at compile time: `EventFn<P>`. A slider's handler receives an `f32`, a check box's receives a `bool`, and a dropdown's receives the app's own option type `T`. When an event is queued, the handler and its parameter are bound together, so there is no run-time downcast.
+- **Typed events.** An event handler has a parameter type known at compile time: `EventFn<P, W>`, where `W` is the type of the widget that raises it. A slider's handler receives an `f32`, a check box's receives a `bool`, and a dropdown's receives the app's own option type `T`. When an event is queued, the handler and its parameter are bound together, so there is no run-time downcast.
 - **The event context.** Each handler receives an `EventContext`, which provides:
   - `gui()`: mutable access to the `Gui`;
   - a typed handle to the widget that raised the event;
@@ -234,9 +234,11 @@ Silica can run inside a host that owns the window, such as a game engine. The re
 
 **Self-contained.** An embedded app takes nothing from the system. It uses a built-in theme or one it embeds, with bundled fonts, and builds `silica-theme` without the `system` feature, so silica can't read system theme directories, settings or fonts.
 
+**One thread.** `Gui` isn't `Send`: event handlers and the theme are shared with `Rc`, and widgets aren't required to be `Send`. A host keeps the GUI on one thread, usually the one that owns the window; an engine whose scheduler runs systems on several threads keeps it as a resource bound to the main thread (Bevy's non-`Send` resources, for example). Other threads reach the app by messages (`MessageSender`, Phase 7).
+
 The contract is documented in the `silica_gui` crate docs (Embedding). Both desktop backends are hosts that follow it, and so is the `embed` example in `silica-winit`, with its own winit loop, device and wgpu scene under a GUI overlay, so the contract is tested without the game.
 
-> **Current state:** there is no `system` feature yet (Phase 5), so silica never reads from the system. The `embed` example is in `silica-app`, which becomes `silica-winit` in Phase 7.
+> **Current state:** the `system` feature covers only system fonts; system themes and desktop preferences come in Phase 8. The `embed` example is in `silica-app`, which becomes `silica-winit` in Phase 7.
 
 ### Desktop backends
 Desktop apps are written against `silica-app` and run on one of two backends, which they pick when they start.
@@ -294,6 +296,7 @@ The step-by-step guide is the `custom_widget` example ([source](silica-app/examp
 | Access to the system (theme directories, settings, fonts) is behind a cargo feature and is never required. Built-in and embedded themes need nothing from the system. | Embedded apps such as games must be self-contained, and loading system fonts has caused games built with silica to be flagged by antivirus software on Windows. A cargo feature makes this a compile-time guarantee. |
 | Desktop apps are written against one app API (`silica-app`) with two backends: `silica-wayland`, a native Wayland backend, and `silica-winit`, a simple cross-platform one. Neither has a trait for apps that take over the render loop: hosts that own the loop embed `silica-gui` directly. | winit can't make a native Wayland app: it has no `xdg_popup` and a Wayland client can't place its own windows, so menus can't extend past the window; it can't start drags or import another app's window (`xdg-foreign`); and arboard's Wayland clipboard uses data-control, a privileged protocol some compositors lack. A Wayland backend also gives panels and lock screens their layer-shell and session-lock surfaces. Keeping winit for simple cross-platform apps, with no platform-specific code, avoids reimplementing every platform; one API means apps aren't tied to a backend, and the game engine still embeds `silica-gui` with its own windowing. Replaces the earlier decision that the desktop host is a single winit app layer. |
 | Colors are linear. Desktop apps render to an sRGB surface, so the GPU encodes colors and blends linearly. On a host's target that isn't sRGB, silica encodes colors itself, and blending happens in gamma space. | Linear blending is correct, and an sRGB surface gets it for free. A host's target is the host's choice; matching it keeps the GUI's colors right and its blending consistent with the host's own drawing. Float (HDR) targets are taken to be linear. glyphon's color modes follow the same rule: they only decide whether the text color is converted to linear, which a render test confirmed. |
+| `Gui` is single-threaded (not `Send`), at least for now. | A UI runs on one thread on every desktop platform, and `Rc` handlers, an `Rc` theme and widgets without a `Send` bound keep the API simple, including for custom widgets. Threads talk to the app by messages instead. The cost falls on engines with multithreaded schedulers, which keep the GUI on the main thread. |
 | Rendering borrows the host's device and is split into prepare and render. | Hosts (games especially) own the device and the frame. This is the usual wgpu integration pattern. |
 | The web isn't a supported target, but the core crates stay wasm-compatible. | The core crates already build for `wasm32-unknown-unknown`, and CI checks that they keep doing so. Keeping them that way should cost only that check and a memory asset source. Supporting the web would also need a web host (canvas, async startup) and fetch-based asset loading, which are out of scope for now. |
 | Theme images are templates, painted when drawn in the colors each look lists. | Visuals can be recolored without new images, and every visual from one template has the same shape. |

@@ -260,9 +260,8 @@ impl Widget for Separator {
     }
 }
 
-/// An icon from the theme, drawn in the foreground color at its own size in the middle of its node: decoration inside
-/// another widget, such as a dropdown's arrow, hidden from assistive technology. Phase 6's icon widget will be the
-/// public way to show icons.
+/// A visual from the theme, drawn at its own size in the middle of its node: decoration inside another widget, such as
+/// a dropdown's arrow, hidden from assistive technology. Apps show the theme's icons with [`Icon`].
 pub(crate) struct ThemeIcon(pub(crate) VisualRole);
 
 impl Widget for ThemeIcon {
