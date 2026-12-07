@@ -128,11 +128,18 @@ pub trait Widget: Upcast + 'static {
     }
     /// For a widget that takes text input (a text field), where the caret is, in the same coordinates as `area`;
     /// `None` for every other widget. While a widget that takes text has the focus, keys without Ctrl, Alt or the logo
-    /// key don't trigger shortcuts, and the host enables the input method (see [`Gui::text_input_area`]).
+    /// key don't trigger shortcuts, and the host enables the input method (see [`Gui::text_input`]).
     ///
     /// The default is `None`.
     fn text_input_area(&self, area: &Area) -> Option<PhysicalRect> {
         None
+    }
+    /// For a widget that takes text input, what kind of text it is, which the host tells the input method (see
+    /// [`Gui::text_input`]). Only asked while [`text_input_area`](Self::text_input_area) is `Some`.
+    ///
+    /// The default is [`InputPurpose::Normal`].
+    fn text_input_purpose(&self) -> InputPurpose {
+        InputPurpose::Normal
     }
     /// Called when the widget gains (`true`) or loses (`false`) keyboard focus. A redraw follows. Events queued on
     /// `context`, such as a field committing its text when it loses the focus, run with the next events the host runs

@@ -22,6 +22,7 @@ slotmap.workspace = true
 unicode-segmentation.workspace = true
 web-time.workspace = true
 zeno = { workspace = true, features = ["std", "eval"] }
+zeroize = { workspace = true, features = ["alloc"] }
 
 [features]
 # Lets the host load system fonts (`SystemFonts`). See the `system` feature of silica-theme.

@@ -6,6 +6,7 @@ use parley::{
     StyleProperty,
 };
 use silica_theme::TextBrush;
+use zeroize::Zeroizing;
 
 use crate::*;
 
@@ -28,23 +29,61 @@ use crate::*;
 /// The type parameter is what kind of field it builds: [`PlainText`] from [`TextField::builder`], or [`Password`] from
 /// [`TextField::password_builder`], which can't be multi-line.
 #[must_use]
-pub struct TextFieldBuilder<K = PlainText> {
+pub struct TextFieldBuilder<K: TextKind = PlainText> {
     node: NodeBuilder,
     name: String,
-    text: String,
+    text: Zeroizing<String>,
     rows: Option<u32>,
-    on_submit: Option<EventFn<String, TextField>>,
-    on_focus_lost: Option<EventFn<String, TextField>>,
+    on_submit: Option<EventFn<K::Text, TextField<K>>>,
+    on_focus_lost: Option<EventFn<K::Text, TextField<K>>>,
     kind: PhantomData<K>,
 }
 
-/// A [`TextFieldBuilder`] for a field that shows its text, single-line or multi-line.
+/// A [`TextField`] that shows its text, single-line or multi-line.
 pub struct PlainText;
-/// A [`TextFieldBuilder`] for a password field: single-line, showing a mask character for each character of its
-/// text, and not letting its text be copied or cut.
+/// A [`TextField`] for a password: single-line, showing a mask character for each character of its text, and not
+/// letting its text be copied or cut.
+///
+/// Its text is cleared from memory when it is replaced, and when the field is deleted, as are the copies it keeps for
+/// undo. The copies it gives the app, in its handlers and from [`text`](WidgetId::<TextField<Password>>::text), are
+/// [`Zeroizing`], so they are cleared when the app drops them.
 pub struct Password;
 
-impl<K> TextFieldBuilder<K> {
+mod sealed {
+    pub trait Sealed {}
+    impl Sealed for super::PlainText {}
+    impl Sealed for super::Password {}
+}
+
+/// The kind of a [`TextField`]: [`PlainText`] or [`Password`].
+pub trait TextKind: sealed::Sealed + 'static {
+    /// How the field gives its text to the app: a `String`, or for a password, a [`Zeroizing<String>`], which clears
+    /// its text from memory when it is dropped.
+    type Text: 'static;
+    /// Whether the field is a password field.
+    #[doc(hidden)]
+    const PASSWORD: bool;
+    /// The field's text as the app gets it.
+    #[doc(hidden)]
+    fn app_text(text: Zeroizing<String>) -> Self::Text;
+}
+impl TextKind for PlainText {
+    type Text = String;
+    const PASSWORD: bool = false;
+    fn app_text(mut text: Zeroizing<String>) -> String {
+        // The text isn't secret: hand over the buffer itself.
+        std::mem::take(&mut *text)
+    }
+}
+impl TextKind for Password {
+    type Text = Zeroizing<String>;
+    const PASSWORD: bool = true;
+    fn app_text(text: Zeroizing<String>) -> Zeroizing<String> {
+        text
+    }
+}
+
+impl<K: TextKind> TextFieldBuilder<K> {
     fn new(name: &str) -> Self {
         TextFieldBuilder {
             node: Gui::node_builder()
@@ -55,7 +94,7 @@ impl<K> TextFieldBuilder<K> {
                     ..Default::default()
                 }),
             name: name.to_string(),
-            text: String::new(),
+            text: Zeroizing::default(),
             rows: None,
             on_submit: None,
             on_focus_lost: None,
@@ -64,27 +103,27 @@ impl<K> TextFieldBuilder<K> {
     }
     /// Sets the text the field starts with.
     pub fn text(mut self, text: &str) -> Self {
-        self.text = text.to_string();
+        self.text = Zeroizing::new(text.to_string());
         self
     }
     /// For a single-line field, calls `on_submit` with the text when Enter is pressed. Without it, Enter isn't used
     /// by the field.
     pub fn on_submit<F>(mut self, on_submit: F) -> Self
     where
-        F: Fn(EventContext<TextField>, String) + 'static,
+        F: Fn(EventContext<TextField<K>>, K::Text) + 'static,
     {
         self.on_submit = Some(EventFn::new(on_submit));
         self
     }
-    fn build_field<F>(self, gui: &mut Gui, password: bool, on_changed: F) -> WidgetId<TextField>
+    fn build_field<F>(self, gui: &mut Gui, on_changed: F) -> WidgetId<TextField<K>>
     where
-        F: Fn(EventContext<TextField>, String) + 'static,
+        F: Fn(EventContext<TextField<K>>, K::Text) + 'static,
     {
         let mut field = TextField::new(gui.font_system(), self.rows, on_changed);
         field.on_submit = self.on_submit;
         field.on_focus_lost = self.on_focus_lost;
-        if password {
-            field.secret = Some(String::new());
+        if K::PASSWORD {
+            field.secret = Some(Zeroizing::default());
         }
         field.set_text(&self.text);
         self.node.name(&self.name).build_widget(gui, field)
@@ -122,30 +161,32 @@ impl TextFieldBuilder<PlainText> {
     where
         F: Fn(EventContext<TextField>, String) + 'static,
     {
-        self.build_field(gui, false, on_changed)
+        self.build_field(gui, on_changed)
     }
 }
 
 impl TextFieldBuilder<Password> {
-    /// Creates the password field, which calls `on_changed` with the new text whenever the user changes it.
-    pub fn build<F>(self, gui: &mut Gui, on_changed: F) -> WidgetId<TextField>
+    /// Creates the password field, which calls `on_changed` with the new text whenever the user changes it. The text is
+    /// [`Zeroizing`]: it is cleared from memory when the handler drops it, unless the handler copies it.
+    pub fn build<F>(self, gui: &mut Gui, on_changed: F) -> WidgetId<TextField<Password>>
     where
-        F: Fn(EventContext<TextField>, String) + 'static,
+        F: Fn(EventContext<TextField<Password>>, Zeroizing<String>) + 'static,
     {
-        self.build_field(gui, true, on_changed)
+        self.build_field(gui, on_changed)
     }
 }
 
-impl<K> Builder for TextFieldBuilder<K> {
+impl<K: TextKind> Builder for TextFieldBuilder<K> {
     fn node_builder(&mut self) -> &mut NodeBuilder {
         &mut self.node
     }
 }
 
-/// The text and selection of a field, kept for undo. The selection is in bytes of the text as shown.
+/// The text and selection of a field, kept for undo. The selection is in bytes of the text as shown. The text is
+/// cleared from memory when the snapshot is dropped, since a password field's is a password.
 #[derive(Clone)]
 struct Snapshot {
-    text: String,
+    text: Zeroizing<String>,
     anchor: usize,
     focus: usize,
 }
@@ -231,10 +272,15 @@ fn drive<R>(
 /// A password field, from [`TextField::password_builder`], shows a mask character (•) for each character, and its
 /// text can't be copied or cut, only replaced. Its text is one word: Ctrl+Backspace deletes everything before the caret
 /// and a double-click selects everything, which doesn't give away where the words are. Screen readers see it as a
-/// password input, with the mask characters as its value.
+/// password input, with the mask characters as its value. Input methods are told that it takes a password
+/// ([`InputPurpose::Password`]), so that they don't learn from or suggest what is typed, and its text is cleared from
+/// memory when it is no longer needed (see [`Password`]).
+///
+/// The type parameter is the kind of field, as on [`TextFieldBuilder`]: a plain field is a `TextField`, and a password
+/// field a `TextField<Password>`, which gives the app its text as a [`Zeroizing<String>`].
 ///
 /// The caret doesn't blink yet: hosts have no timers (ROADMAP Phase 4.6).
-pub struct TextField {
+pub struct TextField<K: TextKind = PlainText> {
     /// The minimum number of lines of a multi-line field, or `None` for a single-line field.
     rows: Option<u32>,
     font_system: FontSystem,
@@ -255,21 +301,19 @@ pub struct TextField {
     undo: Vec<Snapshot>,
     redo: Vec<Snapshot>,
     last_edit: Option<EditKind>,
-    on_changed: EventFn<String, TextField>,
-    on_submit: Option<EventFn<String, TextField>>,
+    on_changed: EventFn<K::Text, TextField<K>>,
+    on_submit: Option<EventFn<K::Text, TextField<K>>>,
     /// Called with the text when the field loses keyboard focus, for a widget built on it.
-    on_focus_lost: Option<EventFn<String, TextField>>,
+    on_focus_lost: Option<EventFn<K::Text, TextField<K>>>,
     /// A password field's text. The editor then holds a mask character for each of its characters, so that editing
-    /// works on the editor as usual, and every change to the text is made to both.
-    secret: Option<String>,
-    copy: EventFn<String, TextField>,
-    paste: EventFn<(), TextField>,
+    /// works on the editor as usual, and every change to the text is made to both. Each change replaces it with a new
+    /// string, so that the old one is cleared rather than left behind by a reallocation.
+    secret: Option<Zeroizing<String>>,
+    copy: EventFn<String, TextField<K>>,
+    paste: EventFn<(), TextField<K>>,
 }
 
 impl TextField {
-    /// How many edits can be undone.
-    const UNDO_LIMIT: usize = 100;
-
     /// A builder for an empty single-line text field named `name`, which is what assistive technology reads for it,
     /// usually the same as the text next to it.
     pub fn builder(name: &str) -> TextFieldBuilder {
@@ -280,12 +324,17 @@ impl TextField {
     pub fn password_builder(name: &str) -> TextFieldBuilder<Password> {
         TextFieldBuilder::new(name)
     }
+}
+impl<K: TextKind> TextField<K> {
+    /// How many edits can be undone.
+    const UNDO_LIMIT: usize = 100;
+
     /// A text field widget. `rows` makes it multi-line, with at least that many lines.
     fn new<F>(font_system: &FontSystem, rows: Option<u32>, on_changed: F) -> Self
     where
-        F: Fn(EventContext<TextField>, String) + 'static,
+        F: Fn(EventContext<TextField<K>>, K::Text) + 'static,
     {
-        let paste = EventFn::new(|mut context: EventContext<TextField>, ()| {
+        let paste = EventFn::new(|mut context: EventContext<TextField<K>>, ()| {
             let id = context.widget();
             let gui = context.gui();
             let Some(text) = gui.clipboard().text() else {
@@ -356,11 +405,15 @@ impl TextField {
         self.editor.try_layout()
     }
     /// The text, without the text an input method is composing. Lines are separated by newlines.
-    pub fn text(&self) -> String {
-        if let Some(secret) = &self.secret {
-            return secret.clone();
+    pub fn text(&self) -> K::Text {
+        K::app_text(self.current_text())
+    }
+    /// The text, without the text an input method is composing, cleared from memory when it is dropped.
+    fn current_text(&self) -> Zeroizing<String> {
+        match &self.secret {
+            Some(secret) => Zeroizing::new(secret.as_str().to_string()),
+            None => Zeroizing::new(self.editor.text().to_string()),
         }
-        self.editor.text().to_string()
     }
     /// Replaces the text, puts the caret at its end, and forgets the undo history. The handler isn't called. A
     /// single-line field turns line breaks into spaces.
@@ -373,18 +426,19 @@ impl TextField {
         self.scroll_x = 0.0;
     }
     /// The text a single-line field can hold: line breaks become spaces.
-    fn clean(&self, text: &str) -> String {
-        if self.multi_line() {
+    fn clean(&self, text: &str) -> Zeroizing<String> {
+        Zeroizing::new(if self.multi_line() {
             text.replace("\r\n", "\n")
         } else {
             text.replace("\r\n", " ").replace(['\n', '\r'], " ")
-        }
+        })
     }
     /// Replaces the editor's text with `text` (masked in a password field), ending any composition.
     fn set_editor_text(&mut self, text: &str) {
         let shown = match &mut self.secret {
             Some(secret) => {
-                *secret = text.to_string();
+                // The old text is cleared as it is dropped.
+                *secret = Zeroizing::new(text.to_string());
                 masked(text)
             }
             None => text.to_string(),
@@ -411,8 +465,14 @@ impl TextField {
     /// Replaces the selection with `text` (masked in a password field, whose text changes the same way).
     fn replace_selection(&mut self, text: &str) {
         if let Some(secret) = &mut self.secret {
-            let range = self.editor.raw_selection().text_range();
-            secret.replace_range(secret_range(secret, range), text);
+            // A new string of the right capacity, rather than an edit in place, which could reallocate and leave the
+            // old buffer behind uncleared.
+            let range = secret_range(secret, self.editor.raw_selection().text_range());
+            let mut replaced = Zeroizing::new(String::with_capacity(secret.len() - range.len() + text.len()));
+            replaced.push_str(&secret[..range.start]);
+            replaced.push_str(text);
+            replaced.push_str(&secret[range.end..]);
+            *secret = replaced;
         }
         let shown = self.shown(text);
         self.drive(|driver| driver.insert_or_replace_selection(&shown));
@@ -420,7 +480,7 @@ impl TextField {
     fn snapshot(&self) -> Snapshot {
         let (anchor, focus) = self.selection();
         Snapshot {
-            text: self.text(),
+            text: self.current_text(),
             anchor,
             focus,
         }
@@ -478,7 +538,7 @@ impl TextField {
     }
     /// Deletes the selection, or what `deletion` deletes from the caret, as an edit of `kind`.
     fn delete(&mut self, deletion: Deletion, kind: EditKind) -> Outcome {
-        let before = self.text();
+        let before = self.current_text();
         self.begin_edit(kind);
         if !self.has_selection() {
             if self.secret.is_some() {
@@ -506,7 +566,7 @@ impl TextField {
         }
         Outcome {
             consumed: true,
-            changed: self.text() != before,
+            changed: self.current_text() != before,
         }
     }
     fn select_all(&mut self) {
@@ -774,7 +834,7 @@ struct TextRun {
     height: f32,
 }
 
-impl TextField {
+impl<K: TextKind> TextField<K> {
     /// The text as shown, as runs, one for each line, covering all of the text in order.
     fn text_runs(&self) -> Vec<TextRun> {
         use unicode_segmentation::UnicodeSegmentation;
@@ -879,7 +939,7 @@ fn typing_key(key: Key) -> bool {
     )
 }
 
-impl Widget for TextField {
+impl<K: TextKind> Widget for TextField<K> {
     fn theme_changed(&mut self, theme: &Theme) {
         // Lay the text out again, with the new theme's fonts and font sizes, keeping the caret and selection.
         self.font_system = theme.font_system().clone();
@@ -1040,6 +1100,13 @@ impl Widget for TextField {
             self.last_edit = None;
         }
     }
+    fn text_input_purpose(&self) -> InputPurpose {
+        if K::PASSWORD {
+            InputPurpose::Password
+        } else {
+            InputPurpose::Normal
+        }
+    }
     fn text_input_area(&self, area: &Area) -> Option<PhysicalRect> {
         Some(self.caret_rect(area))
     }
@@ -1077,7 +1144,7 @@ impl Widget for TextField {
             Role::TextInput
         });
         // A password field's value is its mask, as is the text in its runs.
-        node.set_value(self.shown(&self.text()));
+        node.set_value(self.shown(&self.current_text()));
         node.add_action(AccessAction::SetValue);
         node.add_action(AccessAction::SetTextSelection);
         // One text run per line as shown, so that screen readers can read by character, word and line, and follow the
@@ -1155,10 +1222,11 @@ impl Widget for TextField {
         }
     }
 }
-impl WidgetId<TextField> {
+impl<K: TextKind> WidgetId<TextField<K>> {
     /// The text. Empty if the field has been deleted.
-    pub fn text(&self, gui: &Gui) -> String {
-        gui.get_widget(*self).map(|field| field.text()).unwrap_or_default()
+    pub fn text(&self, gui: &Gui) -> K::Text {
+        gui.get_widget(*self)
+            .map_or_else(|| K::app_text(Zeroizing::default()), |field| field.text())
     }
     /// Replaces the text, puts the caret at its end, and forgets the undo history, without calling the handler. Does
     /// nothing if the field has been deleted.

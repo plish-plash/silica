@@ -94,9 +94,9 @@
 //! **On each frame**, the host calls [`Gui::prepare`] before beginning its render pass (it lays out the GUI and
 //! uploads what it draws), draws its scene, then calls [`Gui::render`] in the same pass, so the GUI is drawn on top.
 //!
-//! **Optionally**, the host applies [`Gui::cursor`], enables its input method while [`Gui::text_input_area`] is
-//! `Some`, installs a system clipboard ([`Gui::set_clipboard`]; the default is private to the GUI), and gives
-//! [`Gui::accessibility_tree`] to AccessKit.
+//! **Optionally**, the host applies [`Gui::cursor`], enables its input method while [`Gui::text_input`] is `Some`
+//! (telling it the caret's area and whether a password is typed), installs a system clipboard ([`Gui::set_clipboard`];
+//! the default is private to the GUI), and gives [`Gui::accessibility_tree`] to AccessKit.
 //!
 //! **Self-contained.** An embedded app takes nothing from the system: with a built-in or embedded theme and its
 //! bundled fonts, silica reads no files, settings or fonts of the system. Leave the `system` feature off, so that
@@ -139,6 +139,9 @@ pub use silica_theme::{
 pub use silica_wgpu::draw::Sides;
 use silica_wgpu::{Gpu, Texture, wgpu};
 use slotmap::{SecondaryMap, SlotMap, new_key_type};
+/// A value cleared from memory when it is dropped, such as the text a password field gives the app
+/// ([`TextField<Password>`]).
+pub use zeroize::Zeroizing;
 
 pub(crate) use crate::events::CurrentWidget;
 use crate::render::{GuiRenderer, ScrollRegion};

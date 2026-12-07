@@ -47,6 +47,25 @@ pub enum PointerButton {
     Other,
 }
 
+/// What kind of text a widget takes, for the platform's input method (IME).
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum InputPurpose {
+    /// Ordinary text.
+    #[default]
+    Normal,
+    /// A password: the input method shouldn't learn from it, suggest words or show what is typed.
+    Password,
+}
+
+/// Where and what the focused widget takes as text input. See [`Gui::text_input`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TextInput {
+    /// The caret, in the coordinates of [`Gui::set_area`], with scrolling applied.
+    pub area: PhysicalRect,
+    /// What kind of text it is.
+    pub purpose: InputPurpose,
+}
+
 /// How far the mouse wheel or touchpad scrolled. Positive values move the content right and down, toward its start,
 /// as turning the wheel away from you does.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -740,16 +759,21 @@ impl Gui {
             .and_then(|node| Some(node.widget.as_ref()?.text_input_area(&node.area).is_some()))
             .unwrap_or(false)
     }
-    /// Where the focused widget takes text input: the caret, in the coordinates of [`set_area`](Self::set_area), with
-    /// scrolling applied. `None` if the focused widget doesn't take text, or nothing has the focus.
+    /// Where and what the focused widget takes as text input: the caret, in the coordinates of
+    /// [`set_area`](Self::set_area), with scrolling applied, and the kind of text. `None` if the focused widget doesn't
+    /// take text, or nothing has the focus.
     ///
-    /// Hosts enable the platform's input method (IME) while this is `Some`, and tell it this area, so that its
-    /// candidate window appears next to the caret.
-    pub fn text_input_area(&self) -> Option<PhysicalRect> {
+    /// Hosts enable the platform's input method (IME) while this is `Some`, tell it the area, so that its candidate
+    /// window appears next to the caret, and tell it the purpose, so that it doesn't learn from or suggest a password.
+    pub fn text_input(&self) -> Option<TextInput> {
         let id = self.focused.filter(|id| self.is_shown(*id))?;
         let node = self.nodes.get(id)?;
-        let rect = node.widget.as_ref()?.text_input_area(&node.area)?;
-        Some(rect.translate(self.region_of(id).offset))
+        let widget = node.widget.as_ref()?;
+        let rect = widget.text_input_area(&node.area)?;
+        Some(TextInput {
+            area: rect.translate(self.region_of(id).offset),
+            purpose: widget.text_input_purpose(),
+        })
     }
     pub(crate) fn is_focusable(&self, id: NodeId) -> bool {
         self.nodes

@@ -3,7 +3,8 @@
 use std::sync::Arc;
 
 use silica_gui::{
-    CursorIcon, EventExecutor, Gui, NodeId, PhysicalPoint, PhysicalRect, Themes, Variant, render::GuiResources,
+    CursorIcon, EventExecutor, Gui, InputPurpose, NodeId, PhysicalPoint, PhysicalRect, TextInput, Themes, Variant,
+    render::GuiResources,
 };
 use silica_wgpu::{TargetSize, wgpu};
 use winit::{
@@ -12,7 +13,7 @@ use winit::{
     event::WindowEvent,
     event_loop::{ActiveEventLoop, EventLoopProxy},
     keyboard::ModifiersState,
-    window::{Window, WindowAttributes, WindowId},
+    window::{ImePurpose, Window, WindowAttributes, WindowId},
 };
 
 use crate::{SystemClipboard, input_events, surface::Surface, winit_cursor};
@@ -59,8 +60,8 @@ struct App<A> {
     accessibility: accesskit_winit::Adapter,
     window: Arc<Window>,
     cursor: CursorIcon,
-    /// The text input area last given to the platform's input method, while it is enabled.
-    ime_area: Option<PhysicalRect>,
+    /// The text input last given to the platform's input method, while it is enabled.
+    ime: Option<TextInput>,
 }
 
 impl<A: 'static> App<A> {
@@ -97,7 +98,7 @@ impl<A: 'static> App<A> {
             accessibility,
             window,
             cursor: CursorIcon::Default,
-            ime_area: None,
+            ime: None,
         };
         // Some platforms never send an initial `Resized` (X11 without a window manager, for example), so the initial
         // size is applied here.
@@ -128,15 +129,23 @@ impl<A: 'static> App<A> {
             Request::None
         }
     }
-    /// Enables the platform's input method while a text field has the focus, and tells it where the caret is.
+    /// Enables the platform's input method while a text field has the focus, and tells it where the caret is and
+    /// whether a password is typed.
     fn update_ime(&mut self) {
-        let area = self.gui.text_input_area();
-        if area == self.ime_area {
+        let input = self.gui.text_input();
+        if input == self.ime {
             return;
         }
-        match area {
-            Some(area) => {
-                if self.ime_area.is_none() {
+        match input {
+            Some(TextInput { area, purpose }) => {
+                // The purpose first, so that an input method enabled for a password starts in that mode.
+                if self.ime.map(|ime| ime.purpose) != Some(purpose) {
+                    self.window.set_ime_purpose(match purpose {
+                        InputPurpose::Normal => ImePurpose::Normal,
+                        InputPurpose::Password => ImePurpose::Password,
+                    });
+                }
+                if self.ime.is_none() {
                     self.window.set_ime_allowed(true);
                 }
                 self.window.set_ime_cursor_area(
@@ -146,7 +155,7 @@ impl<A: 'static> App<A> {
             }
             None => self.window.set_ime_allowed(false),
         }
-        self.ime_area = area;
+        self.ime = input;
     }
     /// Draws a frame and presents it, then gives assistive technology the new tree.
     fn render(&mut self) -> Request {

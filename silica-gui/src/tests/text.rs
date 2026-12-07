@@ -31,14 +31,14 @@ fn field_gui(gui: &mut Gui, builder: TextFieldBuilder) -> (WidgetId<TextField>, 
 }
 
 /// A focused password field in a laid-out GUI.
-fn password_gui(gui: &mut Gui, text: &str) -> WidgetId<TextField> {
+fn password_gui(gui: &mut Gui, text: &str) -> WidgetId<TextField<Password>> {
     let field = TextField::password_builder("Password").text(text).build(gui, |_, _| {});
     show_focused(gui, field);
     field
 }
 
 /// `field` alone in a laid-out GUI, with the focus.
-fn show_focused(gui: &mut Gui, field: WidgetId<TextField>) {
+fn show_focused(gui: &mut Gui, field: impl Into<NodeId> + Copy) {
     let root = Gui::node_builder()
         .modify_style(|style| {
             style.direction = Direction::Column;
@@ -183,7 +183,7 @@ fn preedit_is_shown_but_not_part_of_the_text() {
 }
 
 /// What a field shows, which for a password field is its mask: the value assistive technology reads.
-fn shown(gui: &Gui, field: WidgetId<TextField>) -> String {
+fn shown(gui: &Gui, field: impl Into<NodeId>) -> String {
     let update = gui.accessibility_tree();
     let id = crate::accessibility::access_id(field.into());
     let node = &update.nodes.iter().find(|(node, _)| *node == id).unwrap().1;
@@ -201,18 +201,18 @@ fn password_fields_mask_their_text() {
     }
     send(&mut gui, tap(Key::Backspace));
     type_chars(&mut gui, "W");
-    assert_eq!(field.text(&gui), "pässWörd");
+    assert_eq!(*field.text(&gui), "pässWörd");
     send(&mut gui, key(Modifiers::SHIFT, Key::Home));
     type_chars(&mut gui, "ñ");
     // Shift+Home selected from after the W.
-    assert_eq!(field.text(&gui), "ñörd");
+    assert_eq!(*field.text(&gui), "ñörd");
     assert_eq!(shown(&gui, field), "••••");
     send(&mut gui, key(Modifiers::COMMAND, Key::Z));
-    assert_eq!(field.text(&gui), "pässWörd");
+    assert_eq!(*field.text(&gui), "pässWörd");
     // The mask is one word, so deleting a word deletes everything before the caret.
     send(&mut gui, key(Modifiers::COMMAND, Key::End));
     send(&mut gui, key(Modifiers::WORD, Key::Backspace));
-    assert_eq!(field.text(&gui), "");
+    assert_eq!(*field.text(&gui), "");
 }
 
 #[test]
@@ -223,11 +223,11 @@ fn password_fields_cant_be_copied() {
     send(&mut gui, key(Modifiers::COMMAND, Key::C));
     send(&mut gui, key(Modifiers::COMMAND, Key::X));
     assert_eq!(gui.clipboard().text(), None);
-    assert_eq!(field.text(&gui), "secret");
+    assert_eq!(*field.text(&gui), "secret");
     // Pasting still works, replacing the selection.
     gui.clipboard().set_text("pasted");
     send(&mut gui, key(Modifiers::COMMAND, Key::V));
-    assert_eq!(field.text(&gui), "pasted");
+    assert_eq!(*field.text(&gui), "pasted");
 }
 
 #[test]
@@ -248,7 +248,7 @@ fn password_fields_mask_preedits() {
         .iter()
         .find(|(_, node)| node.role() == crate::accessibility::accesskit::Role::TextRun);
     assert_eq!(run.unwrap().1.value(), Some("•••"));
-    assert_eq!(field.text(&gui), "a");
+    assert_eq!(*field.text(&gui), "a");
     send(
         &mut gui,
         InputEvent::Preedit {
@@ -257,7 +257,7 @@ fn password_fields_mask_preedits() {
         },
     );
     send(&mut gui, typed("你"));
-    assert_eq!(field.text(&gui), "a你");
+    assert_eq!(*field.text(&gui), "a你");
 }
 
 #[test]
@@ -311,13 +311,18 @@ fn typing_doesnt_trigger_plain_shortcuts() {
 }
 
 #[test]
-fn text_input_area_follows_the_focus() {
+fn text_input_follows_the_focus() {
     let mut gui = test_gui();
     let (field, _) = field_gui(&mut gui, TextField::builder("Name"));
-    let area = gui.text_input_area().unwrap();
-    assert!(gui.get_area(field).unwrap().background_rect.contains(area.origin));
+    let input = gui.text_input().unwrap();
+    assert!(gui.get_area(field).unwrap().background_rect.contains(input.area.origin));
+    assert_eq!(input.purpose, InputPurpose::Normal);
     gui.clear_focus();
-    assert_eq!(gui.text_input_area(), None);
+    assert_eq!(gui.text_input(), None);
+    // Input methods are told when a password is typed.
+    let password = password_gui(&mut gui, "");
+    assert_eq!(gui.focused(), Some(password.into()));
+    assert_eq!(gui.text_input().unwrap().purpose, InputPurpose::Password);
 }
 
 #[test]
