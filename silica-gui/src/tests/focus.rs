@@ -42,7 +42,7 @@ fn tab_moves_focus_in_tree_order() {
     let (b, _) = counting_button(&mut gui, "B");
     let (c, _) = counting_button(&mut gui, "C");
     let label = Label::create(&mut gui, "Not focusable");
-    b.set_enabled(&mut gui, false);
+    gui.set_enabled(b, false);
     column(&mut gui, &[a.into(), b.into(), label.into(), c.into()]);
     assert_eq!(focused(&gui), None);
 

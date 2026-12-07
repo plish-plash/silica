@@ -202,6 +202,11 @@ impl Gui {
                 children: Vec::new(),
             };
             widget.accessibility(&mut access, &mut context);
+            // A disabled widget can't be operated, so it offers no actions, whatever it declared.
+            if !self.enabled(id) {
+                access.set_disabled();
+                access.clear_actions();
+            }
             for (child_id, child) in context.children {
                 access.push_child(child_id);
                 nodes.push((child_id, child));
@@ -227,12 +232,14 @@ impl Gui {
     /// [`EventExecutor::execute`], as for input.
     ///
     /// [`Focus`](Action::Focus) focuses a focusable widget; other actions go to the widget (see
-    /// [`Widget::accessibility_action`]). Requests for nodes that no longer exist are ignored.
+    /// [`Widget::accessibility_action`]). Requests for nodes that no longer exist, or are disabled, are ignored.
     pub fn handle_accessibility_action(&mut self, request: &ActionRequest) -> EventExecutor {
         let id = node_id(request.target_node);
         let mut executor = EventExecutor::new();
         let focus_within = self.focus_ancestors().contains(&id);
-        if request.action == Action::Focus {
+        if !self.enabled(id) {
+            // Disabled widgets offer no actions; a request may still arrive from an older tree.
+        } else if request.action == Action::Focus {
             self.set_focus(id);
         } else if let Some(node) = self.nodes.get_mut(id)
             && let Some(widget) = node.widget.as_mut()

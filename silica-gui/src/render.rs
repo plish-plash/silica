@@ -393,6 +393,9 @@ pub struct GuiRenderer<'a> {
     pub(crate) theme: Rc<Theme>,
     /// The color of text and icons, which widgets set for what they draw on (see [`DrawContext`](crate::DrawContext)).
     pub(crate) foreground: Rgba,
+    /// Whether the node being drawn is disabled, itself or by an ancestor. Visuals are then drawn in their disabled
+    /// state.
+    pub(crate) disabled: bool,
     pub(crate) theme_texture: wgpu::BindGroup,
     pub(crate) gpu: Gpu<'a>,
     pub(crate) resources: &'a mut GuiResources,
@@ -419,6 +422,7 @@ impl<'a> GuiRenderer<'a> {
         GuiRenderer {
             theme,
             foreground,
+            disabled: false,
             theme_texture,
             gpu,
             resources,

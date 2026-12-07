@@ -123,7 +123,7 @@ Depth is a convention for how the edges of things are drawn. It suggests a sligh
 ### States
 - **Hover** lightens a control's fill.
 - **Pressing** sinks a raised control to inset.
-- **Disabled** controls are flat, and their labels are dimmed.
+- **Disabled** controls are flat, and their labels are dimmed. Any node can be disabled, with everything inside it, so a group of settings that only applies while a check box is on is disabled as one.
 - **Toggled on** is never shown by staying pressed, since a control that looks pressed looks like it is being pressed. A check box shows a check mark, a selected segment of a segmented control has the selection color, and the active tab joins its panel. There are no toggle buttons or radio buttons: a setting that is on or off is a check box, a choice of a few options is a segmented control, and a few related on/off settings shown together (bold, italic, underline) are a segmented control with multiple selection. A dropdown whose menu is open keeps its normal look; the menu shows that it is open.
 - **Focus** is an inner border in the accent color, 2 pixels wide, inside the control's normal border if it has one, and following its shape: rounded inside button-like widgets, square inside fields. It is drawn after keyboard navigation.
 - **Selection** (list rows, selected text) is a fill in the accent color.

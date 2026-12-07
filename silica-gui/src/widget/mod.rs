@@ -70,6 +70,9 @@ pub trait Widget: Upcast + 'static {
     /// To run app code, [queue](InputContext::queue) an event on `context`. When the widget's appearance changes, call
     /// [`InputContext::request_redraw`], and when its measured size may change, [`InputContext::request_layout`].
     ///
+    /// A disabled widget (see [`Gui::set_enabled`]) sees only pointer events, always blocked, and `Gui` consumes those
+    /// over it; it needs no checks of its own.
+    ///
     /// The default passes every event.
     fn input(&mut self, input: &GuiInput, context: &mut InputContext) -> InputAction {
         InputAction::Pass
@@ -149,7 +152,7 @@ pub trait Widget: Upcast + 'static {
     /// Whether the widget can take keyboard focus, through Tab or a click. A focusable widget must be operable from the
     /// keyboard: it handles keys while [`GuiInput::focused`] is set.
     ///
-    /// The default is `false`. Disabled widgets should return `false`.
+    /// The default is `false`. A disabled widget isn't focusable, whatever this returns (see [`Gui::set_enabled`]).
     fn focusable(&self) -> bool {
         false
     }

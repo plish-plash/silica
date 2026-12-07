@@ -164,14 +164,21 @@ fn button_ignores_other_mouse_buttons() {
 #[test]
 fn disabled_button_blocks_without_reacting() {
     let mut gui = test_gui();
-    let (button, clicks, (x, y)) = button_gui(&mut gui, Button::builder("OK").enabled(false));
+    let save = Shortcut::new(Modifiers::COMMAND, Key::S);
+    let (button, clicks, (x, y)) = button_gui(&mut gui, Button::builder("OK").shortcut(save).enabled(false));
     let (redraw, unhandled) = send(&mut gui, motion(x, y));
     assert!(!redraw);
     assert_eq!(unhandled, None);
     send(&mut gui, press());
+    assert_eq!(gui.captured, None, "a disabled widget doesn't capture the pointer");
     send(&mut gui, release());
-    assert_eq!(state(&gui, button), ButtonState::Disable);
+    send(&mut gui, key(Modifiers::COMMAND, Key::S));
+    assert_eq!(state(&gui, button), ButtonState::Normal);
     assert_eq!(clicks.get(), 0);
+    // Enabled again, it works.
+    gui.set_enabled(button, true);
+    send(&mut gui, key(Modifiers::COMMAND, Key::S));
+    assert_eq!(clicks.get(), 1);
 }
 
 #[test]

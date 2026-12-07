@@ -128,6 +128,7 @@ impl Gui {
         self.surfaces.remove(node);
         self.metric_styles.remove(node);
         self.names.remove(node);
+        self.disabled.remove(node);
         self.labelled_by.remove(node);
         self.forget_hidden_nodes();
     }
@@ -141,6 +142,7 @@ impl Gui {
                 self.surfaces.remove(child);
                 self.metric_styles.remove(child);
                 self.names.remove(child);
+                self.disabled.remove(child);
                 self.labelled_by.remove(child);
             }
             self.needs_layout = true;

@@ -45,7 +45,7 @@ impl ExclusiveGroup {
                 let gui = context.gui();
                 let target = (1..count)
                     .map(|offset| (index as isize + step * offset).rem_euclid(count) as usize)
-                    .find(|other| buttons[*other].enabled(gui) && gui.get_widget(buttons[*other]).is_some());
+                    .find(|other| gui.enabled(buttons[*other]));
                 let Some(target) = target else {
                     return;
                 };

@@ -31,6 +31,12 @@ pub trait Builder: Sized {
         self.node_builder().metric_style = metric_style;
         self
     }
+    /// Sets whether the node starts enabled: a disabled control ignores input and is drawn disabled, and a disabled
+    /// container disables everything inside it. The default is `true`. Change it later with [`Gui::set_enabled`].
+    fn enabled(mut self, enabled: bool) -> Self {
+        self.node_builder().enabled = enabled;
+        self
+    }
     /// Appends the new node to `parent` when it is built.
     fn parent(mut self, parent: impl Into<NodeId>) -> Self {
         self.node_builder().parent = Some(parent.into());
@@ -71,6 +77,7 @@ pub struct NodeBuilder {
     metric_style: MetricStyle,
     surface: Option<SurfaceRole>,
     name: Option<String>,
+    enabled: bool,
     parent: Option<NodeId>,
     children: Vec<NodeId>,
 }
@@ -83,6 +90,7 @@ impl NodeBuilder {
             metric_style: MetricStyle::default(),
             surface: None,
             name: None,
+            enabled: true,
             parent: None,
             children: Vec::new(),
         }
@@ -138,6 +146,9 @@ impl NodeBuilder {
         }
         if let Some(name) = &self.name {
             gui.set_name(node, name);
+        }
+        if !self.enabled {
+            gui.set_enabled(node, false);
         }
         gui.set_node_children(node, self.children);
         if let Some(parent) = self.parent {

@@ -169,9 +169,9 @@ fn stale_widget_ids_do_nothing() {
     assert!(gui.get_widget_mut(label).is_none());
     // The convenience methods do nothing, and getters return a default.
     label.set_text(&mut gui, "Ignored");
-    button.set_enabled(&mut gui, false);
+    gui.set_enabled(button, false);
     button.set_toggled(&mut gui, true);
-    assert!(button.enabled(&gui));
+    assert!(!gui.enabled(button), "a deleted node doesn't accept input");
     assert!(!button.toggled(&gui));
     slider.set_value(&mut gui, 0.5);
     assert_eq!(slider.value(&gui), 0.0);

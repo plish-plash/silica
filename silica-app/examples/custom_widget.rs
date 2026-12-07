@@ -49,7 +49,7 @@ use silica_gui::*;
 /// while it has the focus, flips it.
 pub struct Switch {
     on: bool,
-    /// Hover, press and disabled, tracked by the same state machine as buttons.
+    /// Hover and press, tracked by the same state machine as buttons. Whether it is enabled is kept by `Gui`.
     state: ButtonState,
     on_changed: EventFn<bool, Switch>,
 }
@@ -92,9 +92,6 @@ impl Switch {
         context.queue(&self.on_changed, self.on);
         context.request_redraw();
     }
-    fn enabled(&self) -> bool {
-        self.state != ButtonState::Disable
-    }
 }
 
 impl Widget for Switch {
@@ -123,9 +120,10 @@ impl Widget for Switch {
     // # 4. Draw
     //
     // `draw` is called every frame, after the node's surface and before its children. Draw within the widget's area,
-    // with the theme's roles: `draw_visual` draws a visual role in an interaction state (normal, hover, press,
-    // disabled) and a toggled state. States the theme doesn't draw are derived from the normal look, so a hover or
-    // disabled switch looks right in every theme. Literal colors are only for content, such as a color swatch's color,
+    // with the theme's roles: `draw_visual` draws a visual role in an interaction state (normal, hover, press) and a
+    // toggled state. Inside a disabled node, `draw_visual` draws the disabled state instead, so the widget doesn't
+    // track it. States the theme doesn't draw are derived from the normal look, so a hover or disabled switch looks
+    // right in every theme. Literal colors are only for content, such as a color swatch's color,
     // never for the widget's own appearance; for a color, use a `ColorRole` with `context.color`.
     //
     // The theme draws the focus indicator over the widget's border box, so the widget doesn't draw it. (A widget that
@@ -157,6 +155,10 @@ impl Widget for Switch {
     //
     // When the appearance changes, request a redraw; when the measured size may change, request layout. Both go
     // through the context, which also queues the widget's events.
+    //
+    // A disabled widget needs no checks: `Gui` keeps whether each node is enabled (`Gui::set_enabled`, and
+    // `Builder::enabled`), and a disabled widget only sees pointer events, blocked, so `ButtonState` clears its hover.
+    // It can't take the focus either, and assistive technology sees it disabled, with no actions.
     fn input(&mut self, input: &GuiInput, context: &mut InputContext) -> InputAction {
         let result = self.state.handle_input(input, None, context.area().content_rect);
         if result.changed {
@@ -167,9 +169,9 @@ impl Widget for Switch {
         }
         result.action
     }
-    /// The switch takes keyboard focus, through Tab or a click, unless it is disabled.
+    /// The switch takes keyboard focus, through Tab or a click (unless it is disabled, which `Gui` checks).
     fn focusable(&self) -> bool {
-        self.enabled()
+        true
     }
 
     // # 6. Accessibility
@@ -186,18 +188,14 @@ impl Widget for Switch {
         use accessibility::accesskit::{Action, Role, Toggled};
         node.set_role(Role::Switch);
         node.set_toggled(Toggled::from(self.on));
-        if self.enabled() {
-            node.add_action(Action::Click);
-        } else {
-            node.set_disabled();
-        }
+        node.add_action(Action::Click);
     }
     fn accessibility_action(
         &mut self,
         request: &accessibility::accesskit::ActionRequest,
         context: &mut InputContext,
     ) -> bool {
-        if request.action == accessibility::accesskit::Action::Click && self.enabled() {
+        if request.action == accessibility::accesskit::Action::Click {
             self.flip(context);
             true
         } else {
@@ -223,9 +221,6 @@ pub trait SwitchExt {
     fn is_on(&self, gui: &Gui) -> bool;
     /// Turns the switch on or off, without calling its handler. Does nothing if it has been deleted.
     fn set_on(&self, gui: &mut Gui, on: bool);
-    /// Enables or disables the switch. A disabled switch is drawn disabled, ignores input and can't take the focus.
-    /// Does nothing if it has been deleted.
-    fn set_enabled(&self, gui: &mut Gui, enabled: bool);
 }
 
 impl SwitchExt for WidgetId<Switch> {
@@ -235,15 +230,6 @@ impl SwitchExt for WidgetId<Switch> {
     fn set_on(&self, gui: &mut Gui, on: bool) {
         if let Some(switch) = gui.get_widget_mut(*self) {
             switch.on = on;
-        }
-    }
-    fn set_enabled(&self, gui: &mut Gui, enabled: bool) {
-        if let Some(switch) = gui.get_widget_mut(*self) {
-            switch.state = match (enabled, switch.state) {
-                (false, _) => ButtonState::Disable,
-                (true, ButtonState::Disable) => ButtonState::Normal,
-                (true, state) => state,
-            };
         }
     }
 }
@@ -316,7 +302,8 @@ fn build_gui(gui: &mut Gui) -> NodeId {
         .on(true)
         .build(gui, move |mut context, on| {
             context.app::<Settings>().notifications = on;
-            sounds.set_enabled(context.gui(), on);
+            // Any node can be disabled, with everything in it.
+            context.gui().set_enabled(sounds, on);
         });
     // A form labels each switch with its name.
     let form = Form::builder().row(notifications).row(sounds).build(gui);

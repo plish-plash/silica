@@ -241,6 +241,8 @@ pub struct Gui {
     metric_styles: SecondaryMap<NodeId, MetricStyle>,
     /// The name of each node that has one of its own, which assistive technology reads.
     names: SecondaryMap<NodeId, String>,
+    /// The nodes disabled themselves. Their descendants are disabled too.
+    disabled: SecondaryMap<NodeId, ()>,
     /// The node that labels each node that has one, for assistive technology.
     labelled_by: SecondaryMap<NodeId, NodeId>,
     root: NodeId,
@@ -289,6 +291,7 @@ impl Gui {
             surfaces: SecondaryMap::new(),
             metric_styles: SecondaryMap::new(),
             names: SecondaryMap::new(),
+            disabled: SecondaryMap::new(),
             labelled_by: SecondaryMap::new(),
             root,
             popups: Vec::new(),
@@ -400,6 +403,7 @@ impl Gui {
         self.surfaces.clear();
         self.metric_styles.clear();
         self.names.clear();
+        self.disabled.clear();
         self.labelled_by.clear();
         self.popups.clear();
         self.captured = None;
@@ -538,6 +542,7 @@ impl Gui {
         nodes: &mut SlotMap<NodeId, Node>,
         children: &SecondaryMap<NodeId, Vec<NodeId>>,
         surfaces: &SecondaryMap<NodeId, SurfaceRole>,
+        disabled: &SecondaryMap<NodeId, ()>,
         renderer: &mut GuiRenderer,
         focus: Option<NodeId>,
     ) {
@@ -548,8 +553,15 @@ impl Gui {
         let scroll_count = renderer.scroll.len();
         // The foreground set by a surface or a widget applies to the node's content only.
         let foreground = renderer.foreground;
+        let parent_disabled = renderer.disabled;
+        if !parent_disabled && disabled.contains_key(id) {
+            // Everything inside is disabled: text and icons are faded once, here, and visuals drawn disabled.
+            renderer.disabled = true;
+            renderer.foreground = renderer.faded_if_disabled(foreground);
+        }
         if let Some(surface) = surfaces.get(id) {
-            renderer.draw_surface(*surface, node.area.border_rect());
+            let disabled_control = renderer.disabled && node.widget.is_some();
+            renderer.draw_surface(*surface, node.area.border_rect(), disabled_control);
         }
         if let Some(widget) = node.widget.as_mut() {
             widget.draw(&mut DrawContext::new(renderer, &node.area));
@@ -559,13 +571,14 @@ impl Gui {
         }
         if let Some(node_children) = children.get(id) {
             for child in node_children.iter() {
-                Self::render_node(*child, nodes, children, surfaces, renderer, focus);
+                Self::render_node(*child, nodes, children, surfaces, disabled, renderer, focus);
             }
         }
         while renderer.scroll.len() > scroll_count {
             renderer.pop_scroll_area();
         }
         renderer.foreground = foreground;
+        renderer.disabled = parent_disabled;
         if focus == Some(id) {
             let node = &nodes[id];
             let (role, rect) = node
@@ -612,6 +625,7 @@ impl Gui {
             &mut self.nodes,
             &self.children,
             &self.surfaces,
+            &self.disabled,
             &mut renderer,
             focus,
         );
@@ -621,6 +635,7 @@ impl Gui {
                 &mut self.nodes,
                 &self.children,
                 &self.surfaces,
+                &self.disabled,
                 &mut renderer,
                 focus,
             );

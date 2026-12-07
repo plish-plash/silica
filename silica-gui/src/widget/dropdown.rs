@@ -210,11 +210,6 @@ impl<T> Builder for DropdownButtonBuilder<T> {
         &mut self.node
     }
 }
-impl<T> DropdownButton<T> {
-    fn enabled(&self) -> bool {
-        self.state != ButtonState::Disable
-    }
-}
 impl<T: 'static> Widget for DropdownButton<T> {
     fn input(&mut self, input: &GuiInput, context: &mut InputContext) -> InputAction {
         let area = context.area();
@@ -236,7 +231,7 @@ impl<T: 'static> Widget for DropdownButton<T> {
         context.set_foreground(foreground);
     }
     fn focusable(&self) -> bool {
-        self.enabled()
+        true
     }
     fn accessibility(
         &self,
@@ -248,12 +243,8 @@ impl<T: 'static> Widget for DropdownButton<T> {
         node.set_value(self.option_labels[self.selected_index].as_str());
         node.set_has_popup(HasPopup::Menu);
         node.set_expanded(self.menu.is_some());
-        if self.enabled() {
-            node.add_action(Action::Click);
-            node.add_action(Action::Expand);
-        } else {
-            node.set_disabled();
-        }
+        node.add_action(Action::Click);
+        node.add_action(Action::Expand);
     }
     fn accessibility_action(
         &mut self,
@@ -263,7 +254,7 @@ impl<T: 'static> Widget for DropdownButton<T> {
         use accessibility::accesskit::Action;
         let area = context.area();
         let opens = matches!(request.action, Action::Click | Action::Expand);
-        if opens && self.menu.is_none() && self.enabled() {
+        if opens && self.menu.is_none() {
             context.queue(&self.show, area.content_rect);
             true
         } else {

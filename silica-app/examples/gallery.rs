@@ -134,16 +134,42 @@ fn build_gui(gui: &mut Gui) -> NodeId {
         )
         // Each option comes with its label, so the app's own type doesn't need to be displayable.
         .child(
-            DropdownButton::builder(
-                "Number",
-                [
-                    (DropdownOptions::One, "One"),
-                    (DropdownOptions::Two, "Two"),
-                    (DropdownOptions::Three, "Three"),
-                    (DropdownOptions::Four, "Four"),
-                ],
-            )
-            .build(gui, |_, _| {}),
+            Gui::node_builder()
+                .modify_style(|style| style.cross_align = Align::Center)
+                .metric_style(MetricStyle::new().gap(MetricRole::SPACING_UNRELATED))
+                .child(
+                    DropdownButton::builder(
+                        "Number",
+                        [
+                            (DropdownOptions::One, "One"),
+                            (DropdownOptions::Two, "Two"),
+                            (DropdownOptions::Three, "Three"),
+                            (DropdownOptions::Four, "Four"),
+                        ],
+                    )
+                    .build(gui, |_, _| {}),
+                )
+                // Any node can be disabled, with everything inside it: here, a text field and a slider together.
+                .child(
+                    Gui::node_builder()
+                        .modify_style(|style| style.cross_align = Align::Center)
+                        .metric_style(MetricStyle::new().gap(MetricRole::SPACING_RELATED))
+                        .enabled(false)
+                        .child(
+                            TextField::builder("Disabled field")
+                                .text("Disabled")
+                                .build(gui, |_, _| {}),
+                        )
+                        .child(
+                            Slider::builder("Disabled slider")
+                                .value(0.5)
+                                // In grid units: 30 units are 120 pixels in the built-in themes.
+                                .modify_style(|style| style.min_size.width = 30)
+                                .build(gui, |_, _| {}),
+                        )
+                        .build(gui),
+                )
+                .build(gui),
         )
         // Segmented controls: joined buttons, in a row or a column. With single selection, one segment is selected,
         // like radio buttons; with multiple selection, each is on or off on its own.

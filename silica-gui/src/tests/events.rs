@@ -398,7 +398,7 @@ fn widget_setters_request_redraw() {
     let button = Button::create(&mut gui, "OK", |_| {});
     gui.set_root(button);
     draw(&mut gui);
-    button.set_enabled(&mut gui, false);
+    gui.set_enabled(button, false);
     assert!(gui.needs_redraw());
     assert!(!gui.needs_layout(), "the button's size can't change");
 }

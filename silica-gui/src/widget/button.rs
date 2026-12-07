@@ -38,14 +38,12 @@ impl ButtonKind {
 /// The interaction state of a button-like widget, used to choose how the theme draws it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ButtonState {
-    /// Enabled, with the pointer elsewhere.
+    /// The pointer is elsewhere.
     Normal,
     /// The pointer is over the button.
     Hover,
     /// The button is being pressed, by the pointer or by its shortcut.
     Press,
-    /// The button is disabled and ignores input.
-    Disable,
 }
 
 /// The result of [`ButtonState::handle_input`].
@@ -64,7 +62,6 @@ impl From<ButtonState> for Interaction {
             ButtonState::Normal => Interaction::Normal,
             ButtonState::Hover => Interaction::Hover,
             ButtonState::Press => Interaction::Press,
-            ButtonState::Disable => Interaction::Disabled,
         }
     }
 }
@@ -79,7 +76,8 @@ impl ButtonState {
     /// From the keyboard, a focused widget is pressed by Space and activated when it is released, and activated at once
     /// by Enter. Pressing `shortcut` activates it at once, focused or not. These keys are consumed.
     ///
-    /// Disabled widgets still consume pointer events over them, but never change state or react to keys.
+    /// A disabled widget needs no code of its own: `Gui` gives it only blocked pointer events, which return it to
+    /// [`Normal`](ButtonState::Normal), and draws it disabled (see [`Gui::set_enabled`]).
     pub fn handle_input(
         &mut self,
         input: &GuiInput,
@@ -92,13 +90,6 @@ impl ButtonState {
         } else {
             InputAction::Pass
         };
-        if *self == ButtonState::Disable {
-            return ButtonStateInput {
-                action: pointer_action,
-                changed: false,
-                clicked: false,
-            };
-        }
         if matches!(input.event, InputKind::Text(_)) {
             // Text, such as the space that Space types, doesn't change anything.
             return ButtonStateInput {
@@ -237,7 +228,6 @@ pub struct ButtonBuilder<K> {
     /// The sides where a segment is joined to its neighbors.
     joined: Sides,
     role: Option<VisualRole>,
-    enabled: bool,
     toggled: bool,
     shortcut: Option<Shortcut>,
     /// An icon before the label, or the whole content of an icon-only button. Created by `build`.
@@ -280,7 +270,6 @@ impl<K> ButtonBuilder<K> {
             label: label.map(str::to_string),
             name: name.map(str::to_string),
             role: None,
-            enabled: true,
             toggled: false,
             shortcut: None,
             joined: Sides::NONE,
@@ -293,11 +282,6 @@ impl<K> ButtonBuilder<K> {
     /// box.
     pub fn role(mut self, role: VisualRole) -> Self {
         self.role = Some(role);
-        self
-    }
-    /// Sets whether the button starts enabled. The default is `true`.
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
         self
     }
     /// Sets a keyboard shortcut that activates the button.
@@ -313,7 +297,6 @@ impl<K> ButtonBuilder<K> {
     fn finish(self, gui: &mut Gui, mut button: Button) -> WidgetId<Button> {
         button.kind = self.kind;
         button.role = self.role.unwrap_or(self.kind.default_role());
-        button.set_enabled(self.enabled);
         button.shortcut = self.shortcut;
         button.joined = self.joined;
         let mut node = self.node;
@@ -644,20 +627,6 @@ impl Button {
         }
         rect
     }
-    /// Whether the button accepts input.
-    pub fn enabled(&self) -> bool {
-        self.state != ButtonState::Disable
-    }
-    /// Enables or disables the button.
-    pub fn set_enabled(&mut self, enabled: bool) {
-        if enabled {
-            if self.state == ButtonState::Disable {
-                self.state = ButtonState::Normal;
-            }
-        } else {
-            self.state = ButtonState::Disable;
-        }
-    }
     /// Whether a check box is checked, a segment selected or a tab active.
     pub fn toggled(&self) -> bool {
         self.toggled
@@ -689,7 +658,6 @@ impl Widget for Button {
         // previous or next button.
         if let ButtonEvent::Exclusive(group, index) = &self.on_clicked
             && input.focused
-            && self.enabled()
             && let Some(key) = input.event.key()
         {
             let step = if key.is_press(Key::ArrowLeft) || key.is_press(Key::ArrowUp) {
@@ -755,18 +723,14 @@ impl Widget for Button {
             ButtonEvent::Toggle(_) | ButtonEvent::Exclusive(..) => node.set_toggled(Toggled::from(self.toggled)),
             _ => {}
         }
-        if self.enabled() {
-            node.add_action(Action::Click);
-        } else {
-            node.set_disabled();
-        }
+        node.add_action(Action::Click);
     }
     fn accessibility_action(
         &mut self,
         request: &accessibility::accesskit::ActionRequest,
         context: &mut InputContext,
     ) -> bool {
-        if request.action == accessibility::accesskit::Action::Click && self.enabled() {
+        if request.action == accessibility::accesskit::Action::Click {
             self.activate(context);
             context.request_redraw();
             true
@@ -786,8 +750,7 @@ impl Widget for Button {
         // An exclusive group is a single stop for Tab: only the button that is on is focusable, or every button if none
         // is. The arrow keys move between the buttons.
         // A spin box's buttons aren't Tab stops: its text field takes the keys that step the value.
-        self.enabled()
-            && self.kind != ButtonKind::Stepper
+        self.kind != ButtonKind::Stepper
             && match &self.on_clicked {
                 ButtonEvent::Exclusive(group, _) => self.toggled || group.on_count.get() == 0,
                 _ => true,
@@ -795,16 +758,6 @@ impl Widget for Button {
     }
 }
 impl WidgetId<Button> {
-    /// Whether the button accepts input. `true` if the button has been deleted.
-    pub fn enabled(&self, gui: &Gui) -> bool {
-        gui.get_widget(*self).map(|button| button.enabled()).unwrap_or(true)
-    }
-    /// Enables or disables the button. Does nothing if the button has been deleted.
-    pub fn set_enabled(&self, gui: &mut Gui, enabled: bool) {
-        if let Some(button) = gui.get_widget_mut(*self) {
-            button.set_enabled(enabled);
-        }
-    }
     /// Whether the check box is checked (or the segment selected, or the tab active). `false` if the button has been
     /// deleted.
     pub fn toggled(&self, gui: &Gui) -> bool {

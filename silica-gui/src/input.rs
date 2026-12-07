@@ -278,6 +278,8 @@ struct Dispatch<'a> {
     theme: &'a Theme,
     children: &'a SecondaryMap<NodeId, Vec<NodeId>>,
     surfaces: &'a SecondaryMap<NodeId, SurfaceRole>,
+    /// The nodes disabled themselves, whose subtrees don't take input.
+    disabled: &'a SecondaryMap<NodeId, ()>,
     input: GuiInput,
     executor: EventExecutor,
     /// The focused node and its ancestors, for [`InputContext::focus_within`].
@@ -292,25 +294,28 @@ struct Dispatch<'a> {
 
 impl Dispatch<'_> {
     /// Routes the event to `id`'s subtree: children first, later children before earlier ones, then `id` itself.
-    fn tree(&mut self, id: NodeId, region: ScrollRegion) {
+    /// `disabled` is whether an ancestor of `id` is disabled.
+    fn tree(&mut self, id: NodeId, region: ScrollRegion, disabled: bool) {
         let Some(node) = self.nodes.get(id) else {
             return;
         };
         if node.area.hidden {
             return;
         }
+        let disabled = disabled || self.disabled.contains_key(id);
         if let Some(node_children) = self.children.get(id) {
             let child_region = Gui::child_region(node, region);
             for child in node_children.iter().rev() {
-                self.tree(*child, child_region);
+                self.tree(*child, child_region, disabled);
             }
         }
         if !self.skip.contains(&id) {
-            self.node(id, region);
+            self.node(id, region, disabled);
         }
     }
-    /// Routes the event to `id` alone.
-    fn node(&mut self, id: NodeId, region: ScrollRegion) {
+    /// Routes the event to `id` alone. A `disabled` widget sees pointer events only, always blocked, so it clears its
+    /// hover state, and consumes those over it, so they don't reach what is under it; it sees no other events.
+    fn node(&mut self, id: NodeId, region: ScrollRegion, disabled: bool) {
         let Some(node) = self.nodes.get_mut(id) else {
             return;
         };
@@ -322,7 +327,28 @@ impl Dispatch<'_> {
         if self.input.event.is_pointer() {
             self.input.blocked |= !region.contains(pointer);
         }
-        let action = if let Some(widget) = node.widget.as_mut() {
+        let action = if disabled {
+            if let Some(widget) = node.widget.as_mut()
+                && self.input.event.is_pointer()
+            {
+                let input = GuiInput {
+                    blocked: true,
+                    ..self.input.clone()
+                };
+                self.executor.current = Some(CurrentWidget::of(id, widget.as_ref()));
+                widget.input(
+                    &input,
+                    &mut InputContext::new(&node.area, &mut self.executor, self.theme, false),
+                );
+            }
+            let over = self.input.pointer_over(node.area.border_rect());
+            let consumes = node.widget.is_some() || self.surfaces.contains_key(id);
+            if over && consumes && self.input.event.is_pointer() {
+                InputAction::Block
+            } else {
+                InputAction::Pass
+            }
+        } else if let Some(widget) = node.widget.as_mut() {
             self.executor.current = Some(CurrentWidget::of(id, widget.as_ref()));
             widget.input(
                 &self.input,
@@ -347,17 +373,20 @@ impl Dispatch<'_> {
             let cursor = node
                 .widget
                 .as_ref()
+                .filter(|_| !disabled)
                 .map(|widget| widget.cursor(self.input.pointer, &node.area));
             self.cursor = Some(cursor.unwrap_or_default());
         }
         self.input.pointer = pointer;
         self.input.blocked = blocked || action == InputAction::Block;
     }
-    /// Offers a wheel event to the hit node and then its ancestors, until one scrolls. Returns whether one did.
+    /// Offers a wheel event to the hit node and then its ancestors, until one scrolls, skipping disabled ones.
+    /// Returns whether one did.
     fn wheel(&mut self, parents: &SecondaryMap<NodeId, NodeId>, delta: WheelDelta) -> bool {
         let mut next = self.hit;
         while let Some(id) = next {
-            if let Some(node) = self.nodes.get_mut(id)
+            if !Gui::disabled_in(self.disabled, parents, id)
+                && let Some(node) = self.nodes.get_mut(id)
                 && let Some(widget) = node.widget.as_mut()
             {
                 self.executor.current = Some(CurrentWidget::of(id, widget.as_ref()));
@@ -506,6 +535,7 @@ impl Gui {
             theme: &self.theme,
             children: &self.children,
             surfaces: &self.surfaces,
+            disabled: &self.disabled,
             input: GuiInput {
                 event: kind.clone(),
                 pointer: self.pointer,
@@ -523,7 +553,8 @@ impl Gui {
         };
         if let (Some(id), Some(region)) = (captured, captured_region) {
             dispatch.input.captured = true;
-            dispatch.node(id, region);
+            // Only enabled widgets capture the pointer, and disabling a widget releases it.
+            dispatch.node(id, region, false);
             dispatch.input.captured = false;
             dispatch.input.blocked = true;
             dispatch.skip.push(id);
@@ -534,7 +565,8 @@ impl Gui {
             }
             dispatch.input.focused = index == 0;
             dispatch.input.focus_within = true;
-            dispatch.node(*id, base_region);
+            // The focused widget and its ancestors are enabled: disabling one takes the focus away.
+            dispatch.node(*id, base_region, false);
             dispatch.input.focused = false;
             dispatch.input.focus_within = false;
             dispatch.skip.push(*id);
@@ -557,12 +589,12 @@ impl Gui {
             && focus_takes_text;
         if !kind.is_text() && !typing {
             for (index, popup) in self.popups.iter().enumerate().rev() {
-                dispatch.tree(popup.node, base_region);
+                dispatch.tree(popup.node, base_region, false);
                 if Some(index) == modal {
                     dispatch.input.blocked = true;
                 }
             }
-            dispatch.tree(self.root, base_region);
+            dispatch.tree(self.root, base_region, false);
             handled = dispatch.input.blocked;
             if let InputKind::Wheel(delta) = kind
                 && captured.is_none()
@@ -584,8 +616,9 @@ impl Gui {
         if captured.is_some() && kind.is_primary_up() {
             self.captured = None;
         } else if captured.is_none() && kind.is_primary_down() {
-            // The hit node consumed the press. A container without a widget doesn't capture.
-            self.captured = hit.filter(|id| self.nodes[*id].widget.is_some());
+            // The hit node consumed the press. A container without a widget doesn't capture, nor does a disabled
+            // widget.
+            self.captured = hit.filter(|id| self.nodes[*id].widget.is_some() && self.enabled(*id));
             // Clicking a focusable widget focuses it. Either way, the focus indicator stops showing.
             let focused = hit.filter(|id| self.is_focusable(*id)).or(self.focused);
             self.set_focus_state(focused, false);
@@ -721,6 +754,55 @@ impl Gui {
             .get(id)
             .and_then(|node| node.widget.as_ref())
             .is_some_and(|widget| widget.focusable())
+            && self.enabled(id)
+    }
+    /// Whether `node` accepts input: it exists, and neither it nor any of its ancestors is disabled (see
+    /// [`set_enabled`](Self::set_enabled)).
+    pub fn enabled(&self, node: impl Into<NodeId>) -> bool {
+        let node = node.into();
+        self.nodes.contains_key(node) && !Self::disabled_in(&self.disabled, &self.parents, node)
+    }
+    /// Enables or disables `node` and everything inside it, and requests a redraw. A disabled widget is drawn in its
+    /// disabled state, can't take the focus, sees no input but pointer events (always blocked, so it clears its hover
+    /// state), and assistive technology sees it disabled and can't act on it; widgets need no code of their own for
+    /// it. Disabling a node takes the focus and the pointer capture from anything inside it. Does nothing if the node
+    /// has been deleted.
+    ///
+    /// A node is enabled only if it and all its ancestors are, so disabling a container disables every control in it,
+    /// such as the settings that only apply while a check box is on. Builders take the starting state with
+    /// [`Builder::enabled`].
+    pub fn set_enabled(&mut self, node: impl Into<NodeId>, enabled: bool) {
+        let node = node.into();
+        if !self.nodes.contains_key(node) || enabled != self.disabled.contains_key(node) {
+            return;
+        }
+        if enabled {
+            self.disabled.remove(node);
+        } else {
+            self.disabled.insert(node, ());
+            if self.focused.is_some_and(|id| self.is_inside(id, node)) {
+                self.set_focus_state(None, self.focus_visible);
+            }
+            if self.captured.is_some_and(|id| self.is_inside(id, node)) {
+                self.captured = None;
+            }
+        }
+        self.needs_redraw = true;
+    }
+    /// Whether `node` or one of its ancestors is in `disabled`.
+    pub(crate) fn disabled_in(
+        disabled: &SecondaryMap<NodeId, ()>,
+        parents: &SecondaryMap<NodeId, NodeId>,
+        node: NodeId,
+    ) -> bool {
+        let mut next = Some(node);
+        while let Some(id) = next {
+            if disabled.contains_key(id) {
+                return true;
+            }
+            next = parents.get(id).copied();
+        }
+        false
     }
     /// Whether `id` is `ancestor` or one of its descendants.
     pub(crate) fn is_inside(&self, id: NodeId, ancestor: NodeId) -> bool {

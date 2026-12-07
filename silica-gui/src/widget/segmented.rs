@@ -76,12 +76,6 @@ impl<M: 'static> WidgetId<SegmentedControl<M>> {
         );
         Some(segments[index])
     }
-    /// Enables or disables every segment. Does nothing if the control has been deleted.
-    pub fn set_enabled(&self, gui: &mut Gui, enabled: bool) {
-        for segment in self.segments(gui) {
-            segment.set_enabled(gui, enabled);
-        }
-    }
 }
 impl WidgetId<SegmentedControl<SingleSelection>> {
     /// The index of the selected segment. `None` if the control has been deleted.

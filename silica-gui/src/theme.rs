@@ -8,8 +8,8 @@ use silica_theme::{AtlasRect, Look, Shape, Tint};
 use silica_wgpu::{Uv, draw::*};
 
 use crate::{
-    ColorRole, Font, FontRole, IconRole, PartColors, Physical, PhysicalRect, Rgba, SurfaceRole, Theme, VisualRole,
-    VisualState,
+    ColorRole, Font, FontRole, IconRole, Interaction, PartColors, Physical, PhysicalRect, Rgba, SurfaceRole, Theme,
+    VisualRole, VisualState,
     render::{GuiRenderer, TemplateQuad},
 };
 
@@ -42,6 +42,9 @@ impl GuiRenderer<'_> {
     /// Returns the foreground color for what is drawn on it, such as a button's label: the look's foreground, or the
     /// current one, faded like the look in a derived state. A role the theme doesn't define draws nothing, logs a
     /// warning, and returns the current foreground.
+    ///
+    /// Inside a disabled node (see [`Gui::set_enabled`](crate::Gui::set_enabled)), the visual is drawn in its disabled
+    /// state, whatever `state` says.
     pub fn draw_visual(&mut self, role: VisualRole, state: VisualState, rect: PhysicalRect) -> Rgba {
         self.draw_visual_joined(role, state, rect, Sides::NONE)
     }
@@ -55,11 +58,24 @@ impl GuiRenderer<'_> {
         rect: PhysicalRect,
         joined: Sides,
     ) -> Rgba {
+        let state = if self.disabled {
+            VisualState {
+                interaction: Interaction::Disabled,
+                ..state
+            }
+        } else {
+            state
+        };
         let Some((look, tint)) = self.theme.look(role, state) else {
             log::warn!("the theme has no visual for {role:?}");
             return self.foreground;
         };
-        let foreground = tint.apply_opacity(look.foreground.unwrap_or(self.foreground));
+        let foreground = match look.foreground {
+            Some(foreground) => tint.apply_opacity(foreground),
+            // Inside a disabled node, the current foreground is already faded.
+            None if self.disabled => self.foreground,
+            None => tint.apply_opacity(self.foreground),
+        };
         self.draw_look(&look, tint, rect.to_box2d(), joined);
         foreground
     }
@@ -75,14 +91,31 @@ impl GuiRenderer<'_> {
     }
     /// Draws `role` over `rect`, a node's border box, and sets the foreground for the node's content if the surface has
     /// one. A role the theme doesn't define draws nothing, and logs a warning.
-    pub(crate) fn draw_surface(&mut self, role: SurfaceRole, rect: PhysicalRect) {
+    ///
+    /// The surface of a disabled widget (`disabled_control`), such as a text field's frame, is drawn with the theme's
+    /// rule for disabled looks, flat and faded like a disabled button. A plain container's surface, such as a group
+    /// box's panel, isn't a control, so it keeps its look.
+    pub(crate) fn draw_surface(&mut self, role: SurfaceRole, rect: PhysicalRect, disabled_control: bool) {
         let Some(look) = self.theme.surface(role).copied() else {
             log::warn!("the theme has no surface for {role:?}");
             return;
         };
-        self.draw_look(&look, Tint::NONE, rect.to_box2d(), Sides::NONE);
+        let tint = if disabled_control {
+            self.theme.states().disabled
+        } else {
+            Tint::NONE
+        };
+        self.draw_look(&look, tint, rect.to_box2d(), Sides::NONE);
         if let Some(foreground) = look.foreground {
-            self.foreground = foreground;
+            self.foreground = self.faded_if_disabled(foreground);
+        }
+    }
+    /// `color` faded as the theme fades disabled controls, inside a disabled node; otherwise `color`.
+    pub(crate) fn faded_if_disabled(&self, color: Rgba) -> Rgba {
+        if self.disabled {
+            self.theme.states().disabled.apply_opacity(color)
+        } else {
+            color
         }
     }
     fn draw_look(&mut self, look: &Look, tint: Tint, rect: Box2D<i32, Physical>, joined: Sides) {

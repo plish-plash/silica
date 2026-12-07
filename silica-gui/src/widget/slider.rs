@@ -177,7 +177,6 @@ impl Widget for Slider {
         }
         if input.focused
             && self.scroll.is_none()
-            && self.state != ButtonState::Disable
             && let Some(key) = input.event.key()
         {
             let value = self.value();
@@ -199,10 +198,6 @@ impl Widget for Slider {
             self.change_value(new_value, context);
             return InputAction::Block;
         }
-        if self.state == ButtonState::Disable {
-            self.grab = None;
-            return state_input.action;
-        }
         let rect = area.content_rect;
         let along = |point: PhysicalPoint| if self.vertical { point.y } else { point.x };
         if state_input.action == InputAction::Block && input.event.is_primary_down() {
@@ -219,7 +214,7 @@ impl Widget for Slider {
         } else if input.event.is_primary_up() {
             self.grab = None;
         }
-        let dragging = input.captured || input.event.is_primary_down();
+        let dragging = input.captured || (input.event.is_primary_down() && !input.blocked);
         if let Some(grab) = self.grab
             && dragging
         {
@@ -247,17 +242,8 @@ impl Widget for Slider {
     fn draw(&mut self, context: &mut DrawContext) {
         let area = context.area();
         let handle_rect = self.handle_rect(area, context.theme());
-        // The track is disabled with the slider, and otherwise in its normal look.
-        let track_state = if self.state == ButtonState::Disable {
-            Interaction::Disabled
-        } else {
-            Interaction::Normal
-        };
-        context.draw_visual(
-            VisualRole::TRACK,
-            VisualState::new(track_state, false),
-            area.content_rect,
-        );
+        // The track is in its normal look, or disabled with the slider.
+        context.draw_visual(VisualRole::TRACK, VisualState::default(), area.content_rect);
         let handle_state = VisualState::new(self.state.into(), false);
         context.draw_visual(VisualRole::BUTTON_HANDLE, handle_state, handle_rect);
         // A slider's handle has grip lines across the way it moves, in the handle's state so that they dim with it, and
@@ -272,7 +258,7 @@ impl Widget for Slider {
         }
     }
     fn focusable(&self) -> bool {
-        self.scroll.is_none() && self.state != ButtonState::Disable
+        self.scroll.is_none()
     }
     fn accessibility(
         &self,

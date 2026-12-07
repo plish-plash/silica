@@ -1,6 +1,7 @@
 //! Tests that run without a GPU device or a window.
 
 mod accessibility;
+mod enabled;
 mod events;
 mod focus;
 mod form;
