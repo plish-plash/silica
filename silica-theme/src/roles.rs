@@ -145,6 +145,8 @@ impl MetricRole {
     pub const GROUP_GAP: MetricRole = MetricRole("group.gap");
     /// The space between a list view's row (or grid cell) and its content: side offsets.
     pub const LIST_ROW_PADDING: MetricRole = MetricRole("list.row_padding");
+    /// The thickness of a splitter's divider, which can be grabbed anywhere along it.
+    pub const SPLITTER_WIDTH: MetricRole = MetricRole("splitter.width");
     /// The width of the edge of a segment's inner image on each side, as side offsets: its border, and at the bottom
     /// usually its shadow too. Each segment of a segmented control after the first is drawn over the one before it by
     /// that segment's right value in a row, or its bottom value in a column, so that the edges they share are drawn
@@ -167,6 +169,7 @@ impl MetricRole {
         Self::GROUP_PADDING,
         Self::GROUP_GAP,
         Self::LIST_ROW_PADDING,
+        Self::SPLITTER_WIDTH,
     ];
     /// The built-in roles whose metric is side offsets rather than one number.
     pub const BUILT_IN_SIDES: &[MetricRole] = &[
@@ -247,6 +250,11 @@ impl VisualRole {
     pub const TRACK_PROGRESS: VisualRole = VisualRole("track.progress");
     /// The bar of a progress bar, drawn over its track from the start, as long as the progress.
     pub const PROGRESS: VisualRole = VisualRole("progress");
+    /// The handle in the middle of the divider of a splitter whose panes are side by side, drawn at its own size in the
+    /// middle of the divider, over its line.
+    pub const SPLITTER_HANDLE: VisualRole = VisualRole("splitter.handle");
+    /// The handle of a splitter whose panes are stacked. Falls back to [`SPLITTER_HANDLE`](Self::SPLITTER_HANDLE).
+    pub const SPLITTER_HANDLE_COLUMN: VisualRole = VisualRole("splitter.handle.column");
     /// A row of a list view, or a cell of one laid out as a grid, behind its content. Flat, with a hover look; toggled
     /// on, the row is selected, in the selection color.
     pub const LIST_ROW: VisualRole = VisualRole("list.row");
@@ -270,6 +278,7 @@ impl VisualRole {
         Self::PROGRESS,
         Self::GROUP_TITLE,
         Self::LIST_ROW,
+        Self::SPLITTER_HANDLE,
         Self::FOCUS,
     ];
 }

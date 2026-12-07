@@ -1,4 +1,5 @@
-//! List views: the same items as rows and as a grid, with buttons that add an item and remove the selected ones.
+//! List views: the same items as rows and as a grid, side by side in a splitter, with buttons that add an item and
+//! remove the selected ones.
 //!
 //! Run it with:
 //!
@@ -11,7 +12,8 @@
 //! - select several items with Ctrl+click (Command+click on macOS), Shift+click and the arrow keys;
 //! - lay out a list as a grid, which fits as many items to a row as the width allows (resize the window);
 //! - change the items through the list's handle, which keeps the selection on the same items;
-//! - activate an item with a double-click or Enter.
+//! - activate an item with a double-click or Enter;
+//! - share the space between two panes with a splitter.
 
 use silica_app::{Window, run};
 use silica_gui::*;
@@ -84,13 +86,11 @@ fn build_gui(gui: &mut Gui) -> NodeId {
         .child(add)
         .child(remove)
         .build(gui);
-    let lists = Gui::node_builder()
-        .modify_style(|style| {
-            style.gap = 16;
-            style.grow = true;
-        })
-        .child(rows)
-        .child(grid)
+    // A splitter between the lists: drag the divider (or focus it and use the arrow keys) to share the width. The
+    // rows keep their width when the window is resized, like a sidebar.
+    let lists = Splitter::builder("Planet list", rows, grid)
+        .position(240)
+        .modify_style(|style| style.grow = true)
         .build(gui);
     Gui::node_builder()
         .modify_style(|style| {

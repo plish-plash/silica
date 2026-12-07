@@ -1,0 +1,8 @@
+<svg width="24" height="6" viewBox="0 0 24 6" xmlns="http://www.w3.org/2000/svg">
+  <!-- The handle in the middle of a splitter's divider between stacked panes: splitter_handle.svg turned on its side.
+       The colors only make the file readable; the theme's colors replace them. -->
+  <rect id="shadow" x="0" y="1" width="24" height="5" rx="2.5" fill="#414141"/>
+  <rect id="border" x="0" y="0" width="24" height="5" rx="2.5" fill="#797979"/>
+  <rect id="highlight" x="1" y="1" width="22" height="3" rx="1.5" fill="#fffffe"/>
+  <rect id="fill" x="1" y="2" width="22" height="2" rx="1" fill="#cbcbcb"/>
+</svg>

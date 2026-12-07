@@ -10,13 +10,14 @@ mod scroll;
 mod segmented;
 mod slider;
 mod spin;
+mod splitter;
 mod tabs;
 mod text;
 
 pub(crate) use self::exclusive::*;
 pub use self::{
     builder::*, button::*, dropdown::*, group::*, label::*, list::*, progress::*, scroll::*, segmented::*, slider::*,
-    spin::*, tabs::*, text::*,
+    spin::*, splitter::*, tabs::*, text::*,
 };
 use crate::*;
 

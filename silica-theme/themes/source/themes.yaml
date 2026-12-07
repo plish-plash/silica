@@ -31,6 +31,8 @@ atlas:
     button_inner_inset: { svg: button_inner_inset.svg, insets: 7 }
     track: { svg: track.svg, insets: 7 }
     progress: { svg: progress.svg, insets: 7 }
+    splitter_handle: { svg: splitter_handle.svg }
+    splitter_handle_column: { svg: splitter_handle_column.svg }
     focus: { svg: focus.svg, insets: 7 }
     focus_square: { svg: focus_square.svg, insets: 2 }
     focus_field: { svg: focus_field.svg, insets: [4, 3, 3, 3] }
@@ -91,6 +93,7 @@ themes:
         group.padding: 12
         group.gap: 8
         list.row_padding: [4, 8]
+        splitter.width: 8
         spin.button_width: 16
         # The width of the inner image's edge on each side: its border, and at the bottom its shadow too. Each segment is
         # drawn over the one before it by that segment's right edge in a row, or its bottom edge in a column.
@@ -208,6 +211,13 @@ themes:
           normal:
             image: progress
             colors: { fill: blue 0.88, border: blue 0.58 }
+        # The handle in the middle of a splitter's divider: a small raised pill, drawn at its own size.
+        splitter.handle:
+          normal: { image: splitter_handle, colors: { base: gray 1.0, offsets: light } }
+          hover: { image: splitter_handle, colors: { base: gray 1.0, offsets: light_hover } }
+        splitter.handle.column:
+          normal: { image: splitter_handle_column, colors: { base: gray 1.0, offsets: light } }
+          hover: { image: splitter_handle_column, colors: { base: gray 1.0, offsets: light_hover } }
         # A row (or cell) of a list view: flat, since the list makes clear it can be clicked. Selected, it has the
         # selection color.
         list.row:
@@ -358,6 +368,13 @@ themes:
           normal:
             image: progress
             colors: { fill: blue 0.32, border: blue 0.57 }
+        # The handle in the middle of a splitter's divider: a small raised pill, drawn at its own size.
+        splitter.handle:
+          normal: { image: splitter_handle, colors: { base: gray 0.2, offsets: dark } }
+          hover: { image: splitter_handle, colors: { base: gray 0.2, offsets: dark_hover } }
+        splitter.handle.column:
+          normal: { image: splitter_handle_column, colors: { base: gray 0.2, offsets: dark } }
+          hover: { image: splitter_handle_column, colors: { base: gray 0.2, offsets: dark_hover } }
         # A row (or cell) of a list view: flat, since the list makes clear it can be clicked. Selected, it has the
         # selection color.
         list.row:

@@ -9,6 +9,7 @@ mod list;
 mod progress;
 mod scroll;
 mod spin;
+mod splitter;
 mod text;
 mod tree;
 
