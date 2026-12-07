@@ -354,14 +354,26 @@ pub enum Layout {
     ///   if the child has [`Style::grow`] set.
     /// - On the other axis, each child is placed by the cross alignment, as in every layout.
     Stack,
-    /// Children fill a grid in order, with the given number of columns (or rows, if [`Style::direction`] is a
-    /// column direction). The number must not be zero.
+    /// Children fill a grid in order, row by row, with the [`Columns`] given (or column by column, if
+    /// [`Style::direction`] is a column direction, in which case the "columns" run down the page).
     ///
-    /// Each column is as wide as its widest child, and every row is as tall as the tallest child. Columns are placed
-    /// like the children of a [`Layout::Box`]: a column grows if its first child has [`Style::grow`] set, and
-    /// [`Style::main_align`] positions the columns if none grows. Rows are packed at the start, and each child is
-    /// placed within its row by the cross alignment. To position the whole grid, align the grid node in its parent.
-    Grid(usize),
+    /// Every row is as tall as the tallest child. Columns are placed like the children of a [`Layout::Box`]: with
+    /// [`Columns::Fixed`], a column grows if its first child has [`Style::grow`] set, and [`Style::main_align`]
+    /// positions the columns if none grows. Rows are packed at the start, and each child is placed within its row by
+    /// the cross alignment. To position the whole grid, align the grid node in its parent.
+    Grid(Columns),
+}
+
+/// How many columns a [`Layout::Grid`] has, and how wide they are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Columns {
+    /// This many columns, each as wide as its widest child. The number must not be zero.
+    Fixed(usize),
+    /// As many columns as fit, all as wide as the widest child, as in a file manager's icon view: the count is
+    /// worked out from the space the grid is given, so it changes when the grid is resized. Always at least one
+    /// column; when the space is unbounded, every child is in one row. Columns don't grow; [`Style::main_align`]
+    /// places them in the space left.
+    Fill,
 }
 
 impl Layout {

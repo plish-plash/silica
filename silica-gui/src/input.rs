@@ -81,6 +81,11 @@ pub enum InputEvent<Keyboard, MouseButton> {
     MouseButton(MouseButton),
     /// The wheel was scrolled.
     MouseWheel(WheelDelta),
+    /// The modifier keys held changed. `Gui` keeps them for the pointer events that follow, such as a Shift+click, so
+    /// hosts send this whenever a modifier key is pressed or released (winit's `ModifiersChanged`), including when the
+    /// window loses the focus. Widgets don't see it, so [`Gui::handle_input`] returns it. Key events carry their own
+    /// modifiers, which also update what `Gui` keeps.
+    ModifiersChanged(Modifiers),
 }
 
 /// A key event, as widgets see it.
@@ -402,6 +407,10 @@ impl Gui {
             InputEvent::MouseOut => {
                 self.pointer_inside = false;
                 InputKind::PointerLeave
+            }
+            InputEvent::ModifiersChanged(modifiers) => {
+                self.modifiers = *modifiers;
+                return None;
             }
             InputEvent::MouseButton(mouse) if mouse.is_pressed() => {
                 let button = mouse.button();

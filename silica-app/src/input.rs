@@ -31,12 +31,7 @@ impl silica_gui::KeyboardEvent for KeyboardEvent {
         shortcut_key(&self.logical_key, self.physical_key)
     }
     fn modifiers(&self) -> Modifiers {
-        Modifiers {
-            shift: self.modifiers.shift_key(),
-            ctrl: self.modifiers.control_key(),
-            alt: self.modifiers.alt_key(),
-            logo: self.modifiers.super_key(),
-        }
+        silica_modifiers(self.modifiers)
     }
     fn is_pressed(&self) -> bool {
         self.state == ElementState::Pressed
@@ -216,12 +211,24 @@ impl KeyboardEvent {
     }
 }
 
+/// The silica modifiers for winit's.
+fn silica_modifiers(modifiers: ModifiersState) -> Modifiers {
+    Modifiers {
+        shift: modifiers.shift_key(),
+        ctrl: modifiers.control_key(),
+        alt: modifiers.alt_key(),
+        logo: modifiers.super_key(),
+    }
+}
+
 /// The silica input events for a winit window event, given the modifiers held (from winit's `ModifiersChanged`), in
 /// the order to pass them to [`Gui::handle_input`](silica_gui::Gui::handle_input). Most events give none or one; a
 /// key press that types text gives the key event and then the text.
 ///
 /// Pointer positions are in physical pixels from the window's top left. Input method (IME) compositions become
-/// [`InputEvent::Preedit`] and commits [`InputEvent::Text`].
+/// [`InputEvent::Preedit`] and commits [`InputEvent::Text`]. `ModifiersChanged` becomes
+/// [`InputEvent::ModifiersChanged`]; keep its state for the key events that follow too, since winit sends a modifier
+/// key's own key event before the `ModifiersChanged` it causes.
 pub fn input_events(event: &WindowEvent, modifiers: ModifiersState) -> Vec<InputEvent> {
     match event {
         WindowEvent::CursorMoved { position, .. } => vec![InputEvent::MouseMotion(PhysicalPoint::new(
@@ -229,6 +236,9 @@ pub fn input_events(event: &WindowEvent, modifiers: ModifiersState) -> Vec<Input
             position.y as i32,
         ))],
         WindowEvent::CursorLeft { .. } => vec![InputEvent::MouseOut],
+        WindowEvent::ModifiersChanged(modifiers) => {
+            vec![InputEvent::ModifiersChanged(silica_modifiers(modifiers.state()))]
+        }
         WindowEvent::MouseInput { state, button, .. } => {
             vec![InputEvent::MouseButton(MouseButtonEvent::new(*button, *state))]
         }
@@ -363,5 +373,12 @@ mod tests {
         let events = input_events(&preedit, ModifiersState::empty());
         assert!(matches!(events.as_slice(), [InputEvent::Preedit { text, cursor: Some((2, 2)) }] if text == "ni"));
         assert!(input_events(&WindowEvent::Ime(Ime::Enabled), ModifiersState::empty()).is_empty());
+    }
+
+    #[test]
+    fn modifier_changes_are_passed_on() {
+        let event = WindowEvent::ModifiersChanged(ModifiersState::SHIFT.into());
+        let events = input_events(&event, ModifiersState::SHIFT);
+        assert!(matches!(events[..], [InputEvent::ModifiersChanged(modifiers)] if modifiers == Modifiers::SHIFT));
     }
 }

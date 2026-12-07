@@ -143,6 +143,8 @@ impl MetricRole {
     pub const GROUP_PADDING: MetricRole = MetricRole("group.padding");
     /// The space between the widgets in a group box.
     pub const GROUP_GAP: MetricRole = MetricRole("group.gap");
+    /// The space between a list view's row (or grid cell) and its content: side offsets.
+    pub const LIST_ROW_PADDING: MetricRole = MetricRole("list.row_padding");
     /// The width of the edge of a segment's inner image on each side, as side offsets: its border, and at the bottom
     /// usually its shadow too. Each segment of a segmented control after the first is drawn over the one before it by
     /// that segment's right value in a row, or its bottom value in a column, so that the edges they share are drawn
@@ -164,9 +166,15 @@ impl MetricRole {
         Self::SPIN_BUTTON_WIDTH,
         Self::GROUP_PADDING,
         Self::GROUP_GAP,
+        Self::LIST_ROW_PADDING,
     ];
     /// The built-in roles whose metric is side offsets rather than one number.
-    pub const BUILT_IN_SIDES: &[MetricRole] = &[Self::BUTTON_PADDING, Self::FIELD_PADDING, Self::SEGMENT_OVERLAP];
+    pub const BUILT_IN_SIDES: &[MetricRole] = &[
+        Self::BUTTON_PADDING,
+        Self::FIELD_PADDING,
+        Self::SEGMENT_OVERLAP,
+        Self::LIST_ROW_PADDING,
+    ];
 }
 
 /// A size in logical pixels: one number, or a value for each side (top, right, bottom, left) for spacing such as
@@ -239,12 +247,18 @@ impl VisualRole {
     pub const TRACK_PROGRESS: VisualRole = VisualRole("track.progress");
     /// The bar of a progress bar, drawn over its track from the start, as long as the progress.
     pub const PROGRESS: VisualRole = VisualRole("progress");
+    /// A row of a list view, or a cell of one laid out as a grid, behind its content. Flat, with a hover look; toggled
+    /// on, the row is selected, in the selection color.
+    pub const LIST_ROW: VisualRole = VisualRole("list.row");
     /// The focus indicator of a widget with rounded corners, such as a button: drawn over it after keyboard
     /// navigation.
     pub const FOCUS: VisualRole = VisualRole("focus");
-    /// The focus indicator of a widget with square corners, such as a text field. Falls back to
-    /// [`FOCUS`](Self::FOCUS).
+    /// The focus indicator of something with square corners and no border of its own, such as a list's current row or
+    /// a scroll area inside its panel: at its edge. Falls back to [`FOCUS`](Self::FOCUS).
     pub const FOCUS_SQUARE: VisualRole = VisualRole("focus.square");
+    /// The focus indicator of a text field (or a spin box), drawn over the field's frame, so inside its border. Falls
+    /// back to [`FOCUS_SQUARE`](Self::FOCUS_SQUARE).
+    pub const FOCUS_SQUARE_FIELD: VisualRole = VisualRole("focus.square.field");
     /// The visual roles every theme must define. The other `button.` roles fall back to [`BUTTON`](Self::BUTTON).
     pub const BUILT_IN: &[VisualRole] = &[
         Self::BUTTON,
@@ -255,6 +269,7 @@ impl VisualRole {
         Self::TRACK,
         Self::PROGRESS,
         Self::GROUP_TITLE,
+        Self::LIST_ROW,
         Self::FOCUS,
     ];
 }

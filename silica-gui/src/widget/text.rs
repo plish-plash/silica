@@ -943,7 +943,7 @@ impl Widget for TextField {
         renderer.pop_scroll_area();
     }
     fn focus_role(&self) -> VisualRole {
-        VisualRole::FOCUS_SQUARE
+        VisualRole::FOCUS_SQUARE_FIELD
     }
     fn focusable(&self) -> bool {
         true

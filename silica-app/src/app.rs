@@ -276,8 +276,11 @@ impl<A: 'static> ApplicationHandler<accesskit_winit::Event> for Runner<A> {
                 app.window.request_redraw();
             }
             WindowEvent::RedrawRequested => request = app.render(),
-            WindowEvent::ModifiersChanged(modifiers) => self.modifiers = modifiers.state(),
             _ => {
+                // Kept for the key events that follow, and passed on to the GUI for the pointer events.
+                if let WindowEvent::ModifiersChanged(modifiers) = &event {
+                    self.modifiers = modifiers.state();
+                }
                 for input in input_events(&event, self.modifiers) {
                     let (executor, _) = app.gui.handle_input(input);
                     request = request.max(app.after_events(executor));

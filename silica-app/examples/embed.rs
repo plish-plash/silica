@@ -366,7 +366,11 @@ impl ApplicationHandler for App {
                 host.window.request_redraw();
             }
             WindowEvent::RedrawRequested => host.render(),
-            WindowEvent::ModifiersChanged(modifiers) => host.modifiers = modifiers.state(),
+            // Kept for the key events that follow, and passed on to the GUI for the pointer events.
+            WindowEvent::ModifiersChanged(modifiers) => {
+                host.modifiers = modifiers.state();
+                host.input(&event);
+            }
             _ => host.input(&event),
         }
     }

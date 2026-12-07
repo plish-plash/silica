@@ -598,7 +598,7 @@ fn grid_uneven_columns_and_partial_last_row() {
     let children: Vec<_> = sizes.iter().map(|(w, h)| tree.leaf(*w, *h)).collect();
     let root = tree.container(
         style(|s| {
-            s.layout = Layout::Grid(2);
+            s.layout = Layout::Grid(Columns::Fixed(2));
             s.gap = 2;
         }),
         &children,
@@ -620,7 +620,7 @@ fn grid_main_and_cross_align() {
     let b = tree.leaf(10, 20);
     let root = tree.container(
         style(|s| {
-            s.layout = Layout::Grid(2);
+            s.layout = Layout::Grid(Columns::Fixed(2));
             s.main_align = Align::End;
             s.cross_align = Align::Center;
         }),
@@ -639,7 +639,7 @@ fn grid_grow() {
     let a = tree.leaf_with(style(|s| s.grow = true), 10, 10);
     let b = tree.leaf(10, 10);
     let c = tree.leaf(10, 10);
-    let root = tree.container(style(|s| s.layout = Layout::Grid(2)), &[a, b, c]);
+    let root = tree.container(style(|s| s.layout = Layout::Grid(Columns::Fixed(2))), &[a, b, c]);
     tree.layout(root, 100, 50);
     // The first column grows, which affects every child in it.
     assert_eq!(tree.rect(a), rect(0, 0, 90, 10));
@@ -653,7 +653,7 @@ fn grid_column_direction() {
     let children: Vec<_> = (0..4).map(|_| tree.leaf(10, 10)).collect();
     let root = tree.container(
         style(|s| {
-            s.layout = Layout::Grid(2);
+            s.layout = Layout::Grid(Columns::Fixed(2));
             s.direction = Direction::Column;
         }),
         &children,
@@ -672,10 +672,78 @@ fn grid_row_fits_tallest_child() {
     let mut tree = Tree::default();
     let a = tree.leaf(10, 10);
     let b = tree.leaf(10, 30);
-    let root = tree.container(style(|s| s.layout = Layout::Grid(2)), &[a, b]);
+    let root = tree.container(style(|s| s.layout = Layout::Grid(Columns::Fixed(2))), &[a, b]);
     tree.layout(root, 100, 50);
     assert_eq!(tree.area(root).measured_size, PhysicalSize::new(20, 30));
     assert_eq!(tree.rect(b).height(), 30);
+}
+
+#[test]
+fn fill_grid_fits_as_many_equal_columns_as_the_width_allows() {
+    let mut tree = Tree::default();
+    let sizes = [(10, 10), (30, 10), (20, 15), (5, 10), (15, 10)];
+    let children: Vec<_> = sizes.iter().map(|(w, h)| tree.leaf(*w, *h)).collect();
+    let root = tree.container(
+        style(|s| {
+            s.layout = Layout::Grid(Columns::Fill);
+            s.gap = 2;
+            s.cross_align = Align::Start;
+        }),
+        &children,
+    );
+    // Every column is as wide as the widest child (30): in 100 pixels, three fit (30 + 2 + 30 + 2 + 30 = 94). Each
+    // child fills its column's width, as in a grid with a fixed number of columns.
+    tree.layout(root, 100, 50);
+    assert_eq!(tree.area(root).measured_size, PhysicalSize::new(94, 32));
+    assert_eq!(tree.rect(children[0]), rect(0, 0, 30, 10));
+    assert_eq!(tree.rect(children[1]), rect(32, 0, 30, 10));
+    assert_eq!(tree.rect(children[2]), rect(64, 0, 30, 15));
+    assert_eq!(tree.rect(children[3]), rect(0, 17, 30, 10));
+    // Narrower, two fit; wider, all five, in one row. The count follows the width the grid is laid out in.
+    tree.layout(root, 70, 50);
+    assert_eq!(tree.rect(children[2]), rect(0, 17, 30, 15));
+    tree.layout(root, 200, 50);
+    assert_eq!(tree.rect(children[4]), rect(128, 0, 30, 10));
+}
+
+#[test]
+fn fill_grid_has_at_least_one_column() {
+    let mut tree = Tree::default();
+    let a = tree.leaf(30, 10);
+    let b = tree.leaf(30, 10);
+    let root = tree.container(style(|s| s.layout = Layout::Grid(Columns::Fill)), &[a, b]);
+    // Narrower than one column: one column, which overflows.
+    tree.layout(root, 20, 50);
+    assert_eq!(tree.rect(b), rect(0, 10, 30, 10));
+}
+
+#[test]
+fn fill_grid_in_unbounded_space_is_one_row() {
+    let mut tree = Tree::default();
+    let children: Vec<_> = (0..3).map(|_| tree.leaf(10, 10)).collect();
+    let grid = tree.container(style(|s| s.layout = Layout::Grid(Columns::Fill)), &children);
+    // A parent that scrolls horizontally offers the grid unbounded width.
+    let root = tree.container(style(|s| s.overflow = BoolVector2D { x: true, y: false }), &[grid]);
+    tree.layout(root, 15, 50);
+    assert_eq!(tree.area(grid).measured_size, PhysicalSize::new(30, 10));
+}
+
+#[test]
+fn fill_grid_columns_dont_grow() {
+    let mut tree = Tree::default();
+    let a = tree.leaf_with(style(|s| s.grow = true), 10, 10);
+    let b = tree.leaf(10, 10);
+    let root = tree.container(
+        style(|s| {
+            s.layout = Layout::Grid(Columns::Fill);
+            s.main_align = Align::Center;
+        }),
+        &[a, b],
+    );
+    tree.layout(root, 100, 50);
+    // Both fit in one row; the space left is placed by the main alignment, not given to a growing column.
+    assert_eq!(tree.rect(a), rect(40, 0, 10, 10));
+    assert_eq!(tree.rect(b), rect(50, 0, 10, 10));
 }
 
 // Gaps
@@ -776,7 +844,7 @@ fn grid_growing_columns_are_offered_the_space_left() {
     let a = tree.leaf_with(style(|s| s.grow = true), 10, 10);
     let b = tree.leaf(30, 10);
     let c = tree.leaf(10, 10);
-    let root = tree.container(style(|s| s.layout = Layout::Grid(2)), &[a, b, c]);
+    let root = tree.container(style(|s| s.layout = Layout::Grid(Columns::Fixed(2))), &[a, b, c]);
     tree.layout(root, 100, 50);
     assert_eq!(tree.widget(b).available.unwrap().width, Limit::Max(100));
     // The first column grows, so both of its children are offered what the second column left.
@@ -855,7 +923,7 @@ fn align_self_overrides_cross_align() {
     let c = tree.leaf(10, 30);
     let root = tree.container(
         style(|s| {
-            s.layout = Layout::Grid(3);
+            s.layout = Layout::Grid(Columns::Fixed(3));
             s.cross_align = Align::End;
         }),
         &[a, b, c],
@@ -897,7 +965,7 @@ fn stack_children_keep_their_measured_size() {
 fn grid_overflow() {
     let mut tree = Tree::default();
     let children: Vec<_> = (0..4).map(|_| tree.leaf(10, 10)).collect();
-    let root = tree.container(style(|s| s.layout = Layout::Grid(2)), &children);
+    let root = tree.container(style(|s| s.layout = Layout::Grid(Columns::Fixed(2))), &children);
     tree.layout(root, 20, 20);
     assert!(!tree.area(root).overflowed);
     tree.layout(root, 20, 19);
@@ -921,7 +989,7 @@ fn grid_keeps_measured_sizes() {
     let a = tree.leaf(10, 10);
     let b = tree.leaf(30, 10);
     let c = tree.leaf(20, 5);
-    let root = tree.container(style(|s| s.layout = Layout::Grid(2)), &[a, b, c]);
+    let root = tree.container(style(|s| s.layout = Layout::Grid(Columns::Fixed(2))), &[a, b, c]);
     tree.layout(root, 100, 50);
     assert_eq!(tree.area(a).measured_size, PhysicalSize::new(10, 10));
     assert_eq!(tree.area(c).measured_size, PhysicalSize::new(20, 5));

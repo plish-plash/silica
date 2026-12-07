@@ -5,6 +5,7 @@ mod events;
 mod focus;
 mod group;
 mod input;
+mod list;
 mod progress;
 mod scroll;
 mod spin;
@@ -87,6 +88,7 @@ impl std::fmt::Debug for Event {
             InputEvent::MouseButton(mouse) => write!(f, "MouseButton({mouse:?})"),
             InputEvent::MouseOut => write!(f, "MouseOut"),
             InputEvent::MouseWheel(delta) => write!(f, "MouseWheel({delta:?})"),
+            InputEvent::ModifiersChanged(modifiers) => write!(f, "ModifiersChanged({modifiers:?})"),
         }
     }
 }
@@ -103,6 +105,7 @@ impl PartialEq for Event {
             (InputEvent::MouseButton(a), InputEvent::MouseButton(b)) => a == b,
             (InputEvent::MouseOut, InputEvent::MouseOut) => true,
             (InputEvent::MouseWheel(a), InputEvent::MouseWheel(b)) => a == b,
+            (InputEvent::ModifiersChanged(a), InputEvent::ModifiersChanged(b)) => a == b,
             _ => false,
         }
     }

@@ -128,7 +128,7 @@ impl Widget for SpinBox {
         true
     }
     fn focus_role(&self) -> VisualRole {
-        VisualRole::FOCUS_SQUARE
+        VisualRole::FOCUS_SQUARE_FIELD
     }
     fn accessibility(
         &self,

@@ -74,9 +74,10 @@ A theme must define these roles, or roles they fall back to. Apps can use roles 
 | `spin.button_width` | The width of a spin box's up and down buttons. |
 | `group.padding` | The space between a group box's panel and its content. |
 | `group.gap` | The space between the widgets in a group box. |
+| `list.row_padding` | Side offsets: the space between a list view's row (or grid cell) and its content. |
 | `separator.width` | The thickness of a separator. |
 
-All metrics except `button.padding`, `field.padding` and `segment.overlap` must be one number. Minimum sizes are a floor: an app can make a widget larger, but not smaller.
+All metrics except `button.padding`, `field.padding`, `segment.overlap` and `list.row_padding` must be one number. Minimum sizes are a floor: an app can make a widget larger, but not smaller.
 
 | Surface role | Used for |
 |---|---|
@@ -101,12 +102,14 @@ All metrics except `button.padding`, `field.padding` and `segment.overlap` must 
 | `arrow.up.small`, `arrow.down.small` | The arrows on a spin box's up and down buttons, which are half a control tall, at their size in the atlas, centered. |
 | `track` | The track of a slider or scrollbar, behind the handle, over the whole slider. |
 | `group.title` | The title of a group box: a small panel with square corners, since it isn't a button, joined to the panel below it. Like the active tab, its look is drawn over the panel's top border too, so it must be open at the bottom, with the panel's fill. |
+| `list.row` | A row of a list view, or a cell of one laid out as a grid, behind its content. Flat, since the list makes clear that it can be clicked, with a hover look; toggled on is a selected row, in the `selection` color. |
 | `track.progress` | The background of a progress bar, over the whole bar. Falls back to `track`. |
 | `progress` | The bar of a progress bar, over its track from the start, as long as the progress, but at least as long as it is tall. Flat, since it isn't something to press. |
 | `focus` | The focus indicator of widgets with rounded corners, drawn over the focused widget's border box. |
-| `focus.square` | The focus indicator of widgets with square corners, such as text fields. Falls back to `focus`. |
+| `focus.square` | The focus indicator of something with square corners and no border of its own, such as a list's current row or a scroll area inside its panel, drawn at its edge. Falls back to `focus`. |
+| `focus.square.field` | The focus indicator of a text field or spin box, drawn over the field's frame, so inside its border. Falls back to `focus.square`. |
 
-Of these, `button`, `checkmark`, `arrow.down`, `arrow.up.small`, `arrow.down.small`, `track`, `progress`, `group.title` and `focus` must be defined; the others fall back to them.
+Of these, `button`, `checkmark`, `arrow.down`, `arrow.up.small`, `arrow.down.small`, `track`, `progress`, `group.title`, `list.row` and `focus` must be defined; the others fall back to them.
 
 ## Metric
 

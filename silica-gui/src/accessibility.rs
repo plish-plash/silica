@@ -91,6 +91,7 @@ fn named_by_content(role: Role) -> bool {
             | Role::MenuItemCheckBox
             | Role::MenuItemRadio
             | Role::Switch
+            | Role::ListBoxOption
     )
 }
 

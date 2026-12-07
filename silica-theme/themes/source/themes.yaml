@@ -32,7 +32,8 @@ atlas:
     track: { svg: track.svg, insets: 7 }
     progress: { svg: progress.svg, insets: 7 }
     focus: { svg: focus.svg, insets: 7 }
-    focus_square: { svg: focus_square.svg, insets: [4, 3, 3, 3] }
+    focus_square: { svg: focus_square.svg, insets: 2 }
+    focus_field: { svg: focus_field.svg, insets: [4, 3, 3, 3] }
 
 # Colors are written as a hue and an Oklch lightness from 0 (black) to 1 (white), such as `blue 0.47`. Oklch is
 # perceptually uniform, so colors of the same lightness look equally light in every hue, and no hue needs tuning.
@@ -89,6 +90,7 @@ themes:
         spin.min_width: 96
         group.padding: 12
         group.gap: 8
+        list.row_padding: [4, 8]
         spin.button_width: 16
         # The width of the inner image's edge on each side: its border, and at the bottom its shadow too. Each segment is
         # drawn over the one before it by that segment's right edge in a row, or its bottom edge in a column.
@@ -206,13 +208,25 @@ themes:
           normal:
             image: progress
             colors: { fill: blue 0.88, border: blue 0.58 }
+        # A row (or cell) of a list view: flat, since the list makes clear it can be clicked. Selected, it has the
+        # selection color.
+        list.row:
+          normal: { color: "#00000000" }
+          hover: { color: gray 0.9 }
+          toggled: { color: blue 0.84 }
         focus:
           normal:
             image: focus
             colors: { fill: blue 0.54 }
+        # Around something square with no border of its own, such as a list's current row: the ring is at its edge.
         focus.square:
           normal:
             image: focus_square
+            colors: { fill: blue 0.54 }
+        # Around a text field, inside its frame.
+        focus.square.field:
+          normal:
+            image: focus_field
             colors: { fill: blue 0.54 }
         # Icons have no colors, so they are drawn in the foreground color.
         checkmark:
@@ -344,13 +358,25 @@ themes:
           normal:
             image: progress
             colors: { fill: blue 0.32, border: blue 0.57 }
+        # A row (or cell) of a list view: flat, since the list makes clear it can be clicked. Selected, it has the
+        # selection color.
+        list.row:
+          normal: { color: "#00000000" }
+          hover: { color: gray 0.3 }
+          toggled: { color: blue 0.36 }
         focus:
           normal:
             image: focus
             colors: { fill: blue 0.62 }
+        # Around something square with no border of its own, such as a list's current row: the ring is at its edge.
         focus.square:
           normal:
             image: focus_square
+            colors: { fill: blue 0.62 }
+        # Around a text field, inside its frame.
+        focus.square.field:
+          normal:
+            image: focus_field
             colors: { fill: blue 0.62 }
         # Icons have no colors, so they are drawn in the foreground color.
         checkmark:

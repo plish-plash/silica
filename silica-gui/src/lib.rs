@@ -79,7 +79,8 @@
 //! **On each input event**, the host:
 //!
 //! 1. converts it into an [`InputEvent`] (`silica_app::input_events` does this for winit) and passes it to
-//!    [`Gui::handle_input`];
+//!    [`Gui::handle_input`], including changes to the modifier keys held ([`InputEvent::ModifiersChanged`]), which
+//!    pointer events such as Shift+click use;
 //! 2. uses the event itself if `handle_input` returns it, because no widget consumed it (a click that missed the GUI,
 //!    for example);
 //! 3. runs the returned [`EventExecutor`] with its application state ([`EventExecutor::execute`]), which handlers reach

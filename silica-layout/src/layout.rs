@@ -306,7 +306,7 @@ impl GridLayout {
         children: &SecondaryMap<Id, Vec<Id>>,
         id: Id,
         available_space: PhysicalSizeLimit,
-        columns: usize,
+        columns: Columns,
         scale: ScaleFactor,
         context: &mut Widget::Context,
     ) -> PhysicalSize {
@@ -317,6 +317,21 @@ impl GridLayout {
         let style = &nodes[id].style;
         let horizontal = style.direction.horizontal();
         let gap = nodes[id].metrics.gap;
+        let columns = match columns {
+            Columns::Fixed(columns) => columns,
+            Columns::Fill => {
+                return Self::measure_fill(
+                    nodes,
+                    children,
+                    &child_ids,
+                    available_space,
+                    horizontal,
+                    gap,
+                    scale,
+                    context,
+                );
+            }
+        };
         let columns = columns.min(child_ids.len());
         let rows = child_ids.len().div_ceil(columns);
         let main_gaps = gaps(gap, columns);
@@ -358,12 +373,62 @@ impl GridLayout {
             PhysicalSize::new(cross_size, main_size)
         }
     }
+    /// Measures a grid of [`Columns::Fill`]: every child is offered the whole main axis, and the columns are as wide as
+    /// the widest child, as many as fit.
+    #[allow(clippy::too_many_arguments)]
+    fn measure_fill<Id: Key, Widget: LayoutWidget>(
+        nodes: &mut SlotMap<Id, Node<Id, Widget>>,
+        children: &SecondaryMap<Id, Vec<Id>>,
+        child_ids: &[Id],
+        available_space: PhysicalSizeLimit,
+        horizontal: bool,
+        gap: i32,
+        scale: ScaleFactor,
+        context: &mut Widget::Context,
+    ) -> PhysicalSize {
+        let mut cell = 0;
+        let mut row_size = 0;
+        for child_id in child_ids {
+            let child_size = measure(nodes, children, *child_id, available_space, scale, context);
+            cell = cell.max(length(child_size, horizontal));
+            row_size = row_size.max(length(child_size, !horizontal));
+        }
+        let columns = Self::fill_count(available_space.axis(horizontal), cell, gap, child_ids.len());
+        let rows = child_ids.len().div_ceil(columns);
+        let main_size = cell * columns as i32 + gaps(gap, columns);
+        let cross_size = row_size * rows as i32 + gaps(gap, rows);
+        if horizontal {
+            PhysicalSize::new(main_size, cross_size)
+        } else {
+            PhysicalSize::new(cross_size, main_size)
+        }
+    }
+    /// The main-axis size of the widest of `child_ids`, as measured.
+    fn widest<Id: Key, Widget: LayoutWidget>(
+        nodes: &SlotMap<Id, Node<Id, Widget>>,
+        child_ids: &[Id],
+        horizontal: bool,
+    ) -> i32 {
+        child_ids
+            .iter()
+            .map(|child_id| length(nodes[*child_id].area.measured_size, horizontal))
+            .max()
+            .unwrap_or(0)
+    }
+    /// How many columns `cell` pixels wide, `gap` apart, fit in `space`: at least one, at most `count`, and `count` if
+    /// the space is unbounded or the columns take no space.
+    fn fill_count(space: Limit, cell: i32, gap: i32, count: usize) -> usize {
+        match space {
+            Limit::Max(space) if cell + gap > 0 => (((space + gap) / (cell + gap)).max(1) as usize).min(count),
+            _ => count,
+        }
+    }
     pub fn layout<Id: Key, Widget: LayoutWidget>(
         nodes: &mut SlotMap<Id, Node<Id, Widget>>,
         children: &SecondaryMap<Id, Vec<Id>>,
         id: Id,
         mut rect: PhysicalRect,
-        columns: usize,
+        columns: Columns,
     ) -> BoolVector2D {
         let child_ids = participating(nodes, children, id);
         if child_ids.is_empty() {
@@ -375,23 +440,38 @@ impl GridLayout {
         let main_align = style.main_align;
         let cross_align = style.cross_align;
         let gap = nodes[id].metrics.gap;
-        let columns = columns.min(child_ids.len());
-        let rows = child_ids.len().div_ceil(columns);
         // The column and row sizes are found again from the measured sizes, rather than stored while measuring, so
         // that each child's measured size stays the size it asked for.
-        let mut column_sizes = vec![0; columns];
-        let mut row_size = 0;
-        for (index, child_id) in child_ids.iter().enumerate() {
-            let measured = nodes[*child_id].area.measured_size;
-            let column_size = &mut column_sizes[index % columns];
-            *column_size = (*column_size).max(length(measured, horizontal));
-            row_size = row_size.max(length(measured, !horizontal));
-        }
+        let row_size = child_ids
+            .iter()
+            .map(|child_id| length(nodes[*child_id].area.measured_size, !horizontal))
+            .max()
+            .unwrap_or(0);
+        // Only a fixed number of columns can grow: filled columns are all the same.
+        let fixed = matches!(columns, Columns::Fixed(_));
+        let (columns, column_sizes) = match columns {
+            Columns::Fixed(columns) => {
+                let columns = columns.min(child_ids.len());
+                let mut column_sizes = vec![0; columns];
+                for (index, child_id) in child_ids.iter().enumerate() {
+                    let measured = length(nodes[*child_id].area.measured_size, horizontal);
+                    column_sizes[index % columns] = column_sizes[index % columns].max(measured);
+                }
+                (columns, column_sizes)
+            }
+            Columns::Fill => {
+                // Worked out again from the width the grid is given, which may be more than it was measured in.
+                let cell = Self::widest(nodes, &child_ids, horizontal);
+                let columns = Self::fill_count(Limit::Max(length(rect.size, horizontal)), cell, gap, child_ids.len());
+                (columns, vec![cell; columns])
+            }
+        };
+        let rows = child_ids.len().div_ceil(columns);
         let used = column_sizes.iter().sum::<i32>() + gaps(gap, columns);
         let free = length(rect.size, horizontal) - used;
         let grow_count = child_ids[..columns]
             .iter()
-            .filter(|child_id| nodes[**child_id].style.grow)
+            .filter(|child_id| fixed && nodes[**child_id].style.grow)
             .count() as i32;
         let mut grow_space = GrowSpace::new(free.max(0), grow_count.max(1));
         if grow_count == 0 {
@@ -405,7 +485,7 @@ impl GridLayout {
         let rows_size = row_size * rows as i32 + gaps(gap, rows);
         for (column, column_size) in column_sizes.into_iter().enumerate() {
             let mut column_length = column_size;
-            if nodes[child_ids[column]].style.grow {
+            if fixed && nodes[child_ids[column]].style.grow {
                 column_length += grow_space.next();
             }
             let mut cell = direction.layout_area(&mut rect, column_length, gap);

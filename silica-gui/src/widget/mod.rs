@@ -4,6 +4,7 @@ mod dropdown;
 mod exclusive;
 mod group;
 mod label;
+mod list;
 mod progress;
 mod scroll;
 mod segmented;
@@ -14,8 +15,8 @@ mod text;
 
 pub(crate) use self::exclusive::*;
 pub use self::{
-    builder::*, button::*, dropdown::*, group::*, label::*, progress::*, scroll::*, segmented::*, slider::*, spin::*,
-    tabs::*, text::*,
+    builder::*, button::*, dropdown::*, group::*, label::*, list::*, progress::*, scroll::*, segmented::*, slider::*,
+    spin::*, tabs::*, text::*,
 };
 use crate::*;
 
@@ -154,8 +155,8 @@ pub trait Widget: Upcast + 'static {
     /// nothing: they are resolved when the widget measures and draws. The default does nothing.
     fn theme_changed(&mut self, theme: &Theme) {}
     /// The visual the theme draws over the widget's [`focus_rect`](Self::focus_rect) while it has keyboard focus,
-    /// matching its shape: [`VisualRole::FOCUS`] for rounded corners (the default), or [`VisualRole::FOCUS_SQUARE`]
-    /// for square ones.
+    /// matching its shape: [`VisualRole::FOCUS`] for rounded corners (the default), [`VisualRole::FOCUS_SQUARE`] for
+    /// square ones, or [`VisualRole::FOCUS_SQUARE_FIELD`] for a text field's frame.
     fn focus_role(&self) -> VisualRole {
         VisualRole::FOCUS
     }

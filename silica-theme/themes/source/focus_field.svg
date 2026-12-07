@@ -1,0 +1,5 @@
+<svg width="8" height="8" viewBox="0 0 8 8" xmlns="http://www.w3.org/2000/svg">
+  <!-- The focus indicator of a text field: a 2-unit ring just inside the border of panel_inset.svg, the field's frame. Used as a nine-slice with insets [4, 3, 3, 3], and drawn over the widget in the accent color.
+       A single shape. -->
+  <path id="fill" fill-rule="evenodd" fill="#426074" d="M1,2 H7 V7 H1 Z M3,4 H5 V5 H3 Z"/>
+</svg>

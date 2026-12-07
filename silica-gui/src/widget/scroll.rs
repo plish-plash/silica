@@ -37,6 +37,9 @@ impl ScrollState {
 /// End to either end. Create one with [`ScrollArea::builder`], which also adds the scrollbars.
 pub struct ScrollArea {
     scroll: Rc<ScrollState>,
+    /// The scroll area of a list view: not focusable itself (the list inside it is), and the focus indicator goes
+    /// around it while the list has the focus.
+    for_list: bool,
 }
 
 impl ScrollArea {
@@ -51,12 +54,17 @@ impl ScrollArea {
             node: Gui::node_builder(),
             horizontal: false,
             vertical: false,
+            for_list: false,
         }
     }
     /// A scroll area widget, sharing its scroll position with `scroll`. Its style must set [`Style::overflow`] on the
     /// scrolled axes.
+    #[cfg(test)]
     pub(crate) fn new(scroll: Rc<ScrollState>) -> Self {
-        ScrollArea { scroll }
+        ScrollArea {
+            scroll,
+            for_list: false,
+        }
     }
     /// The state shared with the scrollbars.
     pub fn state(&self) -> &Rc<ScrollState> {
@@ -101,7 +109,10 @@ impl Widget for ScrollArea {
     }
     fn focusable(&self) -> bool {
         let (view, content) = (self.scroll.view.get(), self.scroll.content.get());
-        content.width > view.width || content.height > view.height
+        !self.for_list && (content.width > view.width || content.height > view.height)
+    }
+    fn shows_focus_for_descendants(&self) -> bool {
+        self.for_list
     }
     fn accessibility(
         &self,
@@ -304,9 +315,16 @@ pub struct ScrollAreaBuilder {
     node: NodeBuilder,
     horizontal: bool,
     vertical: bool,
+    for_list: bool,
 }
 
 impl ScrollAreaBuilder {
+    /// Makes it the scroll area of a list view: not focusable itself, with the focus indicator around it while the
+    /// list inside it has the focus.
+    pub(crate) fn for_list(mut self) -> Self {
+        self.for_list = true;
+        self
+    }
     /// Scrolls horizontally, with a scrollbar below the content.
     pub fn horizontal_scroll(mut self) -> Self {
         self.horizontal = true;
@@ -322,7 +340,11 @@ impl ScrollAreaBuilder {
     /// # Panics
     ///
     /// Panics if no scrollbar was added.
-    pub fn build(mut self, gui: &mut Gui) -> NodeId {
+    pub fn build(self, gui: &mut Gui) -> NodeId {
+        self.build_parts(gui).0
+    }
+    /// Builds like [`build`](Self::build), and also returns the state shared with the scrollbars.
+    pub(crate) fn build_parts(mut self, gui: &mut Gui) -> (NodeId, Rc<ScrollState>) {
         assert!(self.horizontal || self.vertical, "no scrollbars");
         let parent = self.node.take_parent();
         let content = self.node.take_children();
@@ -336,7 +358,13 @@ impl ScrollAreaBuilder {
                 style.grow = true;
             })
             .children(content)
-            .build_widget(gui, ScrollArea::new(scroll.clone()))
+            .build_widget(
+                gui,
+                ScrollArea {
+                    scroll: scroll.clone(),
+                    for_list: self.for_list,
+                },
+            )
             .into();
         let scrollbar = |gui: &mut Gui, vertical: bool| -> NodeId {
             Slider::node_builder()
@@ -384,7 +412,7 @@ impl ScrollAreaBuilder {
         if let Some(parent) = parent {
             gui.add_child(parent, container);
         }
-        container
+        (container, scroll)
     }
 }
 impl Builder for ScrollAreaBuilder {
