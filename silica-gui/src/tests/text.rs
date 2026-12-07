@@ -351,21 +351,21 @@ fn scroll_areas_follow_the_caret_and_the_focus() {
     }
     assert_eq!(gui.focused(), Some(below.into()));
     gui.layout();
-    assert_eq!(area.scroll(&gui).y, 1.0);
+    assert_eq!(area.scroll(&gui, Axis::Vertical), 1.0);
     // Back in the field at the top, the scroll area follows the focus back.
     send(&mut gui, key(Modifiers::SHIFT, Key::Tab));
     gui.layout();
-    assert_eq!(area.scroll(&gui).y, 0.0);
+    assert_eq!(area.scroll(&gui, Axis::Vertical), 0.0);
     // Typing new lines moves the caret down past the visible part, and the scroll area follows it.
     for _ in 0..6 {
         send(&mut gui, tap(Key::Enter));
     }
     gui.layout();
-    let caret_followed = area.scroll(&gui).y;
+    let caret_followed = area.scroll(&gui, Axis::Vertical);
     assert!(caret_followed > 0.0);
     send(&mut gui, key(Modifiers::COMMAND, Key::Home));
     gui.layout();
-    assert!(area.scroll(&gui).y < caret_followed);
+    assert!(area.scroll(&gui, Axis::Vertical) < caret_followed);
 }
 
 #[test]

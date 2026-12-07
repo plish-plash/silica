@@ -226,7 +226,7 @@ fn slider_drag_captures() {
     let slider = {
         let value = value.clone();
         // A 132 pixel track with a 28 pixel handle leaves 104 pixels of travel.
-        Slider::builder("Value")
+        Slider::builder("Value", 0.0..=1.0)
             .modify_style(|style| style.min_size = Size::new(132, 32))
             .build(&mut gui, move |_, v| value.set(Some(v)))
     };
@@ -263,7 +263,7 @@ fn slider_drag_captures() {
 fn slider_handle_moves_from_where_it_was_grabbed() {
     let mut gui = test_gui();
     // A 128 pixel track with a 28 pixel handle leaves 100 pixels of travel, and the handle starts at 20..48.
-    let slider = Slider::builder("Value")
+    let slider = Slider::builder("Value", 0.0..=1.0)
         .value(0.2)
         .modify_style(|style| style.min_size = Size::new(128, 28))
         .build(&mut gui, |_, _| {});
@@ -285,7 +285,7 @@ fn slider_handle_moves_from_where_it_was_grabbed() {
 #[test]
 fn vertical_slider_has_zero_at_the_bottom() {
     let mut gui = test_gui();
-    let slider = Slider::builder("Value")
+    let slider = Slider::builder("Value", 0.0..=1.0)
         .vertical(true)
         .modify_style(|style| style.min_size = Size::new(28, 128))
         .build(&mut gui, |_, _| {});
@@ -309,10 +309,47 @@ fn vertical_slider_has_zero_at_the_bottom() {
 #[test]
 fn slider_starts_at_builder_value() {
     let mut gui = test_gui();
-    let half = Slider::builder("Half").value(0.5).build(&mut gui, |_, _| {});
-    let clamped = Slider::builder("Clamped").value(2.0).build(&mut gui, |_, _| {});
+    let half = Slider::builder("Half", 0.0..=1.0).value(0.5).build(&mut gui, |_, _| {});
+    let clamped = Slider::builder("Clamped", 0.0..=1.0)
+        .value(2.0)
+        .build(&mut gui, |_, _| {});
     assert_eq!(half.value(&gui), 0.5);
     assert_eq!(clamped.value(&gui), 1.0);
+}
+
+#[test]
+fn slider_range_and_step() {
+    let mut gui = test_gui();
+    let minutes = Slider::builder("Minutes", 1.0..=60.0)
+        .step(1.0)
+        .value(10.4)
+        // A 128 pixel track with a 28 pixel handle leaves 100 pixels of travel.
+        .modify_style(|style| style.min_size = Size::new(128, 28))
+        .build(&mut gui, |_, _| {});
+    column_gui(&mut gui, &[minutes.into()]);
+    assert_eq!(minutes.value(&gui), 10.0);
+    // The arrow keys move by a step, and Page Up by a fifth of the range in whole steps.
+    gui.set_focus(minutes);
+    send(&mut gui, tap(Key::ArrowRight));
+    assert_eq!(minutes.value(&gui), 11.0);
+    send(&mut gui, tap(Key::PageUp));
+    assert_eq!(minutes.value(&gui), 23.0);
+    // Pressing the track snaps to whole minutes: the handle's middle at 100 pixels is 86% of the travel, 51.74.
+    send(&mut gui, motion(100, 14));
+    send(&mut gui, press());
+    assert_eq!(minutes.value(&gui), 52.0);
+    send(&mut gui, release());
+    send(&mut gui, tap(Key::End));
+    assert_eq!(minutes.value(&gui), 60.0);
+
+    // In a range that isn't a whole number of steps, the end is a value too.
+    let thirds = Slider::builder("Thirds", 0.0..=10.0)
+        .step(3.0)
+        .build(&mut gui, |_, _| {});
+    thirds.set_value(&mut gui, 9.6);
+    assert_eq!(thirds.value(&gui), 9.0);
+    thirds.set_value(&mut gui, 12.0);
+    assert_eq!(thirds.value(&gui), 10.0);
 }
 
 #[test]
@@ -321,7 +358,7 @@ fn slider_without_travel() {
     let value = Rc::new(Cell::new(None));
     let slider = {
         let value = value.clone();
-        Slider::builder("Value").build(&mut gui, move |_, v| value.set(Some(v)))
+        Slider::builder("Value", 0.0..=1.0).build(&mut gui, move |_, v| value.set(Some(v)))
     };
     // The track is exactly as long as the handle.
     column_gui(&mut gui, &[slider.into()]);

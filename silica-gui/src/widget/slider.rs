@@ -1,45 +1,60 @@
-use std::rc::Rc;
+use std::{ops::RangeInclusive, rc::Rc};
 
 use crate::*;
 
-/// A handle that slides along a track, selecting a value from 0 to 1.
+/// A handle that slides along a track, selecting a number in a range.
 ///
 /// Pressing anywhere on the track moves the handle to the pointer, and the handle follows the pointer until the
-/// button is released, even outside the track. When focused, the arrow keys move it by small steps, Page Up and Page
-/// Down by large ones, and Home and End to either end. The handler is called with the new value whenever it changes.
-/// Scroll areas use sliders as scrollbars, which aren't focusable: the scroll area handles the keys. Create one with
-/// [`Slider::builder`].
+/// button is released, even outside the track. When focused, the arrow keys move it by a step, Page Up and Page Down by
+/// a fifth of the range, and Home and End to either end. With a [step](SliderBuilder::step), the value snaps to it. The
+/// handler is called with the new value whenever it changes. Scroll areas use sliders as scrollbars, which aren't
+/// focusable: the scroll area handles the keys. Create one with [`Slider::builder`].
 pub struct Slider {
     vertical: bool,
-    value: f32,
+    min: f64,
+    max: f64,
+    /// What the value snaps to, counted from `min`; `None` for any value.
+    step: Option<f64>,
+    value: f64,
     scroll: Option<Rc<ScrollState>>,
     state: ButtonState,
-    on_changed: Option<EventFn<f32, Slider>>,
+    on_changed: Option<EventFn<f64, Slider>>,
     /// While the handle is dragged, how far from its start (along the track) it was grabbed, so that spot stays under
     /// the pointer.
     grab: Option<i32>,
 }
 
 impl Slider {
-    /// How far the arrow keys move the value.
-    const KEY_STEP: f32 = 0.05;
-    /// How far Page Up and Page Down move the value.
-    const PAGE_STEP: f32 = 0.2;
-    /// A builder for a horizontal slider at 0, at least [`MetricRole::CONTROL_HEIGHT`] in each direction. A slider
-    /// has no text of its own, so `name` is what assistive technology reads for it, usually the same as the text next
-    /// to it.
-    pub fn builder(name: &str) -> SliderBuilder {
+    /// A builder for a horizontal slider for a number in `range`, starting at its start, with any value in it (no
+    /// step), at least [`MetricRole::CONTROL_HEIGHT`] in each direction. A slider has no text of its own, so `name` is
+    /// what assistive technology reads for it, usually the same as the text next to it.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the range is empty or not finite.
+    pub fn builder(name: &str, range: RangeInclusive<f64>) -> SliderBuilder {
+        let (min, max) = range.into_inner();
+        assert!(
+            min.is_finite() && max.is_finite() && min < max,
+            "a slider's range must be finite and not empty, not {min}..={max}"
+        );
         SliderBuilder {
             node: Self::node_builder().name(name),
             vertical: false,
-            value: 0.0,
+            min,
+            max,
+            step: None,
+            value: min,
         }
     }
-    /// A scrollbar for the scroll area that shares `scroll`. Its value is the area's scroll position on its axis, and
-    /// its handle shows how much of the content is visible.
+    /// A scrollbar for the scroll area that shares `scroll`. Its value is the area's scroll position on its axis, from
+    /// 0 to 1, and its handle shows how much of the content is visible.
     pub(crate) fn new_scrollbar(vertical: bool, scroll: Rc<ScrollState>) -> Self {
         Slider {
             vertical,
+            min: 0.0,
+            max: 1.0,
+            step: None,
             value: 0.0,
             scroll: Some(scroll),
             state: ButtonState::Normal,
@@ -72,8 +87,8 @@ impl Slider {
         ((visible * track as f32) as i32).max(min_length.to_physical(area.scale))
     }
 
-    /// Whether the value runs against the track's direction: a vertical slider has 0 at the bottom. A scrollbar's value
-    /// is the scroll position, so it has 0 at the top.
+    /// Whether the value runs against the track's direction: a vertical slider has its minimum at the bottom. A
+    /// scrollbar's value is the scroll position, so it has 0 at the top.
     fn inverted(&self) -> bool {
         self.vertical && self.scroll.is_none()
     }
@@ -82,12 +97,9 @@ impl Slider {
         let handle_size = self.handle_size(area, theme);
         let rect = area.content_rect;
         let travel = if self.vertical { rect.height() } else { rect.width() } - handle_size;
-        let fraction = if self.inverted() {
-            1.0 - self.value()
-        } else {
-            self.value()
-        };
-        let offset = (fraction * travel.max(0) as f32) as i32;
+        let fraction = (self.value() - self.min) / (self.max - self.min);
+        let fraction = if self.inverted() { 1.0 - fraction } else { fraction };
+        let offset = (fraction * travel.max(0) as f64) as i32;
         if self.vertical {
             PhysicalRect::new(
                 PhysicalPoint::new(rect.min_x(), rect.min_y() + offset),
@@ -100,20 +112,39 @@ impl Slider {
             )
         }
     }
-    /// The value, from 0 to 1. For a scrollbar, the scroll position on its axis.
-    pub fn value(&self) -> f32 {
+    /// How far the arrow keys move the value: the step, or a twentieth of the range without one.
+    fn key_step(&self) -> f64 {
+        self.step.unwrap_or((self.max - self.min) / 20.0)
+    }
+    /// How far Page Up and Page Down move the value: a fifth of the range, in whole key steps.
+    fn page_step(&self) -> f64 {
+        let key_step = self.key_step();
+        ((self.max - self.min) / 5.0 / key_step).round().max(1.0) * key_step
+    }
+    /// `value` clamped to the range and snapped to the step. The end of the range is always a value, even when the
+    /// range isn't a whole number of steps.
+    fn constrain(&self, value: f64) -> f64 {
+        let value = value.clamp(self.min, self.max);
+        match self.step {
+            Some(step) if value < self.max => (self.min + ((value - self.min) / step).round() * step).min(self.max),
+            _ => value,
+        }
+    }
+    /// The value. For a scrollbar, the scroll position on its axis, from 0 to 1.
+    pub(crate) fn value(&self) -> f64 {
         match &self.scroll {
             Some(scroll) if self.vertical => scroll.position().y,
             Some(scroll) => scroll.position().x,
             None => self.value,
         }
     }
-    /// Moves the handle, without calling the handler. `value` is clamped to 0 to 1. For a scrollbar, this scrolls the
+    /// Moves the handle to `value`, clamped and snapped, without calling the handler. For a scrollbar, this scrolls the
     /// area.
-    pub fn set_value(&mut self, value: f32) {
+    fn set_value(&mut self, value: f64) {
+        let value = self.constrain(value);
         match &self.scroll {
             Some(scroll) => scroll.set_position(value, self.vertical),
-            None => self.value = value.clamp(0.0, 1.0),
+            None => self.value = value,
         }
     }
 }
@@ -122,43 +153,69 @@ impl Slider {
 /// ```no_run
 /// # use silica_gui::*;
 /// # fn example(gui: &mut Gui) -> WidgetId<Slider> {
-/// Slider::builder("Volume")
-///     .value(0.5)
-///     .build(gui, |_context, value| println!("The volume is now {value}"))
+/// Slider::builder("Autosave every", 1.0..=60.0)
+///     .step(1.0)
+///     .value(10.0)
+///     .build(gui, |_context, minutes| {
+///         println!("Autosave every {minutes} minutes")
+///     })
 /// # }
 /// ```
 #[must_use]
 pub struct SliderBuilder {
     node: NodeBuilder,
     vertical: bool,
-    value: f32,
+    min: f64,
+    max: f64,
+    step: Option<f64>,
+    value: f64,
 }
 
 impl SliderBuilder {
-    /// Makes the slider vertical, with 0 at the bottom, so that Up raises the value. The default is horizontal, with 0
-    /// at the left.
+    /// Makes the slider vertical, with the start of its range at the bottom, so that Up raises the value. The default
+    /// is horizontal, with the start at the left.
     pub fn vertical(mut self, vertical: bool) -> Self {
         self.vertical = vertical;
         self
     }
-    /// Sets the value the slider starts at, clamped to 0 to 1. The default is 0.
-    pub fn value(mut self, value: f32) -> Self {
-        self.value = value.clamp(0.0, 1.0);
+    /// Makes the value snap to `step`, counted from the start of the range, and the arrow keys move it by one step. The
+    /// end of the range is a value too, even if the range isn't a whole number of steps. The default is no step: any
+    /// value in the range, and the arrow keys move it by a twentieth of the range.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `step` isn't positive and finite.
+    pub fn step(mut self, step: f64) -> Self {
+        assert!(
+            step.is_finite() && step > 0.0,
+            "a slider's step must be positive, not {step}"
+        );
+        self.step = Some(step);
+        self
+    }
+    /// Sets the value the slider starts at, clamped to the range and snapped to the step. The default is the start of
+    /// the range.
+    pub fn value(mut self, value: f64) -> Self {
+        self.value = value;
         self
     }
     /// Creates the slider, which calls `on_changed` with the new value whenever the user moves it.
     pub fn build<F>(self, gui: &mut Gui, on_changed: F) -> WidgetId<Slider>
     where
-        F: Fn(EventContext<Slider>, f32) + 'static,
+        F: Fn(EventContext<Slider>, f64) + 'static,
     {
-        let slider = Slider {
+        let mut slider = Slider {
             vertical: self.vertical,
-            value: self.value,
+            min: self.min,
+            max: self.max,
+            step: self.step,
+            value: self.min,
             scroll: None,
             state: ButtonState::Normal,
             on_changed: Some(EventFn::new(on_changed)),
             grab: None,
         };
+        slider.set_value(self.value);
         self.node.build_widget(gui, slider)
     }
 }
@@ -181,17 +238,17 @@ impl Widget for Slider {
         {
             let value = self.value();
             let new_value = if key.is_press(Key::ArrowLeft) || key.is_press(Key::ArrowDown) {
-                value - Self::KEY_STEP
+                value - self.key_step()
             } else if key.is_press(Key::ArrowRight) || key.is_press(Key::ArrowUp) {
-                value + Self::KEY_STEP
+                value + self.key_step()
             } else if key.is_press(Key::PageDown) {
-                value - Self::PAGE_STEP
+                value - self.page_step()
             } else if key.is_press(Key::PageUp) {
-                value + Self::PAGE_STEP
+                value + self.page_step()
             } else if key.is_press(Key::Home) {
-                0.0
+                self.min
             } else if key.is_press(Key::End) {
-                1.0
+                self.max
             } else {
                 return state_input.action;
             };
@@ -224,18 +281,18 @@ impl Widget for Slider {
             } else {
                 (input.pointer.x - rect.origin.x, rect.size.width - handle_size)
             };
-            // With no room for the handle to move, the only value is 0.
+            // With no room for the handle to move, the only value is the start of the range.
             let fraction = if travel > 0 {
-                ((position - grab) as f32 / travel as f32).clamp(0.0, 1.0)
+                ((position - grab) as f64 / travel as f64).clamp(0.0, 1.0)
             } else {
                 0.0
             };
-            let value = if self.inverted() && travel > 0 {
+            let fraction = if self.inverted() && travel > 0 {
                 1.0 - fraction
             } else {
                 fraction
             };
-            self.change_value(value, context);
+            self.change_value(self.min + fraction * (self.max - self.min), context);
         }
         state_input.action
     }
@@ -276,10 +333,10 @@ impl Widget for Slider {
         } else {
             Orientation::Horizontal
         });
-        node.set_numeric_value(self.value() as f64);
-        node.set_min_numeric_value(0.0);
-        node.set_max_numeric_value(1.0);
-        node.set_numeric_value_step(Self::KEY_STEP as f64);
+        node.set_numeric_value(self.value());
+        node.set_min_numeric_value(self.min);
+        node.set_max_numeric_value(self.max);
+        node.set_numeric_value_step(self.key_step());
         if self.focusable() {
             node.add_action(Action::Increment);
             node.add_action(Action::Decrement);
@@ -297,9 +354,9 @@ impl Widget for Slider {
         }
         let value = self.value();
         let new_value = match (request.action, &request.data) {
-            (Action::Increment, _) => value + Self::KEY_STEP,
-            (Action::Decrement, _) => value - Self::KEY_STEP,
-            (Action::SetValue, Some(ActionData::NumericValue(new_value))) => *new_value as f32,
+            (Action::Increment, _) => value + self.key_step(),
+            (Action::Decrement, _) => value - self.key_step(),
+            (Action::SetValue, Some(ActionData::NumericValue(new_value))) => *new_value,
             _ => return false,
         };
         self.change_value(new_value, context);
@@ -307,9 +364,9 @@ impl Widget for Slider {
     }
 }
 impl Slider {
-    /// Moves the handle to `value`, clamped to 0 to 1, and calls the handler if the value changed.
-    fn change_value(&mut self, value: f32, context: &mut InputContext) {
-        let value = value.clamp(0.0, 1.0);
+    /// Moves the handle to `value`, clamped and snapped, and calls the handler if the value changed.
+    fn change_value(&mut self, value: f64, context: &mut InputContext) {
+        let value = self.constrain(value);
         if value != self.value() {
             self.set_value(value);
             if let Some(on_changed) = &self.on_changed {
@@ -320,12 +377,13 @@ impl Slider {
     }
 }
 impl WidgetId<Slider> {
-    /// The value, from 0 to 1. `0` if the slider has been deleted.
-    pub fn value(&self, gui: &Gui) -> f32 {
+    /// The value. `0` if the slider has been deleted.
+    pub fn value(&self, gui: &Gui) -> f64 {
         gui.get_widget(*self).map(|slider| slider.value()).unwrap_or(0.0)
     }
-    /// Moves the handle, without calling the handler. Does nothing if the slider has been deleted.
-    pub fn set_value(&self, gui: &mut Gui, value: f32) {
+    /// Moves the handle to `value`, clamped to the range and snapped to the step, without calling the handler. Does
+    /// nothing if the slider has been deleted.
+    pub fn set_value(&self, gui: &mut Gui, value: f64) {
         if let Some(slider) = gui.get_widget_mut(*self) {
             slider.set_value(value);
         }

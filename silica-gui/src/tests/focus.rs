@@ -185,7 +185,7 @@ fn slider_keys() {
     let changes = Rc::new(RefCell::new(Vec::new()));
     let slider = {
         let changes = changes.clone();
-        Slider::builder("Value").build(&mut gui, move |_, value| changes.borrow_mut().push(value))
+        Slider::builder("Value", 0.0..=1.0).build(&mut gui, move |_, value| changes.borrow_mut().push(value))
     };
     column(&mut gui, &[slider.into()]);
     send(&mut gui, tap(Key::Tab));
@@ -313,16 +313,16 @@ fn arrow_keys_scroll_the_area_holding_the_focus() {
     gui.set_focus(buttons[0]);
     let (_, unhandled) = send(&mut gui, tap(Key::ArrowDown));
     assert_eq!(unhandled, None);
-    assert!(area.scroll(&gui).y > 0.0);
+    assert!(area.scroll(&gui, Axis::Vertical) > 0.0);
     send(&mut gui, tap(Key::End));
-    assert_eq!(area.scroll(&gui).y, 1.0);
+    assert_eq!(area.scroll(&gui, Axis::Vertical), 1.0);
     send(&mut gui, tap(Key::Home));
-    assert_eq!(area.scroll(&gui).y, 0.0);
+    assert_eq!(area.scroll(&gui, Axis::Vertical), 0.0);
     // Without the focus inside, it doesn't react.
     gui.clear_focus();
     let (_, unhandled) = send(&mut gui, tap(Key::ArrowDown));
     assert!(unhandled.is_some());
-    assert_eq!(area.scroll(&gui).y, 0.0);
+    assert_eq!(area.scroll(&gui, Axis::Vertical), 0.0);
 }
 
 #[test]

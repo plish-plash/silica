@@ -9,7 +9,7 @@ use crate::accessibility::{
 /// A text field and a slider in a container, laid out as the root, and the container.
 fn settings_gui(gui: &mut Gui) -> (NodeId, WidgetId<TextField>, WidgetId<Slider>) {
     let field = TextField::builder("Name").build(gui, |_, _| {});
-    let slider = Slider::builder("Volume").build(gui, |_, _| {});
+    let slider = Slider::builder("Volume", 0.0..=1.0).build(gui, |_, _| {});
     let group = Gui::node_builder()
         .modify_style(|style| style.direction = Direction::Column)
         .child(field)

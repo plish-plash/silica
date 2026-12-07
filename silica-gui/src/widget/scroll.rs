@@ -6,19 +6,19 @@ use crate::*;
 
 /// The scroll position of a [`ScrollArea`], shared with its scrollbars, and the sizes they need.
 #[derive(Default)]
-pub struct ScrollState {
-    position: Cell<Vector2D<f32, Physical>>,
+pub(crate) struct ScrollState {
+    position: Cell<Vector2D<f64, Physical>>,
     pub(super) view: Cell<PhysicalSize>,
     pub(super) content: Cell<PhysicalSize>,
 }
 
 impl ScrollState {
     /// The scroll position on each axis, from 0 (start) to 1 (end).
-    pub fn position(&self) -> Vector2D<f32, Physical> {
+    pub fn position(&self) -> Vector2D<f64, Physical> {
         self.position.get()
     }
     /// Sets the scroll position on one axis, clamped to 0 (start) to 1 (end).
-    pub fn set_position(&self, position: f32, vertical: bool) {
+    pub fn set_position(&self, position: f64, vertical: bool) {
         let mut scroll = self.position.get();
         if vertical {
             scroll.y = position.clamp(0.0, 1.0);
@@ -32,10 +32,10 @@ impl ScrollState {
 /// Content larger than the space it is shown in, with scrollbars, in a frame drawn as a [`SurfaceRole::PANEL`].
 ///
 /// The scroll area is the frame. Inside it, a viewport offsets and clips the content, beside the scrollbars. The scroll
-/// position is a fraction from 0 to 1 on each axis, kept in a [`ScrollState`] shared with the scrollbars. The mouse
-/// wheel scrolls it when the pointer is over the viewport. The viewport is focusable when its content doesn't fit, and
-/// while it or a widget inside it has the focus, the arrow keys scroll it by lines, Page Up and Page Down by pages, and
-/// Home and End to either end. Create one with [`ScrollArea::builder`], and scroll it from the app with
+/// position is a fraction from 0 to 1 along each axis, shared with the scrollbars. The mouse wheel scrolls it when the
+/// pointer is over the viewport. The viewport is focusable when its content doesn't fit, and while it or a widget
+/// inside it has the focus, the arrow keys scroll it by lines, Page Up and Page Down by pages, and Home and End to
+/// either end. Create one with [`ScrollArea::builder`], and scroll it from the app with
 /// [`set_scroll`](WidgetId::<ScrollArea>::set_scroll).
 pub struct ScrollArea {
     scroll: Rc<ScrollState>,
@@ -134,14 +134,14 @@ impl Widget for Viewport {
         let range = (self.scroll.content.get() - self.scroll.view.get()).max(PhysicalSize::zero());
         let position = self.scroll.position();
         if range.height > 0 {
-            node.set_scroll_y(position.y as f64 * range.height as f64);
+            node.set_scroll_y(position.y * range.height as f64);
             node.set_scroll_y_min(0.0);
             node.set_scroll_y_max(range.height as f64);
             node.add_action(Action::ScrollUp);
             node.add_action(Action::ScrollDown);
         }
         if range.width > 0 {
-            node.set_scroll_x(position.x as f64 * range.width as f64);
+            node.set_scroll_x(position.x * range.width as f64);
             node.set_scroll_x_min(0.0);
             node.set_scroll_x_max(range.width as f64);
             node.add_action(Action::ScrollLeft);
@@ -181,7 +181,7 @@ impl Widget for Viewport {
     fn scroll_offset(&self, area: &Area) -> Option<PhysicalVector> {
         // How far the content can move: zero on an axis where it fits.
         let range = (area.content_rect.size.to_vector() - area.children_size.to_vector()).min(PhysicalVector::zero());
-        Some(self.scroll.position().component_mul(range.to_f32()).to_i32())
+        Some(self.scroll.position().component_mul(range.to_f64()).to_i32())
     }
     fn scroll_to_reveal(&mut self, rect: PhysicalRect, area: &Area) -> bool {
         let view = area.content_rect;
@@ -215,7 +215,7 @@ impl Widget for Viewport {
         ];
         for (target, current, range, vertical) in targets {
             if target != current && range > 0 {
-                self.scroll.set_position(-target as f32 / range as f32, vertical);
+                self.scroll.set_position(-target as f64 / range as f64, vertical);
                 scrolled = true;
             }
         }
@@ -234,7 +234,8 @@ impl Widget for Viewport {
                 let position = self.scroll.position();
                 let current = if vertical { position.y } else { position.x };
                 // Positive deltas move the content toward its start.
-                self.scroll.set_position(current - delta / range as f32, vertical);
+                self.scroll
+                    .set_position(current - delta as f64 / range as f64, vertical);
                 scrolled = true;
             }
         }
@@ -281,7 +282,7 @@ impl Viewport {
             return false;
         }
         let target = match change {
-            Some(pixels) => current + pixels / range as f32,
+            Some(pixels) => current + pixels as f64 / range as f64,
             None => 0.0,
         };
         self.scroll.set_position(target, vertical);
@@ -289,17 +290,22 @@ impl Viewport {
     }
 }
 impl WidgetId<ScrollArea> {
-    /// The scroll position on each axis, from 0 (start) to 1 (end). Zero if the area has been deleted.
-    pub fn scroll(&self, gui: &Gui) -> Vector2D<f32, Physical> {
-        gui.get_widget(*self)
-            .map(|area| area.scroll.position())
-            .unwrap_or_default()
+    /// The scroll position along `axis`, as a fraction of how far the content can scroll: 0 at the start (the top or
+    /// the left), 1 at the end. Zero if the area has been deleted.
+    pub fn scroll(&self, gui: &Gui, axis: Axis) -> f64 {
+        gui.get_widget(*self).map_or(0.0, |area| {
+            let position = area.scroll.position();
+            match axis {
+                Axis::Horizontal => position.x,
+                Axis::Vertical => position.y,
+            }
+        })
     }
-    /// Sets the scroll position on one axis, from 0 (start) to 1 (end), clamped. The scrollbar follows. Does nothing if
-    /// the area has been deleted.
-    pub fn set_scroll(&self, gui: &mut Gui, scroll: f32, vertical: bool) {
+    /// Scrolls along `axis` to `scroll`, a fraction from 0 (the start) to 1 (the end), clamped. The scrollbar follows.
+    /// Does nothing if the area has been deleted.
+    pub fn set_scroll(&self, gui: &mut Gui, axis: Axis, scroll: f64) {
         if let Some(area) = gui.get_widget_mut(*self) {
-            area.scroll.set_position(scroll, vertical);
+            area.scroll.set_position(scroll, axis == Axis::Vertical);
         }
     }
 }

@@ -61,7 +61,7 @@ fn widgets_report_roles_names_and_state() {
         .selected_indices([0])
         .build(&mut gui, |_, _, _| {});
     let updates = Button::checkbox_builder("Check for updates").build(&mut gui, |_, _| {});
-    let volume = Slider::builder("Volume").build(&mut gui, |_, _| {});
+    let volume = Slider::builder("Volume", 0.0..=1.0).build(&mut gui, |_, _| {});
     volume.set_value(&mut gui, 0.25);
     let language = DropdownButton::builder("Language", [(1, "English"), (2, "Deutsch")])
         .selected_index(1)
@@ -170,7 +170,7 @@ fn bounds_follow_scrolling() {
         .build(&mut gui);
     column(&mut gui, &[container.into()]);
     let laid_out = gui.get_area(last).unwrap().content_rect;
-    container.set_scroll(&mut gui, 1.0, true);
+    container.set_scroll(&mut gui, Axis::Vertical, 1.0);
     let update = gui.accessibility_tree();
     let nodes = nodes(&update);
     let bounds = node(&nodes, last).bounds().unwrap();
@@ -197,7 +197,7 @@ fn actions_do_what_the_widgets_do() {
     let values = Rc::new(RefCell::new(Vec::new()));
     let slider = {
         let values = values.clone();
-        Slider::builder("Value").build(&mut gui, move |_, value| values.borrow_mut().push(value))
+        Slider::builder("Value", 0.0..=1.0).build(&mut gui, move |_, value| values.borrow_mut().push(value))
     };
     column(&mut gui, &[button.into(), checkbox.into(), slider.into()]);
 

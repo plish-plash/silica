@@ -203,7 +203,7 @@ fn moving_to_an_item_scrolls_it_into_view() {
     // The scroll area followed the current item to the end.
     let viewport = gui.get_parent(gui.get_widget(list).unwrap().content()).unwrap();
     let area = WidgetId::<ScrollArea>(gui.get_parent(viewport).unwrap(), std::marker::PhantomData);
-    assert_eq!(area.scroll(&gui).y, 1.0);
+    assert_eq!(area.scroll(&gui, Axis::Vertical), 1.0);
     // Page Up moves up by about the list's height.
     send(&mut gui, tap(Key::PageUp));
     let selected = list.selected(&gui).unwrap();

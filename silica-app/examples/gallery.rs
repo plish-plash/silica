@@ -163,7 +163,7 @@ fn build_gui(gui: &mut Gui) -> NodeId {
                                 .build(gui, |_, _| {}),
                         )
                         .child(
-                            Slider::builder("Disabled slider")
+                            Slider::builder("Disabled slider", 0.0..=1.0)
                                 .value(0.5)
                                 // In grid units: 30 units are 120 pixels in the built-in themes.
                                 .modify_style(|style| style.min_size.width = 30)
@@ -204,7 +204,7 @@ fn build_gui(gui: &mut Gui) -> NodeId {
                 )
                 // A vertical slider has 0 at the bottom.
                 .child(
-                    Slider::builder("Level")
+                    Slider::builder("Level", 0.0..=1.0)
                         .vertical(true)
                         .value(0.25)
                         // Style lengths are in the theme's grid units: 24 units are 96 pixels in the built-in themes.
@@ -233,14 +233,15 @@ fn build_gui(gui: &mut Gui) -> NodeId {
                         );
                     }),
                 )
-                .child(Slider::builder("Slider").modify_style(|style| style.grow = true).build(
-                    gui,
-                    move |mut context, value| {
-                        let gui = context.gui();
-                        label.set_text(gui, &format!("Moved Slider {}", value));
-                        progress.set_value(gui, value);
-                    },
-                ))
+                .child(
+                    Slider::builder("Slider", 0.0..=1.0)
+                        .modify_style(|style| style.grow = true)
+                        .build(gui, move |mut context, value| {
+                            let gui = context.gui();
+                            label.set_text(gui, &format!("Moved Slider {}", value));
+                            progress.set_value(gui, value);
+                        }),
+                )
                 .build(gui);
             TabView::event_builder(content)
                 .tabs(["One", "Two", "Three", "Four"])

@@ -6,7 +6,7 @@ use crate::*;
 /// [`set_value`](WidgetId::<ProgressBar>::set_value). A bar for a task whose length isn't known, which moves to show
 /// that work is going on, needs timers (ROADMAP Phase 7).
 pub struct ProgressBar {
-    value: f32,
+    value: f64,
 }
 
 impl ProgressBar {
@@ -26,7 +26,7 @@ impl ProgressBar {
         if self.value <= 0.0 {
             return None;
         }
-        let width = (self.value * track.width() as f32).round() as i32;
+        let width = (self.value * track.width() as f64).round() as i32;
         let width = width.max(track.height()).min(track.width());
         Some(PhysicalRect::new(
             track.origin,
@@ -48,7 +48,7 @@ impl Widget for ProgressBar {
         _context: &mut accessibility::AccessibilityContext,
     ) {
         // As a percentage, which is how screen readers announce progress.
-        let percent = (self.value * 100.0).round() as f64;
+        let percent = (self.value * 100.0).round();
         node.set_role(accessibility::accesskit::Role::ProgressIndicator);
         node.set_numeric_value(percent);
         node.set_min_numeric_value(0.0);
@@ -58,11 +58,11 @@ impl Widget for ProgressBar {
 }
 impl WidgetId<ProgressBar> {
     /// The progress, from 0 to 1. `0.0` if the progress bar has been deleted.
-    pub fn value(&self, gui: &Gui) -> f32 {
+    pub fn value(&self, gui: &Gui) -> f64 {
         gui.get_widget(*self).map_or(0.0, |bar| bar.value)
     }
     /// Sets the progress, clamped to 0 to 1. Does nothing if the progress bar has been deleted.
-    pub fn set_value(&self, gui: &mut Gui, value: f32) {
+    pub fn set_value(&self, gui: &mut Gui, value: f64) {
         if let Some(bar) = gui.get_widget_mut(*self) {
             bar.value = value.clamp(0.0, 1.0);
         }
@@ -87,12 +87,12 @@ impl WidgetId<ProgressBar> {
 #[must_use]
 pub struct ProgressBarBuilder {
     node: NodeBuilder,
-    value: f32,
+    value: f64,
 }
 
 impl ProgressBarBuilder {
     /// Sets the progress it starts at, clamped to 0 to 1. The default is 0.
-    pub fn value(mut self, value: f32) -> Self {
+    pub fn value(mut self, value: f64) -> Self {
         self.value = value.clamp(0.0, 1.0);
         self
     }

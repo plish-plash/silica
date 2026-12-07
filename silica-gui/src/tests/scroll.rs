@@ -74,7 +74,7 @@ fn hovered(gui: &Gui, button: WidgetId<Button>) -> bool {
 fn pointer_input_follows_scrolling() {
     let mut gui = test_gui();
     let (area, buttons) = scrolled_buttons(&mut gui);
-    area.set_scroll(&mut gui, 1.0, true);
+    area.set_scroll(&mut gui, Axis::Vertical, 1.0);
     let viewport = viewport(&gui, buttons[0]);
     let offset = gui
         .get_widget(viewport)
@@ -198,7 +198,7 @@ fn wheel_scrolls_area_under_pointer() {
     let (redraw, unhandled) = send(&mut gui, wheel_down(1.0));
     assert!(redraw);
     assert_eq!(unhandled, None);
-    assert_eq!(area.scroll(&gui).y, 0.8);
+    assert_eq!(area.scroll(&gui, Axis::Vertical), 0.8);
     // The scrollbar shares the scroll position.
     let scrollbar = gui
         .nodes
@@ -208,7 +208,7 @@ fn wheel_scrolls_area_under_pointer() {
     assert_eq!(scrollbar.value(), 0.8);
     // Scrolling stops at the end.
     send(&mut gui, wheel_down(1.0));
-    assert_eq!(area.scroll(&gui).y, 1.0);
+    assert_eq!(area.scroll(&gui, Axis::Vertical), 1.0);
 }
 
 #[test]
@@ -237,8 +237,8 @@ fn wheel_goes_to_outer_area_if_inner_cant_scroll() {
     let point = gui.get_area(inner_content).unwrap().content_rect.center();
     send(&mut gui, InputEvent::MouseMotion(point));
     send(&mut gui, wheel_down(1.0));
-    assert_eq!(inner.scroll(&gui).y, 0.0);
-    assert!(outer.scroll(&gui).y > 0.0);
+    assert_eq!(inner.scroll(&gui, Axis::Vertical), 0.0);
+    assert!(outer.scroll(&gui, Axis::Vertical) > 0.0);
 }
 
 #[test]
@@ -251,5 +251,5 @@ fn wheel_lines_are_logical() {
     let first = gui.get_area(buttons[0]).unwrap().content_rect.center();
     send(&mut gui, InputEvent::MouseMotion(first));
     send(&mut gui, wheel_down(1.0));
-    assert_eq!(area.scroll(&gui).y, 0.8);
+    assert_eq!(area.scroll(&gui, Axis::Vertical), 0.8);
 }

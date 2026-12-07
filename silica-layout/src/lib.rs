@@ -458,6 +458,15 @@ impl Layout {
     }
 }
 
+/// A horizontal or vertical axis, such as the one a scroll area scrolls along.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Axis {
+    /// Left and right.
+    Horizontal,
+    /// Up and down.
+    Vertical,
+}
+
 /// The main axis of a [`Layout::Box`] or [`Layout::Grid`], and the order of children along it.
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
 pub enum Direction {

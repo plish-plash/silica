@@ -83,17 +83,6 @@ impl Default for Settings {
     }
 }
 
-const MIN_AUTOSAVE_MINUTES: u32 = 1;
-const MAX_AUTOSAVE_MINUTES: u32 = 60;
-
-fn minutes_to_slider(minutes: u32) -> f32 {
-    (minutes - MIN_AUTOSAVE_MINUTES) as f32 / (MAX_AUTOSAVE_MINUTES - MIN_AUTOSAVE_MINUTES) as f32
-}
-
-fn slider_to_minutes(value: f32) -> u32 {
-    MIN_AUTOSAVE_MINUTES + (value * (MAX_AUTOSAVE_MINUTES - MIN_AUTOSAVE_MINUTES) as f32).round() as u32
-}
-
 fn minutes_text(minutes: u32) -> String {
     if minutes == 1 {
         "1 minute".to_string()
@@ -148,12 +137,14 @@ fn build_gui(gui: &mut Gui) -> NodeId {
         .toggled(initial.check_for_updates)
         .build(gui, update(|settings, value| settings.check_for_updates = value));
     let autosave_value = Label::create(gui, &minutes_text(initial.autosave_minutes));
-    let autosave_slider = Slider::builder("Autosave every")
-        .value(minutes_to_slider(initial.autosave_minutes))
+    // The slider snaps to whole minutes, so its value converts to a whole number.
+    let autosave_slider = Slider::builder("Autosave every", 1.0..=60.0)
+        .step(1.0)
+        .value(initial.autosave_minutes as f64)
         // In the theme's grid units: 50 units are 200 pixels in the built-in themes.
         .modify_style(|style| style.min_size.width = 50)
         .build(gui, move |mut context, value| {
-            let minutes = slider_to_minutes(value);
+            let minutes = value as u32;
             context.app::<Settings>().autosave_minutes = minutes;
             let gui = context.gui();
             autosave_value.set_text(gui, &minutes_text(minutes));

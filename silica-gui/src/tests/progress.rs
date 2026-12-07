@@ -8,7 +8,7 @@ fn bar_fills_the_track_from_its_start() {
     let mut gui = test_gui();
     let bar = ProgressBar::builder("Download").build(&mut gui);
     let track = PhysicalRect::new(PhysicalPoint::new(10, 20), PhysicalSize::new(200, 28));
-    let mut rect = |value: f32| {
+    let mut rect = |value: f64| {
         bar.set_value(&mut gui, value);
         gui.get_widget(bar).unwrap().bar_rect(track)
     };

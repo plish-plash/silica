@@ -160,7 +160,7 @@ fn stale_widget_ids_do_nothing() {
     let button = Button::checkbox_builder("Check")
         .toggled(true)
         .build(&mut gui, |_, _| {});
-    let slider = Slider::builder("Value").build(&mut gui, |_, _| {});
+    let slider = Slider::builder("Value", 0.0..=1.0).build(&mut gui, |_, _| {});
     gui.delete(label);
     gui.delete(button);
     gui.delete(slider);
