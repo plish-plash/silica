@@ -44,12 +44,14 @@
 //!             // Runs after input dispatch, with mutable access to the whole GUI.
 //!             status.set_text(context.gui(), "Saved");
 //!         });
+//!     // The theme spaces the layout, by what each space separates.
 //!     Gui::node_builder()
-//!         .modify_style(|style| {
-//!             style.direction = Direction::Column;
-//!             style.padding = SideOffsets::new_all_same(16);
-//!             style.gap = 8;
-//!         })
+//!         .modify_style(|style| style.direction = Direction::Column)
+//!         .metric_style(
+//!             MetricStyle::new()
+//!                 .gap(MetricRole::SPACING_RELATED)
+//!                 .padding(MetricRole::WINDOW_PADDING),
+//!         )
 //!         .child(status)
 //!         .child(save)
 //!         .build(gui)
@@ -452,17 +454,22 @@ impl Gui {
             self.needs_layout = true;
         }
     }
+    /// What layout converts lengths with: the scale factor, and the theme's grid unit for style lengths.
+    fn units(&self) -> Units {
+        Units::new(self.scale, GridScale::new(self.theme.grid()))
+    }
     /// Lays out the tree if it has changed. [`render`](Self::render) calls this, so hosts rarely need to.
     pub fn layout(&mut self) {
         if self.needs_layout {
             self.apply_metric_styles();
+            let units = self.units();
             measure_and_layout(
                 &mut self.nodes,
                 &self.children,
                 self.root,
                 self.layout_area,
                 false,
-                self.scale,
+                units,
                 &mut MeasureContext::new(self.scale, self.theme.clone()),
             );
             for index in 0..self.popups.len() {

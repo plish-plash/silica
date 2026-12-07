@@ -58,10 +58,8 @@ pub trait ContainerBuilder: Builder {
 /// # use silica_gui::*;
 /// # fn example(gui: &mut Gui, a: NodeId, b: NodeId) -> NodeId {
 /// Gui::node_builder()
-///     .modify_style(|style| {
-///         style.direction = Direction::Column;
-///         style.gap = 8;
-///     })
+///     .modify_style(|style| style.direction = Direction::Column)
+///     .metric_style(MetricStyle::new().gap(MetricRole::SPACING_RELATED))
 ///     .child(a)
 ///     .child(b)
 ///     .build(gui)

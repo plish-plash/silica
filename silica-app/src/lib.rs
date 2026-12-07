@@ -19,7 +19,7 @@
 //!     run(window_attributes, Themes::built_in(), (), |gui| {
 //!         let label = Label::create(gui, "Hello, world!");
 //!         Gui::node_builder()
-//!             .modify_style(|style| style.padding = SideOffsets::new_all_same(16))
+//!             .metric_style(MetricStyle::new().padding(MetricRole::WINDOW_PADDING))
 //!             .child(label)
 //!             .build(gui)
 //!     });

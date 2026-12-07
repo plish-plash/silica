@@ -438,28 +438,74 @@ fn surface_border_is_the_node_border() {
 fn metric_style_comes_from_the_theme() {
     let mut gui = test_gui();
     let node = Gui::node_builder()
-        .metric_style(MetricStyle {
-            padding: Some(MetricRole::FIELD_PADDING),
-            ..MetricStyle::square(MetricRole::CONTROL_HEIGHT)
-        })
+        .metric_style(MetricStyle::square(MetricRole::CONTROL_HEIGHT).padding(MetricRole::FIELD_PADDING))
         .build(&mut gui);
-    let control = gui.theme().metric(MetricRole::CONTROL_HEIGHT).unwrap() as i32;
-    let padding = gui.get_style(node).unwrap().padding;
-    assert_ne!(padding, SideOffsets::zero());
+    let control = metric(&gui, MetricRole::CONTROL_HEIGHT);
+    let [top, right, bottom, left] = gui
+        .theme()
+        .metric_sides(MetricRole::FIELD_PADDING)
+        .unwrap()
+        .sides
+        .map(|side| side as i32);
+    let box_size = PhysicalSize::new(left + right, top + bottom);
+    assert_ne!(box_size, PhysicalSize::zero());
     gui.set_root(node);
     gui.layout();
     let measured = gui.get_area(node).unwrap().measured_size;
-    let box_size = PhysicalSize::new(padding.horizontal(), padding.vertical());
     assert_eq!(measured, PhysicalSize::splat(control) + box_size);
     // The minimum size is a floor: a larger one in the style wins, a smaller one doesn't.
     gui.modify_style(node, |style| style.min_size = Size::new(control * 2, 1));
     gui.layout();
     let measured = gui.get_area(node).unwrap().measured_size;
     assert_eq!(measured, PhysicalSize::new(control * 2, control) + box_size);
-    // The padding comes from the theme, so a style change to it doesn't last past the next layout.
-    gui.modify_style(node, |style| style.padding = SideOffsets::zero());
+    // The padding comes from the theme, which replaces the style's.
+    gui.modify_style(node, |style| style.padding = SideOffsets::new_all_same(100));
     gui.layout();
-    assert_eq!(gui.get_style(node).unwrap().padding, padding);
+    assert_eq!(gui.get_area(node).unwrap().measured_size, measured);
+    // Without the metric style, the style's padding applies again.
+    gui.set_metric_style(node, MetricStyle::new());
+    gui.layout();
+    assert_eq!(
+        gui.get_area(node).unwrap().measured_size,
+        PhysicalSize::new(control * 2 + 200, 201)
+    );
+}
+
+#[test]
+fn styles_are_in_the_themes_grid_units() {
+    let mut gui = Gui::new(Rc::new(Theme::light()));
+    let grid = gui.theme().grid();
+    let node = Gui::node_builder()
+        .modify_style(|style| {
+            style.min_size = Size::new(3, 2);
+            style.padding = SideOffsets::new_all_same(1);
+        })
+        .build(&mut gui);
+    gui.set_root(node);
+    gui.set_scale_factor(1.5);
+    gui.layout();
+    let to_physical = |units: i32| ((units * grid) as f32 * 1.5).round() as i32;
+    assert_eq!(
+        gui.get_area(node).unwrap().measured_size,
+        PhysicalSize::new(to_physical(3) + 2 * to_physical(1), to_physical(2) + 2 * to_physical(1))
+    );
+}
+
+#[test]
+fn fixed_size_comes_from_input_not_the_grid() {
+    let mut gui = Gui::new(Rc::new(Theme::light()));
+    let node = Gui::node_builder()
+        .modify_style(|style| style.min_size = Size::new(10, 10))
+        .build(&mut gui);
+    gui.set_root(node);
+    gui.set_fixed_size(node, FixedSize::new(Some(13), None));
+    assert_eq!(gui.fixed_size(node), FixedSize::new(Some(13), None));
+    gui.layout();
+    let grid = gui.theme().grid();
+    assert_eq!(
+        gui.get_area(node).unwrap().measured_size,
+        PhysicalSize::new(13, 10 * grid)
+    );
 }
 
 #[test]

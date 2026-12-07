@@ -446,6 +446,10 @@ impl Theme {
                 return Err(format!("metric {}: must be one number", role.name()));
             }
         }
+        let grid = self.metric(MetricRole::GRID).unwrap_or_default();
+        if !(grid >= 1.0 && grid.fract() == 0.0) {
+            return Err(format!("metric grid: {grid} isn't a whole number of pixels"));
+        }
         for role in SurfaceRole::BUILT_IN {
             if self.surface(*role).is_none() {
                 return Err(format!("the surface {} is missing", role.name()));
@@ -547,6 +551,11 @@ impl Theme {
     /// ([`MetricRole::BUILT_IN_SIDES`]) is one number.
     pub fn metric(&self, role: MetricRole) -> Option<f32> {
         self.metric_sides(role)?.value()
+    }
+    /// The base grid unit ([`MetricRole::GRID`]) in logical pixels: a whole number, at least 1. Style lengths are in
+    /// grid units, so layouts keep to the theme's grid.
+    pub fn grid(&self) -> i32 {
+        self.metric(MetricRole::GRID).map_or(1, |grid| grid as i32)
     }
     /// The metric for `role`, falling back along its name, or `None` if neither it nor any role it falls back to is
     /// defined. Every built-in role is defined.
@@ -1184,6 +1193,22 @@ surfaces:
             .err()
             .unwrap();
         assert!(error.to_string().contains("system font Example Sans"), "{error}");
+    }
+
+    #[test]
+    fn grid_is_a_whole_number() {
+        assert_eq!(Theme::light().grid(), 4);
+        for grid in ["2.5", "0"] {
+            let config = include_str!("../themes/light/config.yaml").replace("grid: 4", &format!("grid: {grid}"));
+            let mut source = MemorySource::new("test theme")
+                .with("config.yaml", config.leak().as_bytes())
+                .with("atlas.png", BUILT_IN_ATLAS);
+            for (path, data) in BUILT_IN_FONTS {
+                source = source.with(path, data);
+            }
+            let error = Theme::load(&mut source).err().unwrap();
+            assert!(error.to_string().contains("metric grid"), "{error}");
+        }
     }
 
     #[test]

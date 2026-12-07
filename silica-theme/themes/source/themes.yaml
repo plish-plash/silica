@@ -97,6 +97,11 @@ themes:
       # at the top and bottom, 1 at the sides), its padding, and a 20-pixel line of body text.
       metrics: &metrics
         grid: 4
+        spacing.related: 8
+        spacing.unrelated: 12
+        spacing.section: 16
+        window.padding: 16
+        panel.padding: 16
         control.height: 28
         button.min_width: 96
         button.padding: [0, 8]

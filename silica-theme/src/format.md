@@ -62,7 +62,12 @@ A theme must define these roles, or roles they fall back to. Apps can use roles 
 
 | Metric role | Used for |
 |---|---|
-| `grid` | The base grid unit that the other metrics should be multiples of. Apps can space their layouts in it. |
+| `grid` | The base grid unit that the other metrics should be multiples of: a whole number of logical pixels, at least 1. The lengths in layout styles are in grid units. |
+| `spacing.related` | The space between controls that belong together, such as a dialog's buttons, or a slider and its value. |
+| `spacing.unrelated` | The space between controls that are separate, such as the rows of a form. |
+| `spacing.section` | The space between sections of a window or page, such as a title, a tab view and a row of buttons. |
+| `window.padding` | The space between a window's edge and its content. |
+| `panel.padding` | The space between a panel, such as a tab page, and its content. |
 | `control.height` | The height of buttons, text fields and dropdowns, and the size of check boxes, the dropdown arrow and the handles of sliders and scrollbars. |
 | `button.min_width` | The minimum width of a button. |
 | `button.padding` | Side offsets: the space around a button's or dropdown's label. |

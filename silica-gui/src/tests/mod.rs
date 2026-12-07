@@ -18,15 +18,20 @@ use std::{cell::RefCell, rc::Rc};
 
 use crate::*;
 
-/// The built-in light theme. Loading it parses the font and decodes the atlas, so it is loaded once per test thread.
+/// The built-in light theme with a grid unit of one logical pixel, so that style lengths in tests are pixels. Loading
+/// it parses the font and decodes the atlas, so it is loaded once per test thread.
 fn theme() -> Rc<Theme> {
     thread_local! {
-        static THEME: Rc<Theme> = Rc::new(Theme::light());
+        static THEME: Rc<Theme> = {
+            let extension = Extension::from_bytes("test grid", b"metrics:\n  grid: 1\n").unwrap();
+            Rc::new(Theme::light().extend(&extension).unwrap())
+        };
     }
     THEME.with(Rc::clone)
 }
 
-/// A GUI with the bundled light theme, laid out in an 800 × 600 area. No GPU device is needed.
+/// A GUI with the bundled light theme and a grid unit of one logical pixel, laid out in an 800 × 600 area. No GPU
+/// device is needed.
 /// The theme's value for `role`, in logical pixels, so that tests don't depend on the built-in theme's sizes.
 pub(crate) fn metric(gui: &Gui, role: MetricRole) -> i32 {
     gui.theme().metric(role).unwrap() as i32

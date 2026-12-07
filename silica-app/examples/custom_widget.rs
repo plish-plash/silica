@@ -311,10 +311,8 @@ struct Settings {
 fn row(gui: &mut Gui, label: &str, control: impl Into<NodeId>) -> NodeId {
     let label = Label::builder(label).modify_style(|style| style.grow = true).build(gui);
     Gui::node_builder()
-        .modify_style(|style| {
-            style.cross_align = Align::Center;
-            style.gap = 16;
-        })
+        .modify_style(|style| style.cross_align = Align::Center)
+        .metric_style(MetricStyle::new().gap(MetricRole::SPACING_RELATED))
         .child(label)
         .child(control)
         .build(gui)
@@ -332,11 +330,12 @@ fn build_gui(gui: &mut Gui) -> NodeId {
         });
     let rows = [row(gui, "Notifications", notifications), row(gui, "Sounds", sounds)];
     Gui::node_builder()
-        .modify_style(|style| {
-            style.direction = Direction::Column;
-            style.padding = SideOffsets::new_all_same(16);
-            style.gap = 12;
-        })
+        .modify_style(|style| style.direction = Direction::Column)
+        .metric_style(
+            MetricStyle::new()
+                .gap(MetricRole::SPACING_UNRELATED)
+                .padding(MetricRole::WINDOW_PADDING),
+        )
         .children(rows)
         .build(gui)
 }

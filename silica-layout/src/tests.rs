@@ -59,13 +59,22 @@ impl Tree {
     }
     /// Measures and lays out `root` filling a `width` × `height` area at the origin, at `scale`.
     fn layout_at(&mut self, root: Id, width: i32, height: i32, scale: f32) {
+        self.layout_with(
+            root,
+            width,
+            height,
+            Units::new(ScaleFactor::new(scale), GridScale::identity()),
+        );
+    }
+    /// Measures and lays out `root` filling a `width` × `height` area at the origin, with `units`.
+    fn layout_with(&mut self, root: Id, width: i32, height: i32, units: Units) {
         measure_and_layout(
             &mut self.nodes,
             &self.children,
             root,
             rect(0, 0, width, height),
             false,
-            ScaleFactor::new(scale),
+            units,
             &mut (),
         );
     }
@@ -405,7 +414,7 @@ fn margin_border_padding() {
         20,
         10,
     );
-    tree.nodes[root].border = SideOffsets::new_all_same(2);
+    tree.nodes[root].border = LogicalSideOffsets::new_all_same(2);
     tree.layout(root, 100, 50);
     assert_eq!(tree.area(root).measured_size, PhysicalSize::new(32, 22));
     assert_eq!(tree.rect(root), rect(6, 6, 88, 38));
@@ -1012,11 +1021,11 @@ fn logical_values_round_to_physical_pixels() {
     assert_eq!(1.to_physical(ScaleFactor::new(0.25)), 1);
     assert_eq!((-1).to_physical(ScaleFactor::new(0.25)), -1);
     assert_eq!(
-        SideOffsets::new(1, 2, 3, 4).to_physical(scale),
+        LogicalSideOffsets::new(1, 2, 3, 4).to_physical(scale),
         PhysicalSideOffsets::new(2, 3, 5, 6)
     );
     assert_eq!(
-        SizeLimit::new(Limit::Max(10), Limit::Unbounded).to_physical(scale),
+        LogicalSizeLimit::new(Limit::Max(10), Limit::Unbounded).to_physical(scale),
         PhysicalSizeLimit::new(Limit::Max(15), Limit::Unbounded)
     );
 }
@@ -1036,7 +1045,7 @@ fn style_is_scaled_before_measuring() {
         }),
         &[a, b],
     );
-    tree.nodes[root].border = SideOffsets::new_all_same(1);
+    tree.nodes[root].border = LogicalSideOffsets::new_all_same(1);
     tree.layout_at(root, 200, 200, 1.5);
     // Border 2, padding 6, gap 2, and `a`'s minimum size 15 × 15.
     assert_eq!(tree.rect(a), rect(8, 8, 15, 30));
@@ -1052,4 +1061,67 @@ fn max_size_is_scaled() {
     let root = tree.leaf_with(style(|s| s.max_size = Size::new(30, 20).into()), 10, 10);
     tree.layout_at(root, 100, 100, 2.0);
     assert_eq!(tree.rect(root), rect(0, 0, 60, 40));
+}
+
+#[test]
+fn style_is_in_grid_units() {
+    let mut tree = Tree::default();
+    let a = tree.leaf_with(style(|s| s.min_size = Size::new(5, 2)), 10, 10);
+    let b = tree.leaf_with(style(|s| s.max_size = Size::new(3, 3).into()), 100, 100);
+    let root = tree.container(
+        style(|s| {
+            s.direction = Direction::Column;
+            s.cross_align = Align::Start;
+            s.gap = 1;
+            s.padding = SideOffsets::new_all_same(2);
+        }),
+        &[a, b],
+    );
+    // 4 logical pixels to a grid unit, at 150%: 6 physical pixels.
+    tree.layout_with(root, 200, 200, Units::new(ScaleFactor::new(1.5), GridScale::new(4)));
+    assert_eq!(tree.rect(a), rect(12, 12, 30, 12));
+    assert_eq!(tree.rect(b), rect(12, 30, 18, 18));
+}
+
+#[test]
+fn node_lengths_replace_the_style() {
+    let mut tree = Tree::default();
+    let a = tree.leaf(10, 10);
+    let b = tree.leaf(10, 10);
+    let root = tree.container(
+        style(|s| {
+            s.direction = Direction::Column;
+            s.cross_align = Align::Start;
+            s.gap = 1;
+            s.padding = SideOffsets::new_all_same(1);
+        }),
+        &[a, b],
+    );
+    // The node's own lengths are logical pixels, so they needn't be whole grid units.
+    tree.nodes[root].gap = Some(3);
+    tree.nodes[root].padding = Some(LogicalSideOffsets::new(2, 0, 0, 7));
+    tree.layout_with(root, 200, 200, Units::new(ScaleFactor::identity(), GridScale::new(4)));
+    assert_eq!(tree.rect(a), rect(7, 2, 10, 10));
+    assert_eq!(tree.rect(b), rect(7, 15, 10, 10));
+}
+
+#[test]
+fn fixed_size_overrides_min_and_max() {
+    let mut tree = Tree::default();
+    let a = tree.leaf_with(
+        style(|s| {
+            s.min_size = Size::new(50, 0);
+            s.max_size = Size::new(60, 60).into();
+        }),
+        10,
+        10,
+    );
+    tree.nodes[a].min_size = LogicalSize::new(40, 40);
+    tree.nodes[a].fixed_size = FixedSize::new(Some(25), None);
+    let b = tree.leaf(10, 10);
+    let root = tree.container(style(|s| s.cross_align = Align::Start), &[a, b]);
+    tree.layout_at(root, 200, 200, 2.0);
+    // Fixed on the width, at 2× scale; the height keeps the node's own minimum.
+    assert_eq!(tree.rect(a), rect(0, 0, 50, 80));
+    assert_eq!(tree.rect(b), rect(50, 0, 10, 10));
 }

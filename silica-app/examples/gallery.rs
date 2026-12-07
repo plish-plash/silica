@@ -28,17 +28,19 @@ fn build_gui(gui: &mut Gui) -> NodeId {
     let label = Label::builder("Hello, World!").font(FontRole::TITLE).build(gui);
     // A progress bar, which the slider in the tabs below moves. In the column, it stretches to the full width.
     let progress = ProgressBar::builder("Progress").value(0.3).build(gui);
+    // The theme spaces the layout, by what each space separates.
     Gui::node_builder()
-        .modify_style(|style| {
-            style.direction = Direction::Column;
-            style.padding = SideOffsets::new_all_same(16);
-            style.gap = 16;
-        })
+        .modify_style(|style| style.direction = Direction::Column)
+        .metric_style(
+            MetricStyle::new()
+                .gap(MetricRole::SPACING_SECTION)
+                .padding(MetricRole::WINDOW_PADDING),
+        )
         .child(label)
         // A row of buttons that share its width equally, because each one grows.
         .child(
             Gui::node_builder()
-                .modify_style(|style| style.gap = 16)
+                .metric_style(MetricStyle::new().gap(MetricRole::SPACING_RELATED))
                 .child(
                     Button::builder("Normal Button")
                         .modify_style(|style| style.grow = true)
@@ -67,7 +69,7 @@ fn build_gui(gui: &mut Gui) -> NodeId {
         // The default button (the one Enter triggers in a dialog), and a disabled button, whose label is dimmed.
         .child(
             Gui::node_builder()
-                .modify_style(|style| style.gap = 16)
+                .metric_style(MetricStyle::new().gap(MetricRole::SPACING_RELATED))
                 .child(
                     Button::builder("Default Button")
                         .modify_style(|style| style.grow = true)
@@ -88,18 +90,14 @@ fn build_gui(gui: &mut Gui) -> NodeId {
         // every change; a spin box's gets each value the user commits.
         .child(
             Gui::node_builder()
-                .modify_style(|style| {
-                    style.gap = 16;
-                    style.cross_align = Align::Start;
-                })
+                .modify_style(|style| style.cross_align = Align::Start)
+                .metric_style(MetricStyle::new().gap(MetricRole::SPACING_UNRELATED))
                 // A single-line text field above a password field, which shows a mask for each character and whose
                 // text can't be copied.
                 .child(
                     Gui::node_builder()
-                        .modify_style(|style| {
-                            style.direction = Direction::Column;
-                            style.gap = 8;
-                        })
+                        .modify_style(|style| style.direction = Direction::Column)
+                        .metric_style(MetricStyle::new().gap(MetricRole::SPACING_RELATED))
                         .child(
                             TextField::builder("Text field")
                                 .text("Edit me")
@@ -151,10 +149,8 @@ fn build_gui(gui: &mut Gui) -> NodeId {
         // like radio buttons; with multiple selection, each is on or off on its own.
         .child(
             Gui::node_builder()
-                .modify_style(|style| {
-                    style.gap = 16;
-                    style.cross_align = Align::Start;
-                })
+                .modify_style(|style| style.cross_align = Align::Start)
+                .metric_style(MetricStyle::new().gap(MetricRole::SPACING_UNRELATED))
                 .child(
                     SegmentedControl::builder("Alignment")
                         .segments(["Left", "Center", "Right"])
@@ -181,7 +177,8 @@ fn build_gui(gui: &mut Gui) -> NodeId {
                     Slider::builder("Level")
                         .vertical(true)
                         .value(0.25)
-                        .modify_style(|style| style.min_size.height = 96)
+                        // Style lengths are in the theme's grid units: 24 units are 96 pixels in the built-in themes.
+                        .modify_style(|style| style.min_size.height = 24)
                         .build(gui, move |mut context, value| {
                             label.set_text(context.gui(), &format!("Moved Level {value}"));
                         }),
@@ -193,10 +190,11 @@ fn build_gui(gui: &mut Gui) -> NodeId {
         // is told which tab is selected; the `settings` example gives each tab its own page instead.
         .child({
             let content = Gui::node_builder()
-                .modify_style(|style| {
-                    style.padding = SideOffsets::new_all_same(8);
-                    style.gap = 8;
-                })
+                .metric_style(
+                    MetricStyle::new()
+                        .gap(MetricRole::SPACING_RELATED)
+                        .padding(MetricRole::PANEL_PADDING),
+                )
                 .child(
                     Button::checkbox_builder("Checkbox").build(gui, move |mut context, toggled| {
                         label.set_text(

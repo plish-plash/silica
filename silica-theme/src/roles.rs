@@ -181,8 +181,19 @@ pub struct Font {
 }
 
 impl MetricRole {
-    /// The base grid unit that the theme's other metrics are multiples of. Apps can space their layouts in it.
+    /// The base grid unit that the theme's other metrics are multiples of, a whole number of logical pixels. Style
+    /// lengths are in grid units (see [`Theme::grid`](crate::Theme::grid)).
     pub const GRID: MetricRole = MetricRole("grid");
+    /// The space between controls that belong together, such as a dialog's buttons, or a slider and its value.
+    pub const SPACING_RELATED: MetricRole = MetricRole("spacing.related");
+    /// The space between controls that are separate, such as the rows of a form.
+    pub const SPACING_UNRELATED: MetricRole = MetricRole("spacing.unrelated");
+    /// The space between sections of a window or page, such as a title, a tab view and a row of buttons.
+    pub const SPACING_SECTION: MetricRole = MetricRole("spacing.section");
+    /// The space between a window's edge and its content.
+    pub const WINDOW_PADDING: MetricRole = MetricRole("window.padding");
+    /// The space between a panel, such as a tab page, and its content.
+    pub const PANEL_PADDING: MetricRole = MetricRole("panel.padding");
     /// The height of controls that sit in a row (buttons, text fields, dropdowns), and the size of square ones (check
     /// boxes, the handles of sliders and scrollbars).
     pub const CONTROL_HEIGHT: MetricRole = MetricRole("control.height");
@@ -222,6 +233,11 @@ impl MetricRole {
     /// The metric roles every theme must define.
     pub const BUILT_IN: &[MetricRole] = &[
         Self::GRID,
+        Self::SPACING_RELATED,
+        Self::SPACING_UNRELATED,
+        Self::SPACING_SECTION,
+        Self::WINDOW_PADDING,
+        Self::PANEL_PADDING,
         Self::CONTROL_HEIGHT,
         Self::BUTTON_MIN_WIDTH,
         Self::BUTTON_PADDING,

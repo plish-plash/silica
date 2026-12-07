@@ -240,12 +240,13 @@ impl Gui {
         let Popup { node, point, .. } = self.popups[index];
         let bounds = self.layout_area;
         let mut context = MeasureContext::new(self.scale, self.theme.clone());
+        let units = self.units();
         let size = measure(
             &mut self.nodes,
             &self.children,
             node,
             bounds.size.into(),
-            self.scale,
+            units,
             &mut context,
         )
         .min(bounds.size);
@@ -284,12 +285,12 @@ impl Gui {
         let Some(entry) = self.nodes.get_mut(node) else {
             return;
         };
-        entry.border = surface.map_or(SideOffsets::zero(), |role| {
+        entry.border = surface.map_or(LogicalSideOffsets::zero(), |role| {
             let [top, right, bottom, left] = self.theme.surface_border(role).unwrap_or_else(|| {
                 log::warn!("the theme has no surface for {role:?}");
                 [0; 4]
             });
-            SideOffsets::new(top, right, bottom, left)
+            LogicalSideOffsets::new(top, right, bottom, left)
         });
         match surface {
             Some(role) => self.surfaces.insert(node, role),

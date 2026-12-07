@@ -7,8 +7,8 @@ use crate::*;
 /// The divider is a line, like a separator, with a handle in its middle, and it can be grabbed anywhere along it. Its
 /// position is the size of the first pane in logical pixels, so the first pane keeps its size when the splitter is
 /// resized, as a sidebar does, and the second pane takes the rest. Without a position, the first pane has its natural
-/// size until the divider is moved. The splitter sets the first pane's minimum and maximum size along its axis, and
-/// whether each pane grows.
+/// size until the divider is moved. The splitter gives the first pane a fixed size along its axis
+/// ([`Gui::set_fixed_size`]), and sets whether each pane grows.
 ///
 /// The divider is focusable: the arrow keys along its axis move it by [`Splitter::KEY_STEP`], and Home and End to
 /// either end. Assistive technology sees a splitter with its position. Create one with [`Splitter::builder`].
@@ -109,15 +109,12 @@ impl WidgetId<Splitter> {
         let position = position.max(0);
         splitter.position = Some(position);
         let (first, vertical) = (splitter.first, splitter.state.vertical);
-        gui.modify_style(first, |style| {
-            if vertical {
-                style.min_size.height = position;
-                style.max_size.height = Limit::Max(position);
-            } else {
-                style.min_size.width = position;
-                style.max_size.width = Limit::Max(position);
-            }
-        });
+        let size = if vertical {
+            FixedSize::new(None, Some(position))
+        } else {
+            FixedSize::new(Some(position), None)
+        };
+        gui.set_fixed_size(first, size);
     }
     /// Applies `movement`, clamped so that both panes fit, and returns the new position and the handler to call if the
     /// move is finished.

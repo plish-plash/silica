@@ -46,7 +46,7 @@ fn build_gui(gui: &mut Gui) -> NodeId {
         })
         .collect();
     let icons = Gui::node_builder()
-        .modify_style(|style| style.gap = 8)
+        .metric_style(MetricStyle::new().gap(MetricRole::SPACING_RELATED))
         .children(buttons)
         .build(gui);
     // Icons dim with the button they are on.
@@ -59,7 +59,7 @@ fn build_gui(gui: &mut Gui) -> NodeId {
         .enabled(false)
         .build(gui, |_| {});
     let labeled = Gui::node_builder()
-        .modify_style(|style| style.gap = 8)
+        .metric_style(MetricStyle::new().gap(MetricRole::SPACING_RELATED))
         .child(save)
         .child(disabled)
         .build(gui);
@@ -68,10 +68,13 @@ fn build_gui(gui: &mut Gui) -> NodeId {
     Gui::node_builder()
         .modify_style(|style| {
             style.direction = Direction::Column;
-            style.padding = SideOffsets::new_all_same(16);
-            style.gap = 16;
             style.cross_align = Align::Start;
         })
+        .metric_style(
+            MetricStyle::new()
+                .gap(MetricRole::SPACING_SECTION)
+                .padding(MetricRole::WINDOW_PADDING),
+        )
         .child(icons)
         .child(labeled)
         .child(picture)

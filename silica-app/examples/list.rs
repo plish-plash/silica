@@ -85,7 +85,7 @@ fn build_gui(gui: &mut Gui) -> NodeId {
             status.set_text(gui, "Removed.");
         });
     let buttons = Gui::node_builder()
-        .modify_style(|style| style.gap = 8)
+        .metric_style(MetricStyle::new().gap(MetricRole::SPACING_RELATED))
         .child(add)
         .child(remove)
         .build(gui);
@@ -96,11 +96,12 @@ fn build_gui(gui: &mut Gui) -> NodeId {
         .modify_style(|style| style.grow = true)
         .build(gui);
     Gui::node_builder()
-        .modify_style(|style| {
-            style.direction = Direction::Column;
-            style.padding = SideOffsets::new_all_same(16);
-            style.gap = 12;
-        })
+        .modify_style(|style| style.direction = Direction::Column)
+        .metric_style(
+            MetricStyle::new()
+                .gap(MetricRole::SPACING_UNRELATED)
+                .padding(MetricRole::WINDOW_PADDING),
+        )
         .child(lists)
         .child(buttons)
         .child(status)

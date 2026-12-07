@@ -8,6 +8,7 @@
 //!
 //! It shows how to:
 //! - lay out a form with nested boxes, using `grow` to push controls to the right and buttons to the end;
+//! - space the layout with the theme's spacing roles, named by what each space separates, rather than numbers;
 //! - keep application state outside the GUI, passed to `run`, and update it from event handlers with `context.app()`;
 //! - give each tab of a tab view a page, which the tab view switches between itself;
 //! - offer a choice of a few options with a segmented control;
@@ -107,10 +108,8 @@ fn minutes_text(minutes: u32) -> String {
 fn row(gui: &mut Gui, label: &str, control: impl Into<NodeId>) -> NodeId {
     let label = Label::builder(label).modify_style(|style| style.grow = true).build(gui);
     Gui::node_builder()
-        .modify_style(|style| {
-            style.cross_align = Align::Center;
-            style.gap = 16;
-        })
+        .modify_style(|style| style.cross_align = Align::Center)
+        .metric_style(MetricStyle::new().gap(MetricRole::SPACING_RELATED))
         .child(label)
         .child(control)
         .build(gui)
@@ -119,11 +118,12 @@ fn row(gui: &mut Gui, label: &str, control: impl Into<NodeId>) -> NodeId {
 /// A page of rows, stacked vertically, inset from the tab view's panel.
 fn page(rows: impl IntoIterator<Item = NodeId>) -> NodeBuilder {
     Gui::node_builder()
-        .modify_style(|style| {
-            style.direction = Direction::Column;
-            style.gap = 12;
-            style.padding = SideOffsets::new_all_same(16);
-        })
+        .modify_style(|style| style.direction = Direction::Column)
+        .metric_style(
+            MetricStyle::new()
+                .gap(MetricRole::SPACING_UNRELATED)
+                .padding(MetricRole::PANEL_PADDING),
+        )
         .children(rows)
 }
 
@@ -161,7 +161,8 @@ fn build_gui(gui: &mut Gui) -> NodeId {
     let autosave_value = Label::create(gui, &minutes_text(initial.autosave_minutes));
     let autosave_slider = Slider::builder("Autosave every")
         .value(minutes_to_slider(initial.autosave_minutes))
-        .modify_style(|style| style.min_size.width = 200)
+        // In the theme's grid units: 50 units are 200 pixels in the built-in themes.
+        .modify_style(|style| style.min_size.width = 50)
         .build(gui, move |mut context, value| {
             let minutes = slider_to_minutes(value);
             context.app::<Settings>().autosave_minutes = minutes;
@@ -170,10 +171,8 @@ fn build_gui(gui: &mut Gui) -> NodeId {
             status.set_text_and_color(gui, "You have unsaved changes.", None);
         });
     let autosave = Gui::node_builder()
-        .modify_style(|style| {
-            style.cross_align = Align::Center;
-            style.gap = 8;
-        })
+        .modify_style(|style| style.cross_align = Align::Center)
+        .metric_style(MetricStyle::new().gap(MetricRole::SPACING_RELATED))
         .child(autosave_slider)
         .child(autosave_value)
         .build(gui);
@@ -250,10 +249,8 @@ fn build_gui(gui: &mut Gui) -> NodeId {
             status.set_text_and_color(context.gui(), "Settings saved.", Some(STATUS_OK));
         });
     let buttons = Gui::node_builder()
-        .modify_style(|style| {
-            style.cross_align = Align::Center;
-            style.gap = 8;
-        })
+        .modify_style(|style| style.cross_align = Align::Center)
+        .metric_style(MetricStyle::new().gap(MetricRole::SPACING_RELATED))
         .child(status)
         .child(spacer)
         .child(close)
@@ -262,11 +259,12 @@ fn build_gui(gui: &mut Gui) -> NodeId {
 
     let title = Label::builder("Preferences").font(FontRole::TITLE).build(gui);
     Gui::node_builder()
-        .modify_style(|style| {
-            style.direction = Direction::Column;
-            style.padding = SideOffsets::new_all_same(16);
-            style.gap = 16;
-        })
+        .modify_style(|style| style.direction = Direction::Column)
+        .metric_style(
+            MetricStyle::new()
+                .gap(MetricRole::SPACING_SECTION)
+                .padding(MetricRole::WINDOW_PADDING),
+        )
         .child(title)
         .child(tabs)
         .child(buttons)

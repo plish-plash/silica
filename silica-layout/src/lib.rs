@@ -9,11 +9,11 @@
 //!
 //! Layout runs in two passes over integer physical pixels, and visits each node once in each:
 //!
-//! 1. [`measure`] runs bottom-up. It first converts the node's [`Style`], which is in logical pixels, to physical
-//!    pixels at the scale factor (see [`ToPhysical`]). Each node is offered some space as [`PhysicalSizeLimit`], in
-//!    which an axis may be unbounded. Its size is the larger of its children's combined size and its widget's intrinsic
-//!    size, clamped to [`Style::min_size`] and [`Style::max_size`], plus its margin, border and padding. It is stored
-//!    in [`Area::measured_size`].
+//! 1. [`measure`] runs bottom-up. It first converts the node's [`Style`], which is in grid units, to physical pixels
+//!    (see [`Units`]). Each node is offered some space as [`PhysicalSizeLimit`], in which an axis may be unbounded. Its
+//!    size is the larger of its children's combined size and its widget's intrinsic size, clamped to
+//!    [`Style::min_size`] and [`Style::max_size`], plus its margin, border and padding. It is stored in
+//!    [`Area::measured_size`].
 //! 2. [`layout`] runs top-down. Each container gives its children rectangles according to its [`Layout`], and each node
 //!    stores its final rectangles in its [`Area`].
 //!
@@ -70,10 +70,10 @@
 //! children.insert(root, vec![a, b]);
 //!
 //! let area = PhysicalRect::new(PhysicalPoint::zero(), PhysicalSize::new(400, 300));
-//! measure_and_layout(&mut nodes, &children, root, area, false, ScaleFactor::identity(), &mut ());
+//! measure_and_layout(&mut nodes, &children, root, area, false, Units::identity(), &mut ());
 //!
-//! // At 100% scale, logical and physical pixels are the same. The children are stacked vertically inside the
-//! // padding, 4 pixels apart. The default cross alignment is
+//! // With a grid unit of one logical pixel at 100% scale, grid units, logical and physical pixels are the same. The
+//! // children are stacked vertically inside the padding, 4 pixels apart. The default cross alignment is
 //! // `Stretch`, so both are as wide as the content box.
 //! assert_eq!(nodes[a].area.content_rect, PhysicalRect::new(PhysicalPoint::new(8, 8), PhysicalSize::new(384, 20)));
 //! assert_eq!(nodes[b].area.content_rect, PhysicalRect::new(PhysicalPoint::new(8, 32), PhysicalSize::new(384, 20)));
@@ -93,9 +93,15 @@ use slotmap::{Key, SecondaryMap, SlotMap};
 
 use crate::layout::*;
 
-/// The unit of [`Style`] values and theme metrics: logical pixels, which are [`ScaleFactor`] physical pixels each.
-/// At 100% scale, a logical pixel is a physical one. The types without a prefix ([`Size`], [`SideOffsets`], ...) use
-/// it.
+/// The unit of [`Style`] lengths: the theme's grid unit, which is [`GridScale`] logical pixels (4 in the built-in
+/// themes). Layouts written in it keep to the theme's grid, so their spacing stays consistent. The types without a
+/// prefix ([`Size`], [`SideOffsets`], [`SizeLimit`]) use it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Grid;
+
+/// The unit of theme metrics and of the lengths a [`Node`] gets from outside its style: logical pixels, which are
+/// [`ScaleFactor`] physical pixels each. At 100% scale, a logical pixel is a physical one. The `Logical` types
+/// ([`LogicalSize`], [`LogicalSideOffsets`], ...) use it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Logical;
 
@@ -105,16 +111,23 @@ pub struct Logical;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Physical;
 
+/// A size in grid units, used for [`Style::min_size`].
+pub type Size = euclid::Size2D<i32, Grid>;
+/// Per-side widths (top, right, bottom, left) in grid units, used for [`Style::margin`] and [`Style::padding`].
+pub type SideOffsets = euclid::SideOffsets2D<i32, Grid>;
+
 /// A position in logical pixels.
-pub type Point = euclid::Point2D<i32, Logical>;
+pub type LogicalPoint = euclid::Point2D<i32, Logical>;
 /// An offset in logical pixels.
-pub type Vector = euclid::Vector2D<i32, Logical>;
+pub type LogicalVector = euclid::Vector2D<i32, Logical>;
 /// A size in logical pixels.
-pub type Size = euclid::Size2D<i32, Logical>;
+pub type LogicalSize = euclid::Size2D<i32, Logical>;
 /// A rectangle in logical pixels.
-pub type Rect = euclid::Rect<i32, Logical>;
-/// Per-side widths (top, right, bottom, left) in logical pixels, used for margin, border and padding.
-pub type SideOffsets = euclid::SideOffsets2D<i32, Logical>;
+pub type LogicalRect = euclid::Rect<i32, Logical>;
+/// Per-side widths (top, right, bottom, left) in logical pixels, such as a node's [border](Node::border).
+pub type LogicalSideOffsets = euclid::SideOffsets2D<i32, Logical>;
+/// A size on each axis that may be missing, in logical pixels: [`Node::fixed_size`].
+pub type FixedSize = euclid::Size2D<Option<i32>, Logical>;
 
 /// A position in layout coordinates, in physical pixels.
 pub type PhysicalPoint = euclid::Point2D<i32, Physical>;
@@ -129,6 +142,29 @@ pub type PhysicalSideOffsets = euclid::SideOffsets2D<i32, Physical>;
 
 /// How many physical pixels a logical pixel is: 1.5 at 150% scale.
 pub type ScaleFactor = euclid::Scale<f32, Logical, Physical>;
+/// How many logical pixels a grid unit is: the theme's grid metric, 4 in the built-in themes.
+pub type GridScale = euclid::Scale<i32, Grid, Logical>;
+
+/// What a layout pass converts lengths with: [`Style`] lengths from grid units to logical pixels, then every logical
+/// length to physical pixels.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Units {
+    /// How many physical pixels a logical pixel is.
+    pub scale: ScaleFactor,
+    /// How many logical pixels a grid unit is.
+    pub grid: GridScale,
+}
+
+impl Units {
+    /// Units with the given scale factor and grid unit.
+    pub fn new(scale: ScaleFactor, grid: GridScale) -> Self {
+        Units { scale, grid }
+    }
+    /// A grid unit of one logical pixel at 100% scale, so that grid units, logical and physical pixels are the same.
+    pub fn identity() -> Self {
+        Units::new(ScaleFactor::identity(), GridScale::identity())
+    }
+}
 
 /// Conversion from logical to physical pixels.
 ///
@@ -156,19 +192,19 @@ impl ToPhysical for f32 {
         self * scale.get()
     }
 }
-impl ToPhysical for Size {
+impl ToPhysical for LogicalSize {
     type Physical = PhysicalSize;
     fn to_physical(self, scale: ScaleFactor) -> PhysicalSize {
         PhysicalSize::new(self.width.to_physical(scale), self.height.to_physical(scale))
     }
 }
-impl ToPhysical for Vector {
+impl ToPhysical for LogicalVector {
     type Physical = PhysicalVector;
     fn to_physical(self, scale: ScaleFactor) -> PhysicalVector {
         PhysicalVector::new(self.x.to_physical(scale), self.y.to_physical(scale))
     }
 }
-impl ToPhysical for SideOffsets {
+impl ToPhysical for LogicalSideOffsets {
     type Physical = PhysicalSideOffsets;
     fn to_physical(self, scale: ScaleFactor) -> PhysicalSideOffsets {
         PhysicalSideOffsets::new(
@@ -188,7 +224,7 @@ impl ToPhysical for Limit {
         }
     }
 }
-impl ToPhysical for SizeLimit {
+impl ToPhysical for LogicalSizeLimit {
     type Physical = PhysicalSizeLimit;
     fn to_physical(self, scale: ScaleFactor) -> PhysicalSizeLimit {
         PhysicalSizeLimit::new(self.width.to_physical(scale), self.height.to_physical(scale))
@@ -248,10 +284,10 @@ impl Limit {
 
 /// A [`Limit`] on each axis: a maximum size, or the space offered to a node while measuring.
 ///
-/// `U` is the unit: [`Logical`] (the default) for [`Style::max_size`], [`Physical`] for the space offered while
+/// `U` is the unit: [`Grid`] (the default) for [`Style::max_size`], [`Physical`] for the space offered while
 /// measuring, which is [`PhysicalSizeLimit`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SizeLimit<U = Logical> {
+pub struct SizeLimit<U = Grid> {
     /// The limit on the width.
     pub width: Limit,
     /// The limit on the height.
@@ -261,6 +297,19 @@ pub struct SizeLimit<U = Logical> {
 
 /// A [`SizeLimit`] in physical pixels: the space offered to a node or widget while measuring.
 pub type PhysicalSizeLimit = SizeLimit<Physical>;
+/// A [`SizeLimit`] in logical pixels.
+pub type LogicalSizeLimit = SizeLimit<Logical>;
+
+impl SizeLimit<Grid> {
+    /// The limits in logical pixels, `grid` logical pixels to a grid unit.
+    pub fn to_logical(self, grid: GridScale) -> LogicalSizeLimit {
+        let convert = |limit: Limit| match limit {
+            Limit::Max(max) => Limit::Max(max * grid.get()),
+            Limit::Unbounded => Limit::Unbounded,
+        };
+        SizeLimit::new(convert(self.width), convert(self.height))
+    }
+}
 
 impl<U> SizeLimit<U> {
     /// No limit on either axis.
@@ -383,13 +432,13 @@ impl Layout {
         children: &SecondaryMap<Id, Vec<Id>>,
         id: Id,
         available_space: PhysicalSizeLimit,
-        scale: ScaleFactor,
+        units: Units,
         context: &mut Widget::Context,
     ) -> PhysicalSize {
         match self {
-            Layout::Box => BoxLayout::measure(nodes, children, id, available_space, scale, context),
-            Layout::Stack => StackLayout::measure(nodes, children, id, available_space, scale, context),
-            Layout::Grid(columns) => GridLayout::measure(nodes, children, id, available_space, columns, scale, context),
+            Layout::Box => BoxLayout::measure(nodes, children, id, available_space, units, context),
+            Layout::Stack => StackLayout::measure(nodes, children, id, available_space, units, context),
+            Layout::Grid(columns) => GridLayout::measure(nodes, children, id, available_space, columns, units, context),
         }
     }
     /// Lays out the children of `id` in its content box `rect`, and returns on which axes they don't fit in it.
@@ -492,10 +541,11 @@ pub enum Align {
 /// that describe the children ([`layout`](Self::layout), [`direction`](Self::direction), [`gap`](Self::gap), the
 /// alignments) are read by the node's own layout.
 ///
-/// Every length is in logical pixels ([`Logical`]), and is converted to physical pixels when the node is measured
-/// (see [`ToPhysical`]).
+/// Every length is in grid units ([`Grid`]), so layouts keep to the theme's grid. Lengths that aren't whole grid units
+/// come from the theme instead, as the [`Node`]'s own lengths (in `silica-gui`, from metric roles). Each length is
+/// converted to physical pixels when the node is measured (see [`Units`]).
 ///
-/// Build one with struct update syntax: `Style { gap: 8, ..Default::default() }`.
+/// Build one with struct update syntax: `Style { gap: 2, ..Default::default() }`.
 #[derive(Clone)]
 pub struct Style {
     /// Whether the node is shown, and whether it takes up space.
@@ -525,7 +575,7 @@ pub struct Style {
     /// Alignment of the children across the main axis. A child can override it with
     /// [`align_self`](Self::align_self). See [`Layout`].
     pub cross_align: Align,
-    /// Space between adjacent children, in logical pixels.
+    /// Space between adjacent children, in grid units.
     pub gap: u32,
     /// Space outside the border. Nothing is drawn here.
     pub margin: SideOffsets,
@@ -552,14 +602,28 @@ struct Metrics {
 }
 
 impl Metrics {
-    fn new(style: &Style, border: SideOffsets, min_size: Size, scale: ScaleFactor) -> Self {
+    /// Converts `node`'s style, and the lengths the node has from outside its style, to physical pixels.
+    fn new<Id, W>(node: &Node<Id, W>, units: Units) -> Self {
+        let Units { scale, grid } = units;
+        let style = &node.style;
+        let mut min_size = (style.min_size * grid).max(node.min_size);
+        let mut max_size = style.max_size.to_logical(grid);
+        if let Some(width) = node.fixed_size.width {
+            min_size.width = width;
+            max_size.width = Limit::Max(width);
+        }
+        if let Some(height) = node.fixed_size.height {
+            min_size.height = height;
+            max_size.height = Limit::Max(height);
+        }
+        let gap = node.gap.unwrap_or(style.gap * grid.get() as u32) as i32;
         Metrics {
-            min_size: style.min_size.max(min_size).to_physical(scale),
-            max_size: style.max_size.to_physical(scale),
-            gap: (style.gap as i32).to_physical(scale),
-            margin: style.margin.to_physical(scale),
-            border: border.to_physical(scale),
-            padding: style.padding.to_physical(scale),
+            min_size: min_size.to_physical(scale),
+            max_size: max_size.to_physical(scale),
+            gap: gap.to_physical(scale),
+            margin: node.margin.unwrap_or(style.margin * grid).to_physical(scale),
+            border: node.border.to_physical(scale),
+            padding: node.padding.unwrap_or(style.padding * grid).to_physical(scale),
         }
     }
     fn box_offsets(&self) -> PhysicalSideOffsets {
@@ -690,12 +754,25 @@ pub struct Node<Id, Widget> {
     /// The width of the border on each side, in logical pixels, between the margin and the padding. It isn't part of
     /// [`Style`], because it comes from how the node is drawn: `silica-gui` sets it from the node's surface, which the
     /// theme draws. Zero by default.
-    pub border: SideOffsets,
+    pub border: LogicalSideOffsets,
     /// A minimum size for the content box, in logical pixels, from outside the style: the node is at least the larger
     /// of this and [`Style::min_size`] on each axis. `silica-gui` sets it from the theme's metrics, so that the theme
     /// sets a floor for a widget's size, such as the height of controls, and the app can still make it larger. Zero by
     /// default.
-    pub min_size: Size,
+    pub min_size: LogicalSize,
+    /// The gap between children in logical pixels, from outside the style, replacing [`Style::gap`]. `silica-gui` sets
+    /// it from the theme's metrics. `None` (the default) uses the style's.
+    pub gap: Option<u32>,
+    /// The margin in logical pixels, from outside the style, replacing [`Style::margin`]. `silica-gui` sets it from
+    /// the theme's metrics. `None` (the default) uses the style's.
+    pub margin: Option<LogicalSideOffsets>,
+    /// The padding in logical pixels, from outside the style, replacing [`Style::padding`]. `silica-gui` sets it from
+    /// the theme's metrics. `None` (the default) uses the style's.
+    pub padding: Option<LogicalSideOffsets>,
+    /// The size of the content box on each axis that has one, in logical pixels, whatever the style's and this node's
+    /// minimum and maximum sizes: a size that comes from input rather than appearance, such as a splitter's pane,
+    /// whose size is the divider's position. `None` on both axes by default.
+    pub fixed_size: FixedSize,
     /// The layout outputs.
     pub area: Area,
     /// The widget, if any. Its measured size is combined with the children's (see [`measure`]).
@@ -709,8 +786,12 @@ impl<Id, Widget> Node<Id, Widget> {
     pub fn new(style: Style, widget: Option<Widget>) -> Self {
         Node {
             style,
-            border: SideOffsets::zero(),
-            min_size: Size::zero(),
+            border: LogicalSideOffsets::zero(),
+            min_size: LogicalSize::zero(),
+            gap: None,
+            margin: None,
+            padding: None,
+            fixed_size: FixedSize::new(None, None),
             area: Area::new(),
             widget,
             metrics: Metrics::default(),
@@ -720,15 +801,7 @@ impl<Id, Widget> Node<Id, Widget> {
 }
 impl<Id, Widget> Default for Node<Id, Widget> {
     fn default() -> Self {
-        Self {
-            style: Style::default(),
-            border: SideOffsets::zero(),
-            min_size: Size::zero(),
-            area: Area::new(),
-            widget: None,
-            metrics: Metrics::default(),
-            _id: PhantomData,
-        }
+        Self::new(Style::default(), None)
     }
 }
 
@@ -736,7 +809,7 @@ impl<Id, Widget> Default for Node<Id, Widget> {
 /// [`Area::children_size`], and returns `id`'s measured size.
 ///
 /// `available_space` is the space the parent offers, including margin, border and padding. Each node's style is
-/// converted to physical pixels at `scale` here, before it is measured, and [`layout`] uses the converted values. A
+/// converted to physical pixels with `units` here, before it is measured, and [`layout`] uses the converted values. A
 /// [collapsed](Visibility::Collapsed) node measures as zero, and its subtree isn't measured. Each widget's
 /// [`LayoutWidget::measure`] gets `context`.
 pub fn measure<Id: Key, Widget: LayoutWidget>(
@@ -744,12 +817,12 @@ pub fn measure<Id: Key, Widget: LayoutWidget>(
     children: &SecondaryMap<Id, Vec<Id>>,
     id: Id,
     available_space: PhysicalSizeLimit,
-    scale: ScaleFactor,
+    units: Units,
     context: &mut Widget::Context,
 ) -> PhysicalSize {
     let node = &mut nodes[id];
-    node.metrics = Metrics::new(&node.style, node.border, node.min_size, scale);
-    node.area.scale = scale;
+    node.metrics = Metrics::new(node, units);
+    node.area.scale = units.scale;
     if node.style.visibility == Visibility::Collapsed {
         node.area.measured_size = PhysicalSize::zero();
         node.area.children_size = PhysicalSize::zero();
@@ -776,7 +849,7 @@ pub fn measure<Id: Key, Widget: LayoutWidget>(
     );
     let mut size = style
         .layout
-        .measure(nodes, children, id, children_space, scale, context);
+        .measure(nodes, children, id, children_space, units, context);
     let node = &mut nodes[id];
     node.area.children_size = size;
     size = node.style.overflow.select_size(PhysicalSize::zero(), size);
@@ -833,8 +906,8 @@ pub fn layout<Id: Key, Widget: LayoutWidget>(
         log::warn!("the children of node {id:?} don't fit in its content box {rect:?}, and are clipped");
     }
 }
-/// Measures and lays out `id` in `rect`, which includes the node's margin, converting styles to physical pixels at
-/// `scale`. Each widget's [`LayoutWidget::measure`] gets `context`.
+/// Measures and lays out `id` in `rect`, which includes the node's margin, converting styles to physical pixels with
+/// `units`. Each widget's [`LayoutWidget::measure`] gets `context`.
 ///
 /// The node fills `rect`, up to its [`Style::max_size`]. If `shrink` is true, it gets its measured size at
 /// `rect.origin` instead, which is for sizing a window to its content: pass the largest size the window may have, and
@@ -845,10 +918,10 @@ pub fn measure_and_layout<Id: Key, Widget: LayoutWidget>(
     id: Id,
     mut rect: PhysicalRect,
     shrink: bool,
-    scale: ScaleFactor,
+    units: Units,
     context: &mut Widget::Context,
 ) {
-    let size = measure(nodes, children, id, rect.size.into(), scale, context);
+    let size = measure(nodes, children, id, rect.size.into(), units, context);
     rect.size = if shrink {
         size
     } else {

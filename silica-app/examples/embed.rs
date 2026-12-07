@@ -84,7 +84,8 @@ fn build_gui(gui: &mut Gui) -> WidgetId<Label> {
     let status = Label::create(gui, "Click outside this panel to change the color.");
     let size = Slider::builder("Triangle size")
         .value(0.5)
-        .modify_style(|style| style.min_size.width = 240)
+        // In the theme's grid units: 60 units are 240 pixels in the built-in themes.
+        .modify_style(|style| style.min_size.width = 60)
         .build(gui, |mut context, value| {
             let scene = context.app::<Scene>();
             scene.size = value;
@@ -100,11 +101,12 @@ fn build_gui(gui: &mut Gui) -> WidgetId<Label> {
     // A panel, like any container with a surface, consumes clicks, so they don't reach the scene.
     let panel = Gui::node_builder()
         .surface(SurfaceRole::PANEL)
-        .modify_style(|style| {
-            style.direction = Direction::Column;
-            style.gap = 8;
-            style.padding = SideOffsets::new_all_same(12);
-        })
+        .modify_style(|style| style.direction = Direction::Column)
+        .metric_style(
+            MetricStyle::new()
+                .gap(MetricRole::SPACING_RELATED)
+                .padding(MetricRole::PANEL_PADDING),
+        )
         .child(status)
         .child(size)
         .child(reset)
@@ -114,8 +116,8 @@ fn build_gui(gui: &mut Gui) -> WidgetId<Label> {
         .modify_style(|style| {
             style.main_align = Align::Start;
             style.cross_align = Align::Start;
-            style.padding = SideOffsets::new_all_same(16);
         })
+        .metric_style(MetricStyle::new().padding(MetricRole::WINDOW_PADDING))
         .child(panel)
         .build(gui);
     gui.set_root(root);

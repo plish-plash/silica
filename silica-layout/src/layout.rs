@@ -143,7 +143,7 @@ impl BoxLayout {
         children: &SecondaryMap<Id, Vec<Id>>,
         id: Id,
         available_space: PhysicalSizeLimit,
-        scale: ScaleFactor,
+        units: Units,
         context: &mut Widget::Context,
     ) -> PhysicalSize {
         let child_ids = participating(nodes, children, id);
@@ -168,7 +168,7 @@ impl BoxLayout {
                 children,
                 child_id,
                 available_space.with_axis(horizontal, main_space),
-                scale,
+                units,
                 context,
             );
             fixed_used += length(child_size, horizontal);
@@ -182,7 +182,7 @@ impl BoxLayout {
                 children,
                 child_id,
                 available_space.with_axis(horizontal, limit),
-                scale,
+                units,
                 context,
             ));
         }
@@ -258,12 +258,12 @@ impl StackLayout {
         children: &SecondaryMap<Id, Vec<Id>>,
         id: Id,
         available_space: PhysicalSizeLimit,
-        scale: ScaleFactor,
+        units: Units,
         context: &mut Widget::Context,
     ) -> PhysicalSize {
         let mut size = PhysicalSize::zero();
         for child_id in participating(nodes, children, id) {
-            size = size.max(measure(nodes, children, child_id, available_space, scale, context));
+            size = size.max(measure(nodes, children, child_id, available_space, units, context));
         }
         size
     }
@@ -307,7 +307,7 @@ impl GridLayout {
         id: Id,
         available_space: PhysicalSizeLimit,
         columns: Columns,
-        scale: ScaleFactor,
+        units: Units,
         context: &mut Widget::Context,
     ) -> PhysicalSize {
         let child_ids = participating(nodes, children, id);
@@ -327,7 +327,7 @@ impl GridLayout {
                     available_space,
                     horizontal,
                     gap,
-                    scale,
+                    units,
                     context,
                 );
             }
@@ -347,7 +347,7 @@ impl GridLayout {
                     children,
                     *child_id,
                     available_space.with_axis(horizontal, limit),
-                    scale,
+                    units,
                     context,
                 );
                 column_size = column_size.max(length(child_size, horizontal));
@@ -383,13 +383,13 @@ impl GridLayout {
         available_space: PhysicalSizeLimit,
         horizontal: bool,
         gap: i32,
-        scale: ScaleFactor,
+        units: Units,
         context: &mut Widget::Context,
     ) -> PhysicalSize {
         let mut cell = 0;
         let mut row_size = 0;
         for child_id in child_ids {
-            let child_size = measure(nodes, children, *child_id, available_space, scale, context);
+            let child_size = measure(nodes, children, *child_id, available_space, units, context);
             cell = cell.max(length(child_size, horizontal));
             row_size = row_size.max(length(child_size, !horizontal));
         }
