@@ -6,8 +6,6 @@ use crate::*;
 /// [`set_value`](WidgetId::<ProgressBar>::set_value). A bar for a task whose length isn't known, which moves to show
 /// that work is going on, needs timers (ROADMAP Phase 7).
 pub struct ProgressBar {
-    /// What assistive technology reads for the progress bar.
-    name: String,
     value: f32,
 }
 
@@ -16,8 +14,9 @@ impl ProgressBar {
     /// no text of its own, so `name` is what assistive technology reads for it, such as the name of the task.
     pub fn builder(name: &str) -> ProgressBarBuilder {
         ProgressBarBuilder {
-            node: Gui::node_builder().metric_style(MetricStyle::square(MetricRole::CONTROL_HEIGHT)),
-            name: name.to_string(),
+            node: Gui::node_builder()
+                .metric_style(MetricStyle::square(MetricRole::CONTROL_HEIGHT))
+                .name(name),
             value: 0.0,
         }
     }
@@ -51,7 +50,6 @@ impl Widget for ProgressBar {
         // As a percentage, which is how screen readers announce progress.
         let percent = (self.value * 100.0).round() as f64;
         node.set_role(accessibility::accesskit::Role::ProgressIndicator);
-        node.set_label(self.name.as_str());
         node.set_numeric_value(percent);
         node.set_min_numeric_value(0.0);
         node.set_max_numeric_value(100.0);
@@ -89,7 +87,6 @@ impl WidgetId<ProgressBar> {
 #[must_use]
 pub struct ProgressBarBuilder {
     node: NodeBuilder,
-    name: String,
     value: f32,
 }
 
@@ -101,11 +98,7 @@ impl ProgressBarBuilder {
     }
     /// Creates the progress bar.
     pub fn build(self, gui: &mut Gui) -> WidgetId<ProgressBar> {
-        let bar = ProgressBar {
-            name: self.name,
-            value: self.value,
-        };
-        self.node.build_widget(gui, bar)
+        self.node.build_widget(gui, ProgressBar { value: self.value })
     }
 }
 impl Builder for ProgressBarBuilder {

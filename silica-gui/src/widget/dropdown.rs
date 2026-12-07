@@ -59,7 +59,6 @@ pub struct DropdownButton<T> {
     label: WidgetId<Label>,
     menu: Option<NodeId>,
     selected_index: usize,
-    name: String,
 }
 
 impl<T: Clone + 'static> DropdownButton<T> {
@@ -113,8 +112,8 @@ impl<T: Clone + 'static> DropdownButton<T> {
         DropdownButtonBuilder {
             node: Gui::node_builder()
                 .style(Button::style())
-                .metric_style(Button::METRIC_STYLE),
-            name: name.to_string(),
+                .metric_style(Button::METRIC_STYLE)
+                .name(name),
             options,
             labels,
             selected_index: 0,
@@ -135,7 +134,6 @@ impl<T: Clone + 'static> DropdownButton<T> {
 #[must_use]
 pub struct DropdownButtonBuilder<T> {
     node: NodeBuilder,
-    name: String,
     options: Vec<T>,
     labels: Vec<String>,
     selected_index: usize,
@@ -158,7 +156,6 @@ impl<T: Clone + 'static> DropdownButtonBuilder<T> {
     {
         let DropdownButtonBuilder {
             node,
-            name,
             options,
             labels,
             selected_index,
@@ -204,7 +201,6 @@ impl<T: Clone + 'static> DropdownButtonBuilder<T> {
             label,
             menu: None,
             selected_index,
-            name,
         };
         node.child(label).child(arrow).build_widget(gui, dropdown)
     }
@@ -249,7 +245,6 @@ impl<T: 'static> Widget for DropdownButton<T> {
     ) {
         use accessibility::accesskit::{Action, HasPopup, Role};
         node.set_role(Role::ComboBox);
-        node.set_label(self.name.as_str());
         node.set_value(self.option_labels[self.selected_index].as_str());
         node.set_has_popup(HasPopup::Menu);
         node.set_expanded(self.menu.is_some());

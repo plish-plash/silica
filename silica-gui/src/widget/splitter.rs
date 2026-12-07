@@ -139,7 +139,6 @@ impl WidgetId<Splitter> {
 
 /// The divider between a [`Splitter`]'s panes: a line with a handle in its middle, which the user drags.
 struct Divider {
-    name: String,
     state: Rc<SplitState>,
     movement: EventFn<Move>,
     /// Where along the divider it was grabbed, while it is being dragged.
@@ -267,7 +266,6 @@ impl Widget for Divider {
     ) {
         use accessibility::accesskit::{Action, Orientation, Role};
         node.set_role(Role::Splitter);
-        node.set_label(self.name.as_str());
         // A divider between stacked panes is horizontal.
         node.set_orientation(if self.state.vertical {
             Orientation::Horizontal
@@ -391,10 +389,10 @@ impl SplitterBuilder {
                     ..Default::default()
                 }
             })
+            .name(&self.name)
             .build_widget(
                 gui,
                 Divider {
-                    name: self.name,
                     state,
                     movement,
                     grab: None,

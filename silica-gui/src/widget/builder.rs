@@ -70,6 +70,7 @@ pub struct NodeBuilder {
     style: Style,
     metric_style: MetricStyle,
     surface: Option<SurfaceRole>,
+    name: Option<String>,
     parent: Option<NodeId>,
     children: Vec<NodeId>,
 }
@@ -81,6 +82,7 @@ impl NodeBuilder {
             style: Style::default(),
             metric_style: MetricStyle::default(),
             surface: None,
+            name: None,
             parent: None,
             children: Vec::new(),
         }
@@ -88,6 +90,14 @@ impl NodeBuilder {
     /// Draws the node with `surface`, such as a panel. See [`Gui::set_surface`].
     pub fn surface(mut self, surface: SurfaceRole) -> Self {
         self.surface = Some(surface);
+        self
+    }
+    /// Gives the node a name of its own, which assistive technology reads for it. See [`Gui::set_name`].
+    ///
+    /// Builders of controls without text of their own take a name and set it here, so a custom widget's builder can
+    /// name its node the same way.
+    pub fn name(mut self, name: &str) -> Self {
+        self.name = Some(name.to_string());
         self
     }
     /// Takes the parent out, for a builder that attaches another node than the one this builder creates.
@@ -125,6 +135,9 @@ impl NodeBuilder {
         }
         if !self.metric_style.is_empty() {
             gui.set_metric_style(node, self.metric_style);
+        }
+        if let Some(name) = &self.name {
+            gui.set_name(node, name);
         }
         gui.set_node_children(node, self.children);
         if let Some(parent) = self.parent {

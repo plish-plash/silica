@@ -232,8 +232,8 @@ pub struct ButtonBuilder<K> {
     kind: ButtonKind,
     /// The text of the label, created by `build`. A content button has none.
     label: Option<String>,
-    /// The name of a button without a label.
-    accessible_label: Option<String>,
+    /// The name of a button without a label, set on its node.
+    name: Option<String>,
     /// The sides where a segment is joined to its neighbors.
     joined: Sides,
     role: Option<VisualRole>,
@@ -261,7 +261,7 @@ pub(crate) struct Segment;
 pub(crate) struct Stepper;
 
 impl<K> ButtonBuilder<K> {
-    fn new(kind: ButtonKind, label: Option<&str>, accessible_label: Option<&str>) -> Self {
+    fn new(kind: ButtonKind, label: Option<&str>, name: Option<&str>) -> Self {
         let metric_style = match kind {
             // The box and its label belong together.
             ButtonKind::CheckBox => MetricStyle {
@@ -278,7 +278,7 @@ impl<K> ButtonBuilder<K> {
             node: Gui::node_builder().style(Button::style()).metric_style(metric_style),
             kind,
             label: label.map(str::to_string),
-            accessible_label: accessible_label.map(str::to_string),
+            name: name.map(str::to_string),
             role: None,
             enabled: true,
             toggled: false,
@@ -315,9 +315,12 @@ impl<K> ButtonBuilder<K> {
         button.role = self.role.unwrap_or(self.kind.default_role());
         button.set_enabled(self.enabled);
         button.shortcut = self.shortcut;
-        button.accessible_label = self.accessible_label;
         button.joined = self.joined;
-        let widget = self.node.build_widget(gui, button);
+        let mut node = self.node;
+        if let Some(name) = &self.name {
+            node = node.name(name);
+        }
+        let widget = node.build_widget(gui, button);
         if let Some(role) = self.icon {
             let icon = Icon::builder(role).build(gui);
             gui.add_child(widget, icon);
@@ -470,7 +473,6 @@ pub struct Button {
     shortcut: Option<Shortcut>,
     toggled: bool,
     on_clicked: ButtonEvent,
-    accessible_label: Option<String>,
     /// The sides where a segment is joined to its neighbors.
     joined: Sides,
 }
@@ -567,7 +569,6 @@ impl Button {
             shortcut: None,
             toggled,
             on_clicked,
-            accessible_label: None,
             joined: Sides::NONE,
         }
     }
@@ -642,10 +643,6 @@ impl Button {
             rect.size.width = rect.size.width.min(area.children_size.width);
         }
         rect
-    }
-    /// Sets the name assistive technology reads for the button, instead of the text of its labels.
-    pub fn set_accessible_label(&mut self, label: Option<String>) {
-        self.accessible_label = label;
     }
     /// Whether the button accepts input.
     pub fn enabled(&self) -> bool {
@@ -757,9 +754,6 @@ impl Widget for Button {
             ButtonEvent::Toggle(_) | ButtonEvent::Exclusive(..) if role == Role::Tab => node.set_selected(self.toggled),
             ButtonEvent::Toggle(_) | ButtonEvent::Exclusive(..) => node.set_toggled(Toggled::from(self.toggled)),
             _ => {}
-        }
-        if let Some(label) = &self.accessible_label {
-            node.set_label(label.as_str());
         }
         if self.enabled() {
             node.add_action(Action::Click);

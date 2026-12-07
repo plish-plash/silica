@@ -13,8 +13,6 @@ use crate::*;
 /// Create one with [`SpinBox::builder`]. The buttons don't repeat while they are held yet: hosts have no timers
 /// (ROADMAP Phase 7).
 pub struct SpinBox {
-    /// What assistive technology reads for the spin box.
-    name: String,
     value: f64,
     min: f64,
     max: f64,
@@ -51,7 +49,7 @@ impl SpinBox {
             "a spin box's range must be finite and not empty, not {min}..={max}"
         );
         SpinBoxBuilder {
-            node: Gui::node_builder(),
+            node: Gui::node_builder().name(name),
             name: name.to_string(),
             min,
             max,
@@ -137,7 +135,6 @@ impl Widget for SpinBox {
     ) {
         use accessibility::accesskit::{Action, Role};
         node.set_role(Role::SpinButton);
-        node.set_label(self.name.as_str());
         node.set_numeric_value(self.value);
         node.set_min_numeric_value(self.min);
         node.set_max_numeric_value(self.max);
@@ -277,7 +274,6 @@ impl SpinBoxBuilder {
             .build_widget(
                 gui,
                 SpinBox {
-                    name: self.name.clone(),
                     value: f64::NAN,
                     min: self.min,
                     max: self.max,

@@ -236,6 +236,10 @@ pub struct Gui {
     surfaces: SecondaryMap<NodeId, SurfaceRole>,
     /// The style lengths of each node that come from the theme's metrics.
     metric_styles: SecondaryMap<NodeId, MetricStyle>,
+    /// The name of each node that has one of its own, which assistive technology reads.
+    names: SecondaryMap<NodeId, String>,
+    /// The node that labels each node that has one, for assistive technology.
+    labelled_by: SecondaryMap<NodeId, NodeId>,
     root: NodeId,
     popups: Vec<Popup>,
     /// The last known pointer position.
@@ -281,6 +285,8 @@ impl Gui {
             children: SecondaryMap::new(),
             surfaces: SecondaryMap::new(),
             metric_styles: SecondaryMap::new(),
+            names: SecondaryMap::new(),
+            labelled_by: SecondaryMap::new(),
             root,
             popups: Vec::new(),
             pointer: PhysicalPoint::origin(),
@@ -388,6 +394,10 @@ impl Gui {
         self.nodes.clear();
         self.parents.clear();
         self.children.clear();
+        self.surfaces.clear();
+        self.metric_styles.clear();
+        self.names.clear();
+        self.labelled_by.clear();
         self.popups.clear();
         self.captured = None;
         self.focused = None;

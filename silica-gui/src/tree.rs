@@ -127,6 +127,8 @@ impl Gui {
         self.nodes.remove(node);
         self.surfaces.remove(node);
         self.metric_styles.remove(node);
+        self.names.remove(node);
+        self.labelled_by.remove(node);
         self.forget_hidden_nodes();
     }
     /// Destroys every child of `parent`, and their subtrees.
@@ -138,6 +140,8 @@ impl Gui {
                 self.nodes.remove(child);
                 self.surfaces.remove(child);
                 self.metric_styles.remove(child);
+                self.names.remove(child);
+                self.labelled_by.remove(child);
             }
             self.needs_layout = true;
             self.forget_hidden_nodes();

@@ -96,6 +96,38 @@ fn named_by_content(role: Role) -> bool {
 }
 
 impl Gui {
+    /// The name `node` has of its own, which assistive technology reads for it: the name its builder took, such as a
+    /// text field's or a slider's. `None` for a node without one, such as a button, which is named by its label, or
+    /// if the node has been deleted.
+    pub fn name(&self, node: impl Into<NodeId>) -> Option<&str> {
+        self.names.get(node.into()).map(String::as_str)
+    }
+    /// Gives `node` a name of its own, replacing the one it had, and requests a redraw, so assistive technology hears
+    /// of it. Does nothing if the node has been deleted. A name can be replaced but not removed, so a control whose
+    /// builder required one keeps one.
+    ///
+    /// Builders set the name they take with [`NodeBuilder::name`]; this is for widgets whose name changes, such as a
+    /// group box whose title changes.
+    pub fn set_name(&mut self, node: impl Into<NodeId>, name: &str) {
+        let node = node.into();
+        if self.nodes.contains_key(node) {
+            self.names.insert(node, name.to_string());
+            self.needs_redraw = true;
+        }
+    }
+    /// The node that labels `node` for assistive technology, if one does (see [`set_labelled_by`](Self::set_labelled_by)).
+    pub fn labelled_by(&self, node: impl Into<NodeId>) -> Option<NodeId> {
+        self.labelled_by.get(node.into()).copied()
+    }
+    /// Tells assistive technology that `label`, a node showing text, labels `node`, such as a form's label for its
+    /// control. Does nothing if either node has been deleted.
+    pub fn set_labelled_by(&mut self, node: impl Into<NodeId>, label: impl Into<NodeId>) {
+        let (node, label) = (node.into(), label.into());
+        if self.nodes.contains_key(node) && self.nodes.contains_key(label) {
+            self.labelled_by.insert(node, label);
+            self.needs_redraw = true;
+        }
+    }
     /// The whole accessibility tree, for the host to give to AccessKit: after each frame, and when AccessKit asks for
     /// the initial tree.
     ///
@@ -141,6 +173,14 @@ impl Gui {
         }
         let mut access = AccessNode::new(Role::GenericContainer);
         access.set_bounds(access_rect(node.area.content_rect.translate(region.offset)));
+        if let Some(name) = self.names.get(id) {
+            access.set_label(name.as_str());
+        }
+        if let Some(label) = self.labelled_by.get(id)
+            && self.nodes.contains_key(*label)
+        {
+            access.push_labelled_by(access_id(*label));
+        }
         let mut text = Vec::new();
         let child_region = Gui::child_region(node, region);
         for child in self.children.get(id).into_iter().flatten() {

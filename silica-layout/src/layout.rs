@@ -337,11 +337,11 @@ impl GridLayout {
         let main_gaps = gaps(gap, columns);
         let main_space = available_space.axis(horizontal).shrink(main_gaps);
         let mut used = 0;
-        let mut row_size = 0;
+        let mut row_sizes = vec![0; rows];
         // Measures the children in a column with `limit` on the main axis, and returns the column's size.
         let mut measure_column = |nodes: &mut SlotMap<Id, Node<Id, Widget>>, column: usize, limit: Limit| {
             let mut column_size = 0;
-            for child_id in child_ids[column..].iter().step_by(columns) {
+            for (row, child_id) in child_ids[column..].iter().step_by(columns).enumerate() {
                 let child_size = measure(
                     nodes,
                     children,
@@ -351,7 +351,7 @@ impl GridLayout {
                     context,
                 );
                 column_size = column_size.max(length(child_size, horizontal));
-                row_size = row_size.max(length(child_size, !horizontal));
+                row_sizes[row] = row_sizes[row].max(length(child_size, !horizontal));
             }
             column_size
         };
@@ -366,7 +366,7 @@ impl GridLayout {
             used += measure_column(nodes, column, grow_limit.next());
         }
         let main_size = used + main_gaps;
-        let cross_size = row_size * rows as i32 + gaps(gap, rows);
+        let cross_size = row_sizes.iter().sum::<i32>() + gaps(gap, rows);
         if horizontal {
             PhysicalSize::new(main_size, cross_size)
         } else {
@@ -440,13 +440,6 @@ impl GridLayout {
         let main_align = style.main_align;
         let cross_align = style.cross_align;
         let gap = nodes[id].metrics.gap;
-        // The column and row sizes are found again from the measured sizes, rather than stored while measuring, so
-        // that each child's measured size stays the size it asked for.
-        let row_size = child_ids
-            .iter()
-            .map(|child_id| length(nodes[*child_id].area.measured_size, !horizontal))
-            .max()
-            .unwrap_or(0);
         // Only a fixed number of columns can grow: filled columns are all the same.
         let fixed = matches!(columns, Columns::Fixed(_));
         let (columns, column_sizes) = match columns {
@@ -467,6 +460,17 @@ impl GridLayout {
             }
         };
         let rows = child_ids.len().div_ceil(columns);
+        // The column and row sizes are found again from the measured sizes, rather than stored while measuring, so
+        // that each child's measured size stays the size it asked for. With a fixed number of columns, each row is as
+        // tall as its tallest child; filled rows are all as tall as the tallest child, like their columns.
+        let mut row_sizes = vec![0; rows];
+        for (index, child_id) in child_ids.iter().enumerate() {
+            let row = if fixed { index / columns } else { 0 };
+            row_sizes[row] = row_sizes[row].max(length(nodes[*child_id].area.measured_size, !horizontal));
+        }
+        if !fixed {
+            row_sizes = vec![row_sizes[0]; rows];
+        }
         let used = column_sizes.iter().sum::<i32>() + gaps(gap, columns);
         let free = length(rect.size, horizontal) - used;
         let grow_count = child_ids[..columns]
@@ -482,19 +486,20 @@ impl GridLayout {
             align: main_align,
             reversed: direction.reversed(),
         };
-        let rows_size = row_size * rows as i32 + gaps(gap, rows);
+        let rows_size = row_sizes.iter().sum::<i32>() + gaps(gap, rows);
         for (column, column_size) in column_sizes.into_iter().enumerate() {
             let mut column_length = column_size;
             if fixed && nodes[child_ids[column]].style.grow {
                 column_length += grow_space.next();
             }
             let mut cell = direction.layout_area(&mut rect, column_length, gap);
-            if horizontal {
-                cell.size.height = row_size;
-            } else {
-                cell.size.width = row_size;
-            }
-            for child_id in child_ids[column..].iter().step_by(columns) {
+            for (row, child_id) in child_ids[column..].iter().step_by(columns).enumerate() {
+                let row_size = row_sizes[row];
+                if horizontal {
+                    cell.size.height = row_size;
+                } else {
+                    cell.size.width = row_size;
+                }
                 let child = &nodes[*child_id];
                 let cross_placement = Placement::cross(&child.style, cross_align);
                 let (h, v) = by_axis(main_placement, cross_placement, horizontal);

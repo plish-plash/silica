@@ -688,6 +688,27 @@ fn grid_row_fits_tallest_child() {
 }
 
 #[test]
+fn grid_rows_are_as_tall_as_their_tallest_child() {
+    let mut tree = Tree::default();
+    let sizes = [(10, 10), (10, 30), (10, 10), (10, 15)];
+    let children: Vec<_> = sizes.iter().map(|(w, h)| tree.leaf(*w, *h)).collect();
+    let root = tree.container(
+        style(|s| {
+            s.layout = Layout::Grid(Columns::Fixed(2));
+            s.cross_align = Align::Center;
+            s.gap = 2;
+        }),
+        &children,
+    );
+    tree.layout(root, 100, 100);
+    // The first row is 30 tall and the second 15, not both 30.
+    assert_eq!(tree.area(root).measured_size, PhysicalSize::new(22, 47));
+    assert_eq!(tree.rect(children[0]), rect(0, 10, 10, 10));
+    assert_eq!(tree.rect(children[2]), rect(0, 34, 10, 10));
+    assert_eq!(tree.rect(children[3]), rect(12, 32, 10, 15));
+}
+
+#[test]
 fn fill_grid_fits_as_many_equal_columns_as_the_width_allows() {
     let mut tree = Tree::default();
     let sizes = [(10, 10), (30, 10), (20, 15), (5, 10), (15, 10)];
@@ -1002,9 +1023,9 @@ fn grid_keeps_measured_sizes() {
     tree.layout(root, 100, 50);
     assert_eq!(tree.area(a).measured_size, PhysicalSize::new(10, 10));
     assert_eq!(tree.area(c).measured_size, PhysicalSize::new(20, 5));
-    // Each child is still laid out in its cell.
+    // Each child is still laid out in its cell, as wide as its column and as tall as its row.
     assert_eq!(tree.rect(a), rect(0, 0, 20, 10));
-    assert_eq!(tree.rect(c), rect(0, 10, 20, 10));
+    assert_eq!(tree.rect(c), rect(0, 10, 20, 5));
 }
 
 // Scaling

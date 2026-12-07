@@ -406,7 +406,8 @@ pub enum Layout {
     /// Children fill a grid in order, row by row, with the [`Columns`] given (or column by column, if
     /// [`Style::direction`] is a column direction, in which case the "columns" run down the page).
     ///
-    /// Every row is as tall as the tallest child. Columns are placed like the children of a [`Layout::Box`]: with
+    /// With [`Columns::Fixed`], each row is as tall as its tallest child, as in a table or a form; with
+    /// [`Columns::Fill`], every row is as tall as the tallest child, as every column is as wide as the widest. Columns are placed like the children of a [`Layout::Box`]: with
     /// [`Columns::Fixed`], a column grows if its first child has [`Style::grow`] set, and [`Style::main_align`]
     /// positions the columns if none grows. Rows are packed at the start, and each child is placed within its row by
     /// the cross alignment. To position the whole grid, align the grid node in its parent.

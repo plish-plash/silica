@@ -7,7 +7,9 @@
 //! ```
 //!
 //! It shows how to:
-//! - lay out a form with nested boxes, using `grow` to push controls to the right and buttons to the end;
+//! - lay out rows of labels and controls with a form, which labels each control with its name, so the name is written
+//!   once, and lines the controls up in a column;
+//! - push buttons to the end of a row with a node that grows;
 //! - space the layout with the theme's spacing roles, named by what each space separates, rather than numbers;
 //! - keep application state outside the GUI, passed to `run`, and update it from event handlers with `context.app()`;
 //! - give each tab of a tab view a page, which the tab view switches between itself;
@@ -16,8 +18,8 @@
 //! - change a label from a handler, and request layout when its size may change;
 //! - use the `Confirm` style for the main action and the `Delete` style for a destructive one;
 //! - give the main action a keyboard shortcut (Ctrl+S, or Command+S on macOS);
-//! - name the controls that have no text of their own, for assistive technology;
-//! - give each check box its label, which is part of it, so clicking the label toggles it;
+//! - give each check box its label, which is part of it, so clicking the label toggles it, and put it in a form row
+//!   without a label of the form's;
 //! - edit text with a text field, which takes typing (and IME input) instead of shortcuts while it has the focus;
 //! - add a role of the app's own (`status.ok`, the color of the saved message) with a theme extension, and check that
 //!   the themes define every role the app uses before it starts.
@@ -105,19 +107,8 @@ fn minutes_text(minutes: u32) -> String {
     }
 }
 
-/// A form row: a label on the left and a control pushed to the right edge.
-fn row(gui: &mut Gui, label: &str, control: impl Into<NodeId>) -> NodeId {
-    let label = Label::builder(label).modify_style(|style| style.grow = true).build(gui);
-    Gui::node_builder()
-        .modify_style(|style| style.cross_align = Align::Center)
-        .metric_style(MetricStyle::new().gap(MetricRole::SPACING_RELATED))
-        .child(label)
-        .child(control)
-        .build(gui)
-}
-
-/// A page of rows, stacked vertically, inset from the tab view's panel.
-fn page(rows: impl IntoIterator<Item = NodeId>) -> NodeBuilder {
+/// A page of sections, stacked vertically, inset from the tab view's panel.
+fn page(sections: impl IntoIterator<Item = NodeId>) -> NodeBuilder {
     Gui::node_builder()
         .modify_style(|style| style.direction = Direction::Column)
         .metric_style(
@@ -125,7 +116,7 @@ fn page(rows: impl IntoIterator<Item = NodeId>) -> NodeBuilder {
                 .gap(MetricRole::SPACING_UNRELATED)
                 .padding(MetricRole::PANEL_PADDING),
         )
-        .children(rows)
+        .children(sections)
 }
 
 fn build_gui(gui: &mut Gui) -> NodeId {
@@ -143,8 +134,8 @@ fn build_gui(gui: &mut Gui) -> NodeId {
     };
 
     // General page.
-    // Controls without text of their own get a name for assistive technology, the same as the text of their row. A
-    // check box's label is its name.
+    // Controls without text of their own take a name, which is what assistive technology reads for them, and which the
+    // form shows as their label. A check box's label is its name.
     let language = DropdownButton::builder(
         "Language",
         [
@@ -172,18 +163,11 @@ fn build_gui(gui: &mut Gui) -> NodeId {
             autosave_value.set_text(gui, &minutes_text(minutes));
             status.set_text_and_color(gui, "You have unsaved changes.", None);
         });
-    let autosave = Gui::node_builder()
-        .modify_style(|style| style.cross_align = Align::Center)
-        .metric_style(MetricStyle::new().gap(MetricRole::SPACING_RELATED))
-        .child(autosave_slider)
-        .child(autosave_value)
-        .build(gui);
-    let clear_history =
-        Button::builder("Clear History")
-            .role(VisualRole::BUTTON_DELETE)
-            .build(gui, move |mut context| {
-                status.set_text_and_color(context.gui(), "History cleared.", None);
-            });
+    let clear_history = Button::builder("Clear Recent Files")
+        .role(VisualRole::BUTTON_DELETE)
+        .build(gui, move |mut context| {
+            status.set_text_and_color(context.gui(), "Recent files cleared.", None);
+        });
     let display_name =
         TextField::builder("Display name")
             .text(&initial.display_name)
@@ -191,15 +175,16 @@ fn build_gui(gui: &mut Gui) -> NodeId {
                 context.app::<Settings>().display_name = name;
                 status.set_text_and_color(context.gui(), "You have unsaved changes.", None);
             });
-    let general_rows = [
-        row(gui, "Display name", display_name),
-        row(gui, "Language", language),
-        // A check box has its own label, after the box, which toggles it when clicked.
-        check_for_updates.into(),
-        row(gui, "Autosave every", autosave),
-        row(gui, "Recently opened files", clear_history),
-    ];
-    let general = page(general_rows).build(gui);
+    // Clicking a label focuses its control. A check box has its own label, after the box, which toggles it when
+    // clicked, so it has a row without one, under the controls, as a button does.
+    let general_form = Form::builder()
+        .row(display_name)
+        .row(language)
+        .row_with(autosave_slider, autosave_value)
+        .unlabeled(check_for_updates)
+        .unlabeled(clear_history)
+        .build(gui);
+    let general = page([general_form.into()]).build(gui);
 
     // Appearance page.
     let show_toolbar = Button::checkbox_builder("Show toolbar")
@@ -226,8 +211,8 @@ fn build_gui(gui: &mut Gui) -> NodeId {
         .child(show_toolbar)
         .child(compact_layout)
         .build(gui);
-    let text_row = row(gui, "Text size", text_size);
-    let text = GroupBox::builder("Text").child(text_row).build(gui);
+    let text_form = Form::builder().row(text_size).build(gui);
+    let text = GroupBox::builder("Text").child(text_form).build(gui);
     let appearance = page([window.into(), text.into()]).build(gui);
 
     // Each tab has its own page, and the tab view shows the active tab's. Its panel is as large as the largest page,

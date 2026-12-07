@@ -543,7 +543,6 @@ impl Widget for ListRow {
 
 /// The node of a [`ListView`] that holds the rows, inside its scroll area: it takes the focus and the keys.
 struct ListContent {
-    name: String,
     state: Rc<RefCell<ListState>>,
     notify: EventFn<Notify>,
     /// The scroll area's state, for the height of a page.
@@ -619,7 +618,6 @@ impl Widget for ListContent {
     ) {
         let state = self.state.borrow();
         node.set_role(accessibility::accesskit::Role::ListBox);
-        node.set_label(self.name.as_str());
         if state.multiple {
             node.set_multiselectable();
         }
@@ -725,10 +723,10 @@ impl<T: 'static, M: 'static> ListViewBuilder<T, M> {
                 padding: (layout == ListLayout::Grid).then_some(MetricRole::GRID),
                 ..Default::default()
             })
+            .name(&name)
             .build_widget(
                 gui,
                 ListContent {
-                    name,
                     state: state.clone(),
                     notify: placeholder.clone(),
                     scroll: None,

@@ -10,8 +10,6 @@ use crate::*;
 /// Scroll areas use sliders as scrollbars, which aren't focusable: the scroll area handles the keys. Create one with
 /// [`Slider::builder`].
 pub struct Slider {
-    /// The accessible name. Scrollbars have none.
-    name: Option<String>,
     vertical: bool,
     value: f32,
     scroll: Option<Rc<ScrollState>>,
@@ -32,8 +30,7 @@ impl Slider {
     /// to it.
     pub fn builder(name: &str) -> SliderBuilder {
         SliderBuilder {
-            node: Self::node_builder(),
-            name: name.to_string(),
+            node: Self::node_builder().name(name),
             vertical: false,
             value: 0.0,
         }
@@ -42,7 +39,6 @@ impl Slider {
     /// its handle shows how much of the content is visible.
     pub(crate) fn new_scrollbar(vertical: bool, scroll: Rc<ScrollState>) -> Self {
         Slider {
-            name: None,
             vertical,
             value: 0.0,
             scroll: Some(scroll),
@@ -134,7 +130,6 @@ impl Slider {
 #[must_use]
 pub struct SliderBuilder {
     node: NodeBuilder,
-    name: String,
     vertical: bool,
     value: f32,
 }
@@ -157,7 +152,6 @@ impl SliderBuilder {
         F: Fn(EventContext<Slider>, f32) + 'static,
     {
         let slider = Slider {
-            name: Some(self.name),
             vertical: self.vertical,
             value: self.value,
             scroll: None,
@@ -291,9 +285,6 @@ impl Widget for Slider {
         } else {
             Role::Slider
         });
-        if let Some(name) = &self.name {
-            node.set_label(name.as_str());
-        }
         node.set_orientation(if self.vertical {
             Orientation::Vertical
         } else {

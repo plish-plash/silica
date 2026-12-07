@@ -3,6 +3,7 @@
 mod accessibility;
 mod events;
 mod focus;
+mod form;
 mod group;
 mod input;
 mod list;

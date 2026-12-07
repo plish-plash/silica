@@ -72,8 +72,8 @@ impl Builder for IconBuilder {
 /// theme.
 pub struct Picture {
     image: Image,
-    /// What assistive technology reads for it, or `None` for a decorative picture, which it doesn't see.
-    alt_text: Option<String>,
+    /// Whether assistive technology doesn't see it. A picture that isn't decorative is named by its alt text.
+    decorative: bool,
     /// The texture the image was uploaded to, and the format of the render target it was uploaded for.
     texture: Option<(wgpu::TextureFormat, Texture)>,
 }
@@ -83,9 +83,9 @@ impl Picture {
     /// picture shows, as far as it matters to the user.
     pub fn builder(image: Image, alt_text: &str) -> PictureBuilder {
         PictureBuilder {
-            node: Gui::node_builder(),
+            node: Gui::node_builder().name(alt_text),
             image,
-            alt_text: Some(alt_text.to_string()),
+            decorative: false,
         }
     }
     /// A builder for a decorative picture showing `image`, which assistive technology doesn't see, because it adds
@@ -94,7 +94,7 @@ impl Picture {
         PictureBuilder {
             node: Gui::node_builder(),
             image,
-            alt_text: None,
+            decorative: true,
         }
     }
     /// The image's size scaled down to fit `space`, keeping its proportions; or its natural `size` if that fits.
@@ -153,12 +153,10 @@ impl Widget for Picture {
         node: &mut accessibility::accesskit::Node,
         _context: &mut accessibility::AccessibilityContext,
     ) {
-        match &self.alt_text {
-            Some(alt_text) => {
-                node.set_role(accessibility::accesskit::Role::Image);
-                node.set_label(alt_text.as_str());
-            }
-            None => node.set_hidden(),
+        if self.decorative {
+            node.set_hidden();
+        } else {
+            node.set_role(accessibility::accesskit::Role::Image);
         }
     }
 }
@@ -186,7 +184,7 @@ impl WidgetId<Picture> {
 pub struct PictureBuilder {
     node: NodeBuilder,
     image: Image,
-    alt_text: Option<String>,
+    decorative: bool,
 }
 
 impl PictureBuilder {
@@ -194,7 +192,7 @@ impl PictureBuilder {
     pub fn build(self, gui: &mut Gui) -> WidgetId<Picture> {
         let picture = Picture {
             image: self.image,
-            alt_text: self.alt_text,
+            decorative: self.decorative,
             texture: None,
         };
         self.node.build_widget(gui, picture)

@@ -7,7 +7,6 @@ use crate::*;
 /// [`MetricRole::GROUP_GAP`] apart. The title is in [`FontRole::HEADING`]. Assistive technology sees a group named by
 /// the title. Create one with [`GroupBox::builder`].
 pub struct GroupBox {
-    title: String,
     label: Option<WidgetId<Label>>,
 }
 
@@ -15,7 +14,7 @@ impl GroupBox {
     /// A builder for a group box titled `title`, with no widgets yet. Add them with [`child`](ContainerBuilder::child).
     pub fn builder(title: &str) -> GroupBoxBuilder {
         GroupBoxBuilder {
-            node: Gui::node_builder(),
+            node: Gui::node_builder().name(title),
             title: title.to_string(),
         }
     }
@@ -28,7 +27,6 @@ impl Widget for GroupBox {
         _context: &mut accessibility::AccessibilityContext,
     ) {
         node.set_role(accessibility::accesskit::Role::Group);
-        node.set_label(self.title.as_str());
     }
 }
 impl WidgetId<GroupBox> {
@@ -37,8 +35,8 @@ impl WidgetId<GroupBox> {
         let Some(group) = gui.get_widget_mut(*self) else {
             return;
         };
-        group.title = title.to_string();
         let label = group.label;
+        gui.set_name(*self, title);
         if let Some(label) = label {
             label.set_text(gui, title);
         }
@@ -90,13 +88,7 @@ impl GroupBoxBuilder {
         let group = self
             .node
             .modify_style(|style| style.direction = Direction::ColumnReverse)
-            .build_widget(
-                gui,
-                GroupBox {
-                    title: self.title.clone(),
-                    label: None,
-                },
-            );
+            .build_widget(gui, GroupBox { label: None });
         let panel = Gui::node_builder()
             .surface(SurfaceRole::PANEL)
             .modify_style(|style| {

@@ -639,6 +639,19 @@ impl Gui {
             self.set_focus_state(Some(node), true);
         }
     }
+    /// Gives keyboard focus to `node` if it is focusable, otherwise to the first focusable widget inside it in tree
+    /// order, such as a spin box's text field. For a label that focuses its control when clicked, as a [`Form`]'s
+    /// labels do. Whether the focus indicator shows doesn't change. Does nothing if nothing in `node` can take the
+    /// focus or it isn't shown.
+    pub fn set_focus_within(&mut self, node: impl Into<NodeId>) {
+        let node = node.into();
+        if !self.is_shown(node) {
+            return;
+        }
+        if let Some(first) = self.focusable_in(node).first() {
+            self.set_focus_state(Some(*first), self.focus_visible);
+        }
+    }
     /// Takes keyboard focus away from whichever widget has it.
     pub fn clear_focus(&mut self) {
         self.set_focus_state(None, self.focus_visible);
@@ -726,6 +739,17 @@ impl Gui {
     /// Tree order follows the visual order: the children of a box or grid with a reversed direction, whose first child
     /// is at the right or bottom, are visited last to first.
     pub(crate) fn focus_order(&self) -> Vec<NodeId> {
+        let scope = self
+            .popups
+            .iter()
+            .rev()
+            .find(|popup| popup.modal)
+            .map_or(self.root, |popup| popup.node);
+        self.focusable_in(scope)
+    }
+    /// The focusable widgets in tree order in `scope`, including `scope` itself, leaving out hidden nodes and their
+    /// children, as in [`focus_order`](Self::focus_order).
+    fn focusable_in(&self, scope: NodeId) -> Vec<NodeId> {
         fn visit(gui: &Gui, id: NodeId, order: &mut Vec<NodeId>) {
             let Some(node) = gui.nodes.get(id) else {
                 return;
@@ -745,12 +769,6 @@ impl Gui {
                 children.iter().for_each(|child| visit(gui, *child, order));
             }
         }
-        let scope = self
-            .popups
-            .iter()
-            .rev()
-            .find(|popup| popup.modal)
-            .map_or(self.root, |popup| popup.node);
         let mut order = Vec::new();
         visit(self, scope, &mut order);
         order

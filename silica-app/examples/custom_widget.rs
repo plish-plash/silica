@@ -22,12 +22,12 @@
 //!
 //! # 1. Compose first
 //!
-//! Before writing a widget, check whether built-in widgets arranged in a container do the job: a labeled slider is a
-//! `Slider` and a `Label` in a row, built by a function that returns the row's `NodeId` (as the `row` function in the
-//! settings example does). Composition needs no drawing, input or accessibility code, and the result follows every
-//! theme. Compose with nodes: a widget can't hold a built-in widget inside itself, since built-in widgets are only
-//! created by their builders, as nodes of the tree. Write a widget when the control's behavior or appearance is its
-//! own, as a switch's is: a handle that slides along a track.
+//! Before writing a widget, check whether built-in widgets arranged in a container do the job: a slider showing its
+//! value is a `Slider` and a `Label` in a row, and a form row is a `Form`'s (as in the settings example). Composition
+//! needs no drawing, input or accessibility code, and the result follows every theme. Compose with nodes: a widget
+//! can't hold a built-in widget inside itself, since built-in widgets are only created by their builders, as nodes of
+//! the tree. Write a widget when the control's behavior or appearance is its own, as a switch's is: a handle that
+//! slides along a track.
 //!
 //! A switch turns a setting on or off at once, like a light switch. In a form whose changes are applied together with
 //! a button (OK, Save), use a check box instead.
@@ -48,8 +48,6 @@ use silica_gui::*;
 /// A switch that turns a setting on or off: a handle that slides along a track. Clicking it, or pressing Space or Enter
 /// while it has the focus, flips it.
 pub struct Switch {
-    /// What assistive technology reads for the switch, since it has no text of its own.
-    name: String,
     on: bool,
     /// Hover, press and disabled, tracked by the same state machine as buttons.
     state: ButtonState,
@@ -73,18 +71,16 @@ impl Switch {
     /// reads for it, usually the same as the text next to it.
     pub fn builder(name: &str) -> SwitchBuilder {
         SwitchBuilder {
-            node: Gui::node_builder(),
-            name: name.to_string(),
+            node: Gui::node_builder().name(name),
             on: false,
         }
     }
-    /// A switch named `name`, which queues `on_changed` with its new value whenever the user flips it.
-    fn new<F>(name: &str, on: bool, on_changed: F) -> Self
+    /// A switch that queues `on_changed` with its new value whenever the user flips it.
+    fn new<F>(on: bool, on_changed: F) -> Self
     where
         F: Fn(EventContext<Switch>, bool) + 'static,
     {
         Switch {
-            name: name.to_string(),
             on,
             state: ButtonState::Normal,
             on_changed: EventFn::new(on_changed),
@@ -178,9 +174,10 @@ impl Widget for Switch {
 
     // # 6. Accessibility
     //
-    // `accessibility` describes the widget to assistive technology: its role, its name, its state and the actions it
-    // supports. `accessibility_action` performs those actions, the same way input does. A screen reader user can then
-    // find the switch, hear "Notifications, switch, on", and flip it.
+    // `accessibility` describes the widget to assistive technology: its role, its state and the actions it supports.
+    // Its name is the node's, which `Gui` keeps and reads out (`NodeBuilder::name`, in the builder below).
+    // `accessibility_action` performs those actions, the same way input does. A screen reader user can then find the
+    // switch, hear "Notifications, switch, on", and flip it.
     fn accessibility(
         &self,
         node: &mut accessibility::accesskit::Node,
@@ -188,7 +185,6 @@ impl Widget for Switch {
     ) {
         use accessibility::accesskit::{Action, Role, Toggled};
         node.set_role(Role::Switch);
-        node.set_label(self.name.as_str());
         node.set_toggled(Toggled::from(self.on));
         if self.enabled() {
             node.add_action(Action::Click);
@@ -260,6 +256,10 @@ impl SwitchExt for WidgetId<Switch> {
 // work without is a parameter, so it can't be forgotten: the switch's name is a parameter of `Switch::builder`, and
 // its handler of `build`. Everything else has a default and a method.
 //
+// The name goes on the node, with `NodeBuilder::name`, rather than in the widget: `Gui` gives it to assistive
+// technology, and a `Form` shows it as the switch's label. Implementing `Named` tells forms that the switch's node has
+// its name.
+//
 // The builder wraps a `NodeBuilder` (from `Gui::node_builder`) for the node's style and place in the tree, and creates
 // the node with `build_widget`. Implementing `Builder` with `node_builder` gives it `style`, `modify_style`,
 // `metric_style` and `parent`, the same as every built-in builder. A widget with children (content, like the icon of
@@ -269,7 +269,6 @@ impl SwitchExt for WidgetId<Switch> {
 #[must_use]
 pub struct SwitchBuilder {
     node: NodeBuilder,
-    name: String,
     on: bool,
 }
 
@@ -284,7 +283,7 @@ impl SwitchBuilder {
     where
         F: Fn(EventContext<Switch>, bool) + 'static,
     {
-        let switch = Switch::new(&self.name, self.on, on_changed);
+        let switch = Switch::new(self.on, on_changed);
         self.node.build_widget(gui, switch)
     }
 }
@@ -294,6 +293,8 @@ impl Builder for SwitchBuilder {
         &mut self.node
     }
 }
+
+impl Named for Switch {}
 
 // # 9. Using it
 //
@@ -307,17 +308,6 @@ struct Settings {
     sounds: bool,
 }
 
-/// A row with a label on the left and a control pushed to the right edge.
-fn row(gui: &mut Gui, label: &str, control: impl Into<NodeId>) -> NodeId {
-    let label = Label::builder(label).modify_style(|style| style.grow = true).build(gui);
-    Gui::node_builder()
-        .modify_style(|style| style.cross_align = Align::Center)
-        .metric_style(MetricStyle::new().gap(MetricRole::SPACING_RELATED))
-        .child(label)
-        .child(control)
-        .build(gui)
-}
-
 fn build_gui(gui: &mut Gui) -> NodeId {
     let sounds = Switch::builder("Sounds").on(true).build(gui, |mut context, on| {
         context.app::<Settings>().sounds = on;
@@ -328,15 +318,11 @@ fn build_gui(gui: &mut Gui) -> NodeId {
             context.app::<Settings>().notifications = on;
             sounds.set_enabled(context.gui(), on);
         });
-    let rows = [row(gui, "Notifications", notifications), row(gui, "Sounds", sounds)];
+    // A form labels each switch with its name.
+    let form = Form::builder().row(notifications).row(sounds).build(gui);
     Gui::node_builder()
-        .modify_style(|style| style.direction = Direction::Column)
-        .metric_style(
-            MetricStyle::new()
-                .gap(MetricRole::SPACING_UNRELATED)
-                .padding(MetricRole::WINDOW_PADDING),
-        )
-        .children(rows)
+        .metric_style(MetricStyle::new().padding(MetricRole::WINDOW_PADDING))
+        .child(form)
         .build(gui)
 }
 

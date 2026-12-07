@@ -17,8 +17,6 @@ use crate::*;
 /// The type parameter is the kind of selection, [`SingleSelection`] or [`MultipleSelection`], so each kind has the
 /// right methods on its [`WidgetId`].
 pub struct SegmentedControl<M = SingleSelection> {
-    /// What assistive technology reads for the control.
-    name: String,
     multiple: bool,
     segments: Vec<WidgetId<Button>>,
     mode: PhantomData<M>,
@@ -55,7 +53,6 @@ impl<M: 'static> Widget for SegmentedControl<M> {
     ) {
         use accessibility::accesskit::Role;
         node.set_role(if self.multiple { Role::Group } else { Role::RadioGroup });
-        node.set_label(self.name.as_str());
     }
 }
 impl<M: 'static> WidgetId<SegmentedControl<M>> {
@@ -150,7 +147,6 @@ impl WidgetId<SegmentedControl<MultipleSelection>> {
 #[must_use]
 pub struct SegmentedControlBuilder<M> {
     node: NodeBuilder,
-    name: String,
     labels: Vec<String>,
     selected: Vec<usize>,
     vertical: bool,
@@ -160,8 +156,7 @@ pub struct SegmentedControlBuilder<M> {
 impl<M: 'static> SegmentedControlBuilder<M> {
     fn new(name: &str, selected: Vec<usize>) -> Self {
         SegmentedControlBuilder {
-            node: Gui::node_builder(),
-            name: name.to_string(),
+            node: Gui::node_builder().name(name),
             labels: Vec::new(),
             selected,
             vertical: false,
@@ -215,7 +210,6 @@ impl<M: 'static> SegmentedControlBuilder<M> {
             .build_widget(
                 gui,
                 SegmentedControl {
-                    name: self.name,
                     multiple,
                     segments: Vec::new(),
                     mode: PhantomData::<M>,

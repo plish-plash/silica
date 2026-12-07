@@ -2,6 +2,7 @@ mod builder;
 mod button;
 mod dropdown;
 mod exclusive;
+mod form;
 mod group;
 mod label;
 mod list;
@@ -17,8 +18,8 @@ mod text;
 
 pub(crate) use self::exclusive::*;
 pub use self::{
-    builder::*, button::*, dropdown::*, group::*, label::*, list::*, picture::*, progress::*, scroll::*, segmented::*,
-    slider::*, spin::*, splitter::*, tabs::*, text::*,
+    builder::*, button::*, dropdown::*, form::*, group::*, label::*, list::*, picture::*, progress::*, scroll::*,
+    segmented::*, slider::*, spin::*, splitter::*, tabs::*, text::*,
 };
 use crate::*;
 

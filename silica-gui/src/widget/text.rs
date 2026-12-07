@@ -79,14 +79,14 @@ impl<K> TextFieldBuilder<K> {
     where
         F: Fn(EventContext<TextField>, String) + 'static,
     {
-        let mut field = TextField::new(gui.font_system(), &self.name, self.rows, on_changed);
+        let mut field = TextField::new(gui.font_system(), self.rows, on_changed);
         field.on_submit = self.on_submit;
         field.on_focus_lost = self.on_focus_lost;
         if password {
             field.secret = Some(String::new());
         }
         field.set_text(&self.text);
-        self.node.build_widget(gui, field)
+        self.node.name(&self.name).build_widget(gui, field)
     }
 }
 
@@ -215,7 +215,6 @@ struct Outcome {
 ///
 /// The caret doesn't blink yet: hosts have no timers (ROADMAP Phase 4.6).
 pub struct TextField {
-    name: String,
     /// The minimum number of lines of a multi-line field, or `None` for a single-line field.
     rows: Option<u32>,
     font_system: FontSystem,
@@ -261,7 +260,7 @@ impl TextField {
         TextFieldBuilder::new(name)
     }
     /// A text field widget. `rows` makes it multi-line, with at least that many lines.
-    fn new<F>(font_system: &FontSystem, name: &str, rows: Option<u32>, on_changed: F) -> Self
+    fn new<F>(font_system: &FontSystem, rows: Option<u32>, on_changed: F) -> Self
     where
         F: Fn(EventContext<TextField>, String) + 'static,
     {
@@ -287,7 +286,6 @@ impl TextField {
             }
         });
         TextField {
-            name: name.to_string(),
             rows,
             font_system: font_system.clone(),
             editor: Editor::new(buffer),
@@ -1096,7 +1094,6 @@ impl Widget for TextField {
         } else {
             Role::TextInput
         });
-        node.set_label(self.name.as_str());
         // A password field's value is its mask, as is the text in its runs.
         node.set_value(self.shown(&self.text()));
         node.add_action(AccessAction::SetValue);
