@@ -9,8 +9,8 @@ repository.workspace = true
 silica-asset.workspace = true
 silica-color.workspace = true
 euclid = { workspace = true, features = ["serde"] }
-# `logging`: ICU4X's data errors (such as no line-breaking dictionary for Thai, which parley's `complex-scripts`
-# feature would add) go to `log`, rather than to stderr in debug builds.
+# `logging`: ICU4X's data errors (such as no line-breaking dictionary for Thai without the `complex-scripts`
+# feature) go to `log`, rather than to stderr in debug builds.
 icu_provider = { workspace = true, features = ["logging"] }
 log.workspace = true
 # No `system`: system fonts are only reachable with this crate's `system` feature (ARCHITECTURE.md, Theming).
@@ -25,3 +25,7 @@ fontique = { workspace = true, optional = true, features = ["system", "fontconfi
 # Lets the host load system fonts, for themes that name them and for characters the theme's fonts lack. Embedded apps
 # leave it off, so that silica can't touch system fonts.
 system = ["parley/system", "dep:fontique"]
+# Breaks lines in Thai, Khmer, Lao and Myanmar text, which has no spaces between words, at word boundaries found with
+# ICU4X's dictionaries; without it, such text only breaks at spaces. Chinese and Japanese break between words rather
+# than between any two characters. The dictionaries add about 3 MB to the binary.
+complex-scripts = ["parley/complex-scripts"]
