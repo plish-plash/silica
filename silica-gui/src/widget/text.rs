@@ -28,6 +28,7 @@ pub struct TextFieldBuilder {
     text: String,
     rows: Option<u32>,
     on_submit: Option<EventFn<String, TextField>>,
+    on_focus_lost: Option<EventFn<String, TextField>>,
 }
 
 impl TextFieldBuilder {
@@ -44,7 +45,26 @@ impl TextFieldBuilder {
             text: String::new(),
             rows: None,
             on_submit: None,
+            on_focus_lost: None,
         }
+    }
+    /// Makes the field draw no frame, for a widget that frames it, such as a spin box: it has no surface and no
+    /// minimum width, and keeps its padding.
+    pub(crate) fn frameless(mut self) -> Self {
+        self.node = Gui::node_builder().metric_style(MetricStyle {
+            padding: Some(MetricRole::FIELD_PADDING),
+            ..Default::default()
+        });
+        self
+    }
+    /// Calls `on_focus_lost` with the text when the field loses keyboard focus, so that a widget built on it can
+    /// commit what was typed.
+    pub(crate) fn on_focus_lost<F>(mut self, on_focus_lost: F) -> Self
+    where
+        F: Fn(EventContext<TextField>, String) + 'static,
+    {
+        self.on_focus_lost = Some(EventFn::new(on_focus_lost));
+        self
     }
     /// Sets the text the field starts with.
     pub fn text(mut self, text: &str) -> Self {
@@ -74,6 +94,7 @@ impl TextFieldBuilder {
     {
         let mut field = TextField::new(gui.font_system(), &self.name, self.rows, on_changed);
         field.on_submit = self.on_submit;
+        field.on_focus_lost = self.on_focus_lost;
         field.set_text(&self.text);
         self.node.build_widget(gui, field)
     }
@@ -157,6 +178,8 @@ pub struct TextField {
     last_edit: Option<EditKind>,
     on_changed: EventFn<String, TextField>,
     on_submit: Option<EventFn<String, TextField>>,
+    /// Called with the text when the field loses keyboard focus, for a widget built on it.
+    on_focus_lost: Option<EventFn<String, TextField>>,
     copy: EventFn<String, TextField>,
     paste: EventFn<(), TextField>,
 }
@@ -213,6 +236,7 @@ impl TextField {
             last_edit: None,
             on_changed: EventFn::new(on_changed),
             on_submit: None,
+            on_focus_lost: None,
             copy: EventFn::new(|mut context, text: String| context.gui().clipboard().set_text(&text)),
             paste,
         }
@@ -924,8 +948,11 @@ impl Widget for TextField {
     fn focusable(&self) -> bool {
         true
     }
-    fn focus_changed(&mut self, focused: bool) {
+    fn focus_changed(&mut self, focused: bool, context: &mut FocusContext) {
         self.focused = focused;
+        if !focused && let Some(on_focus_lost) = &self.on_focus_lost {
+            context.queue(on_focus_lost, self.text());
+        }
         if !focused {
             self.remove_preedit();
             self.last_edit = None;

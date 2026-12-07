@@ -240,6 +240,8 @@ pub struct Gui {
     captured: Option<NodeId>,
     focused: Option<NodeId>,
     focus_visible: bool,
+    /// Events widgets queued when the focus changed, run with the next events the host runs.
+    pub(crate) deferred: EventExecutor,
     /// The modifier keys held, as of the last key event.
     modifiers: Modifiers,
     /// A node to scroll into view after the next layout.
@@ -280,6 +282,7 @@ impl Gui {
             captured: None,
             focused: None,
             focus_visible: false,
+            deferred: EventExecutor::new(),
             modifiers: Modifiers::NONE,
             reveal: None,
             clipboard: Box::new(MemoryClipboard::default()),
@@ -550,6 +553,20 @@ impl Gui {
             renderer.draw_visual(role, VisualState::default(), rect);
         }
     }
+    /// The node the focus indicator is drawn around, if it shows: the focused widget, or the nearest ancestor that
+    /// [shows the focus for its descendants](Widget::shows_focus_for_descendants), such as a spin box around its text field.
+    pub(crate) fn focus_indicator(&self) -> Option<NodeId> {
+        let focused = self
+            .focused
+            .filter(|id| self.focus_visible && self.is_focusable(*id) && self.is_shown(*id))?;
+        let frame = self.focus_ancestors().into_iter().skip(1).find(|id| {
+            self.nodes[*id]
+                .widget
+                .as_ref()
+                .is_some_and(|widget| widget.shows_focus_for_descendants())
+        });
+        Some(frame.unwrap_or(focused))
+    }
     /// Prepares a frame, outside any render pass: lays out the tree if needed, then records the drawing of the root
     /// and the popups and uploads it, for [`render`](Self::render) to draw.
     ///
@@ -563,9 +580,7 @@ impl Gui {
             .get_or_insert_with(|| resources.upload_atlas(gpu, self.theme.atlas()))
             .bind_group()
             .clone();
-        let focus = self
-            .focused
-            .filter(|id| self.focus_visible && self.is_focusable(*id) && self.is_shown(*id));
+        let focus = self.focus_indicator();
         let frame = self.frame.get_or_insert_with(|| render::Frame::new(gpu));
         let mut renderer = GuiRenderer::new(self.theme.clone(), theme_texture, gpu, resources, frame, self.scale);
         Self::render_node(

@@ -37,15 +37,26 @@ pub struct InputContext<'a> {
     area: &'a Area,
     executor: &'a mut EventExecutor,
     theme: &'a Theme,
+    focus_within: bool,
 }
 
 impl<'a> InputContext<'a> {
-    pub(crate) fn new(area: &'a Area, executor: &'a mut EventExecutor, theme: &'a Theme) -> Self {
-        InputContext { area, executor, theme }
+    pub(crate) fn new(area: &'a Area, executor: &'a mut EventExecutor, theme: &'a Theme, focus_within: bool) -> Self {
+        InputContext {
+            area,
+            executor,
+            theme,
+            focus_within,
+        }
     }
     /// The widget's area, in the same coordinates as the pointer in [`GuiInput`].
     pub fn area(&self) -> &'a Area {
         self.area
+    }
+    /// Whether the widget, or a widget inside it, has keyboard focus, for any kind of event. (For key events,
+    /// [`GuiInput::focus_within`] also says whether the event is being routed along the focus.)
+    pub fn focus_within(&self) -> bool {
+        self.focus_within
     }
     /// The theme the widget is drawn with.
     pub fn theme(&self) -> &'a Theme {
@@ -129,5 +140,29 @@ impl<'r, 'a> DrawContext<'r, 'a> {
         joined: Sides,
     ) -> Rgba {
         self.renderer.draw_visual_joined(role, state, rect, joined)
+    }
+}
+
+/// What [`Widget::focus_changed`] gets: a way to queue events, such as a field committing its text when it loses the
+/// focus.
+///
+/// Focus can change during input, in an event handler or from app code, so the events are kept by the [`Gui`] and run
+/// with the next events the host runs with [`EventExecutor::execute`]: in the same `execute` if the focus changed
+/// while routing input or in a handler.
+pub struct FocusContext<'a> {
+    executor: &'a mut EventExecutor,
+}
+
+impl<'a> FocusContext<'a> {
+    pub(crate) fn new(executor: &'a mut EventExecutor) -> Self {
+        FocusContext { executor }
+    }
+    /// Queues `event`, raised by this widget, with `param`. See [`EventExecutor::queue`].
+    ///
+    /// # Panics
+    ///
+    /// Panics if `W` is a widget type other than this widget's: a widget may only raise its own events.
+    pub fn queue<P: 'static, W: 'static>(&mut self, event: &EventFn<P, W>, param: P) {
+        self.executor.queue(event, param);
     }
 }

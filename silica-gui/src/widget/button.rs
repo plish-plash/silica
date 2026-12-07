@@ -17,6 +17,9 @@ pub(crate) enum ButtonKind {
     Segment,
     /// An item in a menu, drawn as [`VisualRole::BUTTON_FLAT`].
     MenuItem,
+    /// One of a spin box's up and down buttons, drawn as [`VisualRole::BUTTON_FLAT`]. It isn't focusable, and it is
+    /// hidden from assistive technology: the spin box handles the keys and actions that step its value.
+    Stepper,
 }
 
 impl ButtonKind {
@@ -26,7 +29,7 @@ impl ButtonKind {
             ButtonKind::Button => VisualRole::BUTTON,
             ButtonKind::CheckBox => VisualRole::BUTTON_CHECKBOX,
             ButtonKind::Tab => VisualRole::BUTTON_TAB,
-            ButtonKind::MenuItem => VisualRole::BUTTON_FLAT,
+            ButtonKind::MenuItem | ButtonKind::Stepper => VisualRole::BUTTON_FLAT,
             ButtonKind::Segment => VisualRole::BUTTON_SEGMENT,
         }
     }
@@ -251,13 +254,18 @@ pub(crate) struct Tab;
 pub(crate) struct MenuItem;
 /// A [`ButtonBuilder`] for a segment, which only a segmented control creates.
 pub(crate) struct Segment;
+/// A [`ButtonBuilder`] for a spin box's up or down button, which only a spin box creates.
+pub(crate) struct Stepper;
 
 impl<K> ButtonBuilder<K> {
     fn new(kind: ButtonKind, label: Option<&str>, accessible_label: Option<&str>) -> Self {
-        let metric_style = if kind == ButtonKind::CheckBox {
-            MetricStyle::square(MetricRole::CONTROL_HEIGHT)
-        } else {
-            Button::METRIC_STYLE
+        let metric_style = match kind {
+            ButtonKind::CheckBox => MetricStyle::square(MetricRole::CONTROL_HEIGHT),
+            ButtonKind::Stepper => MetricStyle {
+                min_width: Some(MetricRole::SPIN_BUTTON_WIDTH),
+                ..Default::default()
+            },
+            _ => Button::METRIC_STYLE,
         };
         ButtonBuilder {
             node: Gui::node_builder().style(Button::style()).metric_style(metric_style),
@@ -399,6 +407,15 @@ impl ButtonBuilder<Segment> {
         self.build_toggled(gui, on_toggled)
     }
 }
+impl ButtonBuilder<Stepper> {
+    /// Creates the button, which calls `on_clicked` each time it is activated.
+    pub(crate) fn build<F>(self, gui: &mut Gui, on_clicked: F) -> WidgetId<Button>
+    where
+        F: Fn(EventContext<Button>) + 'static,
+    {
+        self.build_push(gui, on_clicked)
+    }
+}
 impl ButtonBuilder<MenuItem> {
     /// Creates the menu item, which calls `on_clicked` when it is activated.
     pub(crate) fn build<F>(self, gui: &mut Gui, on_clicked: F) -> WidgetId<Button>
@@ -475,6 +492,25 @@ impl Button {
     pub(crate) fn segment_builder(label: &str, joined: Sides) -> ButtonBuilder<Segment> {
         let mut builder = ButtonBuilder::new(ButtonKind::Segment, Some(label), None);
         builder.joined = joined;
+        builder
+    }
+    /// A builder for a spin box's up button (`up`) or down button, with a small arrow, growing to share the height of
+    /// the spin box.
+    pub(crate) fn stepper_builder(gui: &mut Gui, up: bool) -> ButtonBuilder<Stepper> {
+        let role = if up {
+            VisualRole::ARROW_UP_SMALL
+        } else {
+            VisualRole::ARROW_DOWN_SMALL
+        };
+        // The arrow fills the button, and is drawn in its middle.
+        let arrow = Gui::node_builder()
+            .modify_style(|style| {
+                style.grow = true;
+                style.align_self = Some(Align::Stretch);
+            })
+            .build_widget(gui, ThemeIcon(role));
+        let mut builder = ButtonBuilder::new(ButtonKind::Stepper, None, None).modify_style(|style| style.grow = true);
+        builder.node = builder.node.child(arrow);
         builder
     }
     /// A builder for a menu item with a text `label`, for a menu.
@@ -642,12 +678,17 @@ impl Widget for Button {
         _context: &mut accessibility::AccessibilityContext,
     ) {
         use accessibility::accesskit::{Action, Role, Toggled};
+        if self.kind == ButtonKind::Stepper {
+            // The spin box around it reports its value and handles the actions that step it.
+            node.set_hidden();
+            return;
+        }
         let role = match (&self.on_clicked, self.kind) {
             (_, ButtonKind::CheckBox) => Role::CheckBox,
             (_, ButtonKind::Tab) => Role::Tab,
             (_, ButtonKind::MenuItem) => Role::MenuItem,
             (ButtonEvent::Exclusive(..), ButtonKind::Segment) => Role::RadioButton,
-            (_, ButtonKind::Button | ButtonKind::Segment) => Role::Button,
+            (_, ButtonKind::Button | ButtonKind::Segment | ButtonKind::Stepper) => Role::Button,
         };
         node.set_role(role);
         match &self.on_clicked {
@@ -688,7 +729,9 @@ impl Widget for Button {
     fn focusable(&self) -> bool {
         // An exclusive group is a single stop for Tab: only the button that is on is focusable, or every button if none
         // is. The arrow keys move between the buttons.
+        // A spin box's buttons aren't Tab stops: its text field takes the keys that step the value.
         self.enabled()
+            && self.kind != ButtonKind::Stepper
             && match &self.on_clicked {
                 ButtonEvent::Exclusive(group, _) => self.toggled || group.on_count.get() == 0,
                 _ => true,

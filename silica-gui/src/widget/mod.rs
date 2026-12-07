@@ -6,11 +6,14 @@ mod label;
 mod scroll;
 mod segmented;
 mod slider;
+mod spin;
 mod tabs;
 mod text;
 
 pub(crate) use self::exclusive::*;
-pub use self::{builder::*, button::*, dropdown::*, label::*, scroll::*, segmented::*, slider::*, tabs::*, text::*};
+pub use self::{
+    builder::*, button::*, dropdown::*, label::*, scroll::*, segmented::*, slider::*, spin::*, tabs::*, text::*,
+};
 use crate::*;
 
 /// Conversion to [`Any`], so that [`Gui`] can downcast widgets to their concrete type.
@@ -121,9 +124,10 @@ pub trait Widget: Upcast + 'static {
     fn text_input_area(&self, area: &Area) -> Option<PhysicalRect> {
         None
     }
-    /// Called when the widget gains (`true`) or loses (`false`) keyboard focus. A redraw follows. The default does
-    /// nothing.
-    fn focus_changed(&mut self, focused: bool) {}
+    /// Called when the widget gains (`true`) or loses (`false`) keyboard focus. A redraw follows. Events queued on
+    /// `context`, such as a field committing its text when it loses the focus, run with the next events the host runs
+    /// (see [`FocusContext`]). The default does nothing.
+    fn focus_changed(&mut self, focused: bool, context: &mut FocusContext) {}
     /// The part of the widget to scroll into view when it is focused from the keyboard or asks for it with
     /// [`InputContext::request_reveal`], in the same coordinates as `area`. The default is the content box.
     fn reveal_rect(&self, area: &Area) -> PhysicalRect {
@@ -151,6 +155,12 @@ pub trait Widget: Upcast + 'static {
     /// for square ones.
     fn focus_role(&self) -> VisualRole {
         VisualRole::FOCUS
+    }
+    /// Whether the theme draws the focus indicator around this widget while one of its descendants has keyboard focus,
+    /// instead of around the focused widget: for a widget built around a focusable one, such as a spin box around its
+    /// text field. The nearest such ancestor of the focused widget shows it. The default is `false`.
+    fn shows_focus_for_descendants(&self) -> bool {
+        false
     }
     /// Where the theme draws the focus indicator while the widget has keyboard focus, in the same coordinates as
     /// `area`. The default is the widget's border box. A widget that draws itself beyond its border box, such as a
@@ -241,5 +251,24 @@ impl Widget for Separator {
             uv: GuiRenderer::UV_WHITE,
             color,
         });
+    }
+}
+
+/// An icon from the theme, drawn in the foreground color at its own size in the middle of its node: decoration inside
+/// another widget, such as a dropdown's arrow, hidden from assistive technology. Phase 6's icon widget will be the
+/// public way to show icons.
+pub(crate) struct ThemeIcon(pub(crate) VisualRole);
+
+impl Widget for ThemeIcon {
+    fn draw(&mut self, context: &mut DrawContext) {
+        let rect = context.area().content_rect;
+        context.draw_visual(self.0, VisualState::default(), rect);
+    }
+    fn accessibility(
+        &self,
+        node: &mut accessibility::accesskit::Node,
+        _context: &mut accessibility::AccessibilityContext,
+    ) {
+        node.set_hidden();
     }
 }

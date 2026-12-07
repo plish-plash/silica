@@ -182,9 +182,13 @@ impl EventExecutor {
             handler(context, param);
         }));
     }
+    /// Moves the events queued on `other` to the end of this queue.
+    pub(crate) fn take_events(&mut self, other: &mut EventExecutor) {
+        self.events.append(&mut other.events);
+    }
     /// Runs every queued handler in order, passing each the `gui` and the app state `app`, which handlers reach with
     /// [`EventContext::app`]. Pass `&mut ()` if the app keeps no state there. Handlers may queue more events, which
-    /// also run before this returns.
+    /// also run before this returns, and so do events widgets queued when the focus changed (see [`FocusContext`]).
     ///
     /// Afterwards, ask [`Gui::needs_redraw`] whether a frame is needed.
     pub fn execute<A: 'static>(mut self, gui: &mut Gui, app: &mut A) {
@@ -192,9 +196,13 @@ impl EventExecutor {
             value: app,
             type_name: std::any::type_name::<A>(),
         };
+        // Events widgets queued when the focus changed outside input, such as from app code, run first.
+        self.take_events(&mut gui.deferred);
         while !self.events.is_empty() {
             for event in std::mem::take(&mut self.events) {
                 event(gui, &mut app, &mut self);
+                // A handler that moved the focus may have made widgets queue events.
+                self.take_events(&mut gui.deferred);
                 self.apply_requests(gui);
             }
         }

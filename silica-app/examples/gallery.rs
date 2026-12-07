@@ -1,5 +1,5 @@
-//! A showcase of every built-in widget: push, confirm and delete buttons, text fields, a dropdown, segmented controls,
-//! tabs, a check box and a slider. Each one reports what happened in the label at the top.
+//! A showcase of every built-in widget: push, confirm and delete buttons, text fields, a spin box, a dropdown,
+//! segmented controls, tabs, a check box and a slider. Each one reports what happened in the label at the top.
 //!
 //! Run it with:
 //!
@@ -81,7 +81,8 @@ fn build_gui(gui: &mut Gui) -> NodeId {
                 )
                 .build(gui),
         )
-        // A single-line and a multi-line text field. The handler gets the new text on every change.
+        // A single-line text field, a spin box and a multi-line text field. A text field's handler gets the new text on
+        // every change; a spin box's gets each value the user commits.
         .child(
             Gui::node_builder()
                 .modify_style(|style| {
@@ -96,6 +97,13 @@ fn build_gui(gui: &mut Gui) -> NodeId {
                         })
                         .build(gui, move |mut context, text| {
                             label.set_text(context.gui(), &format!("Text field: {text}"));
+                        }),
+                )
+                .child(
+                    SpinBox::builder("Spin box", 0.0..=100.0)
+                        .value(42.0)
+                        .build(gui, move |mut context, value| {
+                            label.set_text(context.gui(), &format!("Spin box: {value}"));
                         }),
                 )
                 .child(

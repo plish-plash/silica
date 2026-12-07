@@ -19,6 +19,8 @@ atlas:
     tab_inset: { svg: tab_inset.svg, insets: [9, 7, 5, 7] }
     checkmark: { svg: checkmark.svg }
     dropdown_arrow: { svg: dropdown_arrow.svg }
+    arrow_small_down: { svg: arrow_small.svg }
+    arrow_small_up: { svg: arrow_small.svg, flip: true }
     # Raised panels, and the inset frame of text fields. The insets are their border in layout.
     panel: { svg: panel.svg, insets: [2, 1, 2, 1] }
     panel_inset: { svg: panel_inset.svg, insets: [2, 1, 2, 1] }
@@ -81,6 +83,8 @@ themes:
         field.padding: [2, 7]
         caret.width: 1
         tab.gap: 4
+        spin.min_width: 96
+        spin.button_width: 16
         # The width of the inner image's edge on each side: its border, and at the bottom its shadow too. Each segment is
         # drawn over the one before it by that segment's right edge in a row, or its bottom edge in a column.
         segment.overlap: [1, 1, 2, 1]
@@ -199,6 +203,10 @@ themes:
           normal: { image: checkmark }
         arrow.down:
           normal: { image: dropdown_arrow }
+        arrow.up.small:
+          normal: { image: arrow_small_up }
+        arrow.down.small:
+          normal: { image: arrow_small_down }
 
   dark:
     output: ../dark/config.yaml
@@ -322,3 +330,7 @@ themes:
           normal: { image: checkmark }
         arrow.down:
           normal: { image: dropdown_arrow }
+        arrow.up.small:
+          normal: { image: arrow_small_up }
+        arrow.down.small:
+          normal: { image: arrow_small_down }

@@ -1,0 +1,5 @@
+<svg width="8" height="8" viewBox="0 0 8 8" xmlns="http://www.w3.org/2000/svg">
+  <!-- A small arrow pointing down, for the buttons of a spin box, which are half a control tall: an equilateral
+       triangle. Upside down, it points up. A single shape, drawn in the foreground color. -->
+  <polygon points="1,2.27 7,2.27 4,7.46" fill="#000"/>
+</svg>

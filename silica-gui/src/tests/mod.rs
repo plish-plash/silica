@@ -5,6 +5,7 @@ mod events;
 mod focus;
 mod input;
 mod scroll;
+mod spin;
 mod text;
 mod tree;
 

@@ -2,24 +2,6 @@ use std::rc::Rc;
 
 use crate::*;
 
-/// The arrow at the right of a dropdown button, drawn by the theme in the button's foreground.
-struct DropdownArrow;
-
-impl Widget for DropdownArrow {
-    fn draw(&mut self, context: &mut DrawContext) {
-        let rect = context.area().content_rect;
-        context.draw_visual(VisualRole::ARROW_DOWN, VisualState::default(), rect);
-    }
-    fn accessibility(
-        &self,
-        node: &mut accessibility::accesskit::Node,
-        _context: &mut accessibility::AccessibilityContext,
-    ) {
-        // Decoration: the dropdown says that it has a popup.
-        node.set_hidden();
-    }
-}
-
 /// The container of a dropdown's menu, shown as a modal popup. It closes the menu on a click outside it or Escape, and
 /// moves the focus between the items with the arrow keys.
 struct PopupMenu {
@@ -209,7 +191,8 @@ impl<T: Clone + 'static> DropdownButtonBuilder<T> {
         let label = DropdownButton::<T>::create_label(gui, &labels[selected_index]);
         let arrow = Gui::node_builder()
             .metric_style(MetricStyle::square(MetricRole::CONTROL_HEIGHT))
-            .build_widget(gui, DropdownArrow);
+            // Decoration: the dropdown tells assistive technology that it has a popup.
+            .build_widget(gui, ThemeIcon(VisualRole::ARROW_DOWN));
         let value = options[selected_index].clone();
         let dropdown = DropdownButton {
             state: ButtonState::Normal,

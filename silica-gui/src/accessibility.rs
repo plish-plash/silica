@@ -190,15 +190,20 @@ impl Gui {
     pub fn handle_accessibility_action(&mut self, request: &ActionRequest) -> EventExecutor {
         let id = node_id(request.target_node);
         let mut executor = EventExecutor::new();
+        let focus_within = self.focus_ancestors().contains(&id);
         if request.action == Action::Focus {
             self.set_focus(id);
         } else if let Some(node) = self.nodes.get_mut(id)
             && let Some(widget) = node.widget.as_mut()
         {
             executor.current = Some(CurrentWidget::of(id, widget.as_ref()));
-            widget.accessibility_action(request, &mut InputContext::new(&node.area, &mut executor, &self.theme));
+            widget.accessibility_action(
+                request,
+                &mut InputContext::new(&node.area, &mut executor, &self.theme, focus_within),
+            );
             executor.current = None;
         }
+        executor.take_events(&mut self.deferred);
         executor.apply_requests(self);
         executor
     }

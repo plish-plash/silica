@@ -135,6 +135,10 @@ impl MetricRole {
     pub const TAB_GAP: MetricRole = MetricRole("tab.gap");
     /// The thickness of a separator.
     pub const SEPARATOR_WIDTH: MetricRole = MetricRole("separator.width");
+    /// The minimum width of a spin box, including its buttons.
+    pub const SPIN_MIN_WIDTH: MetricRole = MetricRole("spin.min_width");
+    /// The width of a spin box's up and down buttons.
+    pub const SPIN_BUTTON_WIDTH: MetricRole = MetricRole("spin.button_width");
     /// The width of the edge of a segment's inner image on each side, as side offsets: its border, and at the bottom
     /// usually its shadow too. Each segment of a segmented control after the first is drawn over the one before it by
     /// that segment's right value in a row, or its bottom value in a column, so that the edges they share are drawn
@@ -152,6 +156,8 @@ impl MetricRole {
         Self::TAB_GAP,
         Self::SEPARATOR_WIDTH,
         Self::SEGMENT_OVERLAP,
+        Self::SPIN_MIN_WIDTH,
+        Self::SPIN_BUTTON_WIDTH,
     ];
     /// The built-in roles whose metric is side offsets rather than one number.
     pub const BUILT_IN_SIDES: &[MetricRole] = &[Self::BUTTON_PADDING, Self::FIELD_PADDING, Self::SEGMENT_OVERLAP];
@@ -212,6 +218,10 @@ impl VisualRole {
     pub const CHECKMARK: VisualRole = VisualRole("checkmark");
     /// An arrow pointing down, as on a dropdown button.
     pub const ARROW_DOWN: VisualRole = VisualRole("arrow.down");
+    /// A small arrow pointing up, as on a spin box's up button, which is half a control tall.
+    pub const ARROW_UP_SMALL: VisualRole = VisualRole("arrow.up.small");
+    /// A small arrow pointing down, as on a spin box's down button.
+    pub const ARROW_DOWN_SMALL: VisualRole = VisualRole("arrow.down.small");
     /// The track a slider or scrollbar handle moves along, drawn behind the handle over the whole slider.
     pub const TRACK: VisualRole = VisualRole("track");
     /// The focus indicator of a widget with rounded corners, such as a button: drawn over it after keyboard
@@ -225,6 +235,8 @@ impl VisualRole {
         Self::BUTTON,
         Self::CHECKMARK,
         Self::ARROW_DOWN,
+        Self::ARROW_UP_SMALL,
+        Self::ARROW_DOWN_SMALL,
         Self::TRACK,
         Self::FOCUS,
     ];

@@ -116,6 +116,8 @@ The host converts platform events into silica input events and passes them to `G
 - Text input (including IME composition) goes only to the focused widget, separately from key events.
 - Shortcuts use a typed key (not a character) plus modifiers. Shortcuts without Ctrl, Alt or the logo key are suppressed while a text input has focus, so typing never triggers them. Text fields keep their caret in view.
 - While a modal popup or dialog is open, focus stays inside it.
+- Widgets are told when they gain or lose the focus, and can queue events then, such as a spin box's field committing what was typed. Focus can change during input, in a handler or from app code, so `Gui` keeps those events and they run with the next events the host executes.
+- A widget built around a focusable one, such as a spin box around its text field, can ask for the focus indicator to be drawn around itself instead (`Widget::shows_focus_for_descendants`).
 
 **Unhandled input:** any event that no widget consumed is returned to the host. This lets a game, for example, use clicks that didn't land on the GUI.
 
@@ -261,6 +263,7 @@ The step-by-step guide is the `custom_widget` example ([source](silica-app/examp
 | Corrupting tree operations (cycles) panic. | These are construction bugs, found immediately in development, and silently ignoring them would hide them. |
 | Detached nodes stay allocated until `delete`. | Lets apps swap content (tabs, pages) without rebuilding it. |
 | Builders are created by their widget's type (`Button::builder()`), and are the only way to create a widget. | One way to create each widget, which is easy to find from the widget's docs. Built-in widgets can't be embedded inside other widgets, so every widget is a node that the tree lays out, routes input to and describes to assistive technology. |
+| Events queued when the focus changes run with the next events the host executes. | Focus changes outside input too (from handlers and app code), where there is no executor to queue on. Keeping the events in `Gui` keeps handlers deferred, as everywhere else, and a focus change during input or a handler still runs its events in the same `execute`. |
 | Builders share their style and tree methods through traits (`Builder`, `ContainerBuilder`), not a macro. | A trait is ordinary Rust that custom widgets in other crates implement with one method, and its methods are documented once. A separate trait for children keeps `child` off builders whose node can't hold any, such as a label's. |
 | Tab order is tree order; there are no manual tab indices. | Keeps keyboard order consistent with the visual layout. |
 | Shortcuts without a modifier are suppressed while a text input has focus. | Typing must never trigger commands. |

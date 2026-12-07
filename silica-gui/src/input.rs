@@ -275,6 +275,8 @@ struct Dispatch<'a> {
     surfaces: &'a SecondaryMap<NodeId, SurfaceRole>,
     input: GuiInput,
     executor: EventExecutor,
+    /// The focused node and its ancestors, for [`InputContext::focus_within`].
+    focus_within: Vec<NodeId>,
     /// The nodes that have already seen the event: the captured node, or the focused node and its ancestors.
     skip: Vec<NodeId>,
     /// The topmost node that consumed the event: the first to return `Block` while the event wasn't blocked.
@@ -319,7 +321,12 @@ impl Dispatch<'_> {
             self.executor.current = Some(CurrentWidget::of(id, widget.as_ref()));
             widget.input(
                 &self.input,
-                &mut InputContext::new(&node.area, &mut self.executor, self.theme),
+                &mut InputContext::new(
+                    &node.area,
+                    &mut self.executor,
+                    self.theme,
+                    self.focus_within.contains(&id),
+                ),
             )
         } else if self.input.pointer_over(node.area.border_rect())
             && self.surfaces.contains_key(id)
@@ -351,7 +358,12 @@ impl Dispatch<'_> {
                 self.executor.current = Some(CurrentWidget::of(id, widget.as_ref()));
                 if widget.wheel(
                     delta,
-                    &mut InputContext::new(&node.area, &mut self.executor, self.theme),
+                    &mut InputContext::new(
+                        &node.area,
+                        &mut self.executor,
+                        self.theme,
+                        self.focus_within.contains(&id),
+                    ),
                 ) {
                     return true;
                 }
@@ -471,16 +483,13 @@ impl Gui {
         let captured_region = captured.map(|id| self.region_of(id));
         // The focused node and its ancestors, for key and text events. While a modal popup is open, only if the focus
         // is inside it.
+        let focus_within = self.focus_ancestors();
         let mut focus_chain = Vec::new();
         if !kind.is_pointer()
             && let Some(focused) = self.focused.filter(|id| self.is_shown(*id))
             && modal.is_none_or(|index| self.is_inside(focused, self.popups[index].node))
         {
-            let mut node = Some(focused);
-            while let Some(id) = node {
-                focus_chain.push(id);
-                node = self.parents.get(id).copied();
-            }
+            focus_chain = focus_within.clone();
         }
         let focus_takes_text = self.focused.is_some_and(|id| self.takes_text(id));
         let mut dispatch = Dispatch {
@@ -498,6 +507,7 @@ impl Gui {
                 modifiers: self.modifiers,
             },
             executor: EventExecutor::new(),
+            focus_within,
             skip: Vec::new(),
             hit: None,
             cursor: None,
@@ -578,11 +588,22 @@ impl Gui {
             handled = true;
         }
         executor.current = None;
+        executor.take_events(&mut self.deferred);
         executor.apply_requests(self);
         let unhandled_event = if handled { None } else { Some(event) };
         (executor, unhandled_event)
     }
 
+    /// The focused widget and its ancestors, nearest first. Empty without a focused widget.
+    pub(crate) fn focus_ancestors(&self) -> Vec<NodeId> {
+        let mut ancestors = Vec::new();
+        let mut node = self.focused;
+        while let Some(id) = node {
+            ancestors.push(id);
+            node = self.parents.get(id).copied();
+        }
+        ancestors
+    }
     /// The widget with keyboard focus, if any. It sees key and text events first.
     pub fn focused(&self) -> Option<NodeId> {
         self.focused
@@ -635,11 +656,13 @@ impl Gui {
     pub(crate) fn set_focus_state(&mut self, focused: Option<NodeId>, visible: bool) {
         if self.focused != focused {
             for (id, has_focus) in [(self.focused, false), (focused, true)] {
-                if let Some(widget) = id
-                    .and_then(|id| self.nodes.get_mut(id))
-                    .and_then(|node| node.widget.as_mut())
+                if let Some(id) = id
+                    && let Some(widget) = self.nodes.get_mut(id).and_then(|node| node.widget.as_mut())
                 {
-                    widget.focus_changed(has_focus);
+                    // Events the widget queues run with the next events the host runs.
+                    self.deferred.current = Some(CurrentWidget::of(id, widget.as_ref()));
+                    widget.focus_changed(has_focus, &mut FocusContext::new(&mut self.deferred));
+                    self.deferred.current = None;
                 }
             }
             if visible {
