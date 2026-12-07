@@ -54,13 +54,11 @@ fn widgets_report_roles_names_and_state() {
     let mut gui = test_gui();
     let label = Label::create(&mut gui, "Settings");
     let save = Button::create(&mut gui, "Save", |_| {});
-    let alignment = SegmentedControl::builder("Alignment")
-        .segments(["Left", "Right"])
-        .selected(1)
+    let alignment = SegmentedControl::builder("Alignment", [(0, "Left"), (1, "Right")])
+        .selected_index(1)
         .build(&mut gui, |_, _| {});
-    let style = SegmentedControl::multiple_builder("Style")
-        .segment("Bold")
-        .selected([0])
+    let style = SegmentedControl::multiple_builder("Style", [(0, "Bold")])
+        .selected_indices([0])
         .build(&mut gui, |_, _, _| {});
     let updates = Button::checkbox_builder("Check for updates").build(&mut gui, |_, _| {});
     let volume = Slider::builder("Volume").build(&mut gui, |_, _| {});

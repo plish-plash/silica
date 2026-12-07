@@ -148,6 +148,22 @@ impl<T: Clone + 'static> DropdownButtonBuilder<T> {
         self.selected_index = index;
         self
     }
+    /// Selects the first option equal to `value`. The default is the first option.
+    ///
+    /// # Panics
+    ///
+    /// Panics if no option is equal to `value`.
+    pub fn value(mut self, value: T) -> Self
+    where
+        T: PartialEq,
+    {
+        self.selected_index = self
+            .options
+            .iter()
+            .position(|option| *option == value)
+            .expect("no option of the dropdown is equal to its value");
+        self
+    }
     /// Creates the dropdown, which calls `on_selected` with the option the user picks.
     ///
     /// # Panics

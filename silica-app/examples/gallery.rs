@@ -180,23 +180,25 @@ fn build_gui(gui: &mut Gui) -> NodeId {
                 .modify_style(|style| style.cross_align = Align::Start)
                 .metric_style(MetricStyle::new().gap(MetricRole::SPACING_UNRELATED))
                 .child(
-                    SegmentedControl::builder("Alignment")
-                        .segments(["Left", "Center", "Right"])
-                        .build(gui, move |mut context, index| {
-                            label.set_text(context.gui(), &format!("Selected Segment {}", index + 1));
-                        }),
+                    SegmentedControl::builder("Alignment", [(1, "Left"), (2, "Center"), (3, "Right")]).build(
+                        gui,
+                        move |mut context, number| {
+                            label.set_text(context.gui(), &format!("Selected Segment {number}"));
+                        },
+                    ),
                 )
                 .child(
-                    SegmentedControl::multiple_builder("Style")
-                        .segments(["Bold", "Italic", "Underline"])
-                        .build(gui, move |mut context, index, selected| {
-                            let state = if selected { "On" } else { "Off" };
-                            label.set_text(context.gui(), &format!("Style {} {state}", index + 1));
-                        }),
+                    SegmentedControl::multiple_builder(
+                        "Style",
+                        [("Bold", "Bold"), ("Italic", "Italic"), ("Underline", "Underline")],
+                    )
+                    .build(gui, move |mut context, style, selected| {
+                        let state = if selected { "On" } else { "Off" };
+                        label.set_text(context.gui(), &format!("{style} {state}"));
+                    }),
                 )
                 .child(
-                    SegmentedControl::builder("Size")
-                        .segments(["Small", "Medium", "Large"])
+                    SegmentedControl::builder("Size", [(12, "Small"), (16, "Medium"), (20, "Large")])
                         .vertical(true)
                         .build(gui, |_, _| {}),
                 )

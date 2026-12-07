@@ -209,8 +209,7 @@ fn single_selection_is_one_stop_and_arrow_keys_select() {
     let selected = Rc::new(Cell::new(None));
     let control = {
         let selected = selected.clone();
-        SegmentedControl::builder("Choice")
-            .segments(["0", "1", "2"])
+        SegmentedControl::builder("Choice", [(0, "0"), (1, "1"), (2, "2")])
             .build(&mut gui, move |_, index| selected.set(Some(index)))
     };
     let tabs: Vec<WidgetId<Button<Segment>>> = gui

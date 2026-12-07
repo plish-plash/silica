@@ -2,49 +2,68 @@ use std::marker::PhantomData;
 
 use crate::*;
 
-/// A row or column of joined buttons, its segments, each with a text label. A selected segment has the selection color.
+/// A row or column of joined buttons, its segments, each an option with a text label. A selected segment has the
+/// selection color.
 ///
 /// - **Single selection** ([`SegmentedControl::builder`]) is a choice of one option from a few, like radio buttons: one
-///   segment is always selected, and selecting another calls the handler with its index. From the keyboard, the control
-///   is a single stop for Tab, and the arrow keys select the previous or next segment.
+///   segment is always selected, and selecting another calls the handler with its option. From the keyboard, the
+///   control is a single stop for Tab, and the arrow keys select the previous or next segment.
 /// - **Multiple selection** ([`SegmentedControl::multiple_builder`]) is a few related on/off settings shown together,
 ///   such as bold, italic and underline: each segment is selected or not on its own, and activating one calls the
-///   handler with its index and new state. Each segment is a stop for Tab.
+///   handler with its option and new state. Each segment is a stop for Tab.
 ///
 /// For a single on/off setting, use a check box ([`Button::checkbox_builder`]), and for a choice from many options, a
-/// [`DropdownButton`].
+/// [`DropdownButton`]. A single-selection control is built and used like a dropdown, so switching between the two
+/// changes only the type and the builder's name.
 ///
-/// The type parameter is the kind of selection, [`SingleSelection`] or [`MultipleSelection`], so each kind has the
-/// right methods on its [`WidgetId`].
-pub struct SegmentedControl<M = SingleSelection> {
-    multiple: bool,
+/// `T` is the app's own option type, as in a [`DropdownButton`]. `M` is the kind of selection, [`SingleSelection`] or
+/// [`MultipleSelection`], so each kind has the right methods on its [`WidgetId`].
+pub struct SegmentedControl<T, M = SingleSelection> {
+    options: Vec<T>,
     segments: Vec<WidgetId<Button<Segment>>>,
     mode: PhantomData<M>,
 }
 
-/// A [`SegmentedControl`] where one segment is selected at a time.
+/// A [`SegmentedControl`] or [`ListView`] where one option is selected at a time.
 pub struct SingleSelection;
-/// A [`SegmentedControl`] where each segment is selected or not on its own.
+/// A [`SegmentedControl`] or [`ListView`] where each option is selected or not on its own.
 pub struct MultipleSelection;
 
-impl SegmentedControl<SingleSelection> {
-    /// A builder for a segmented control with no segments yet, where one segment is selected at a time, the first
-    /// unless [`selected`](SegmentedControlBuilder::<SingleSelection>::selected) says otherwise. `name` is what
-    /// assistive technology reads for the control as a whole, usually the same as the text next to it; each segment is
-    /// named by its label.
-    pub fn builder(name: &str) -> SegmentedControlBuilder<SingleSelection> {
-        SegmentedControlBuilder::new(name, vec![0])
+impl<T: Clone + 'static> SegmentedControl<T, SingleSelection> {
+    /// A builder for a segmented control named `name` with `options`, each an option and the label of its segment,
+    /// where one segment is selected at a time, the first unless
+    /// [`selected_index`](SegmentedControlBuilder::selected_index) says otherwise.
+    ///
+    /// The name is what assistive technology reads for the control as a whole, usually the same as the text next to
+    /// it; each segment is named by its label. Options and their labels are given together, so each option always has
+    /// a label, and the app's own option type doesn't need to be displayable.
+    pub fn builder<S>(
+        name: &str,
+        options: impl IntoIterator<Item = (T, S)>,
+    ) -> SegmentedControlBuilder<T, SingleSelection>
+    where
+        S: Into<String>,
+    {
+        SegmentedControlBuilder::new(name, options, vec![0])
     }
 }
-impl SegmentedControl<MultipleSelection> {
-    /// A builder for a segmented control with no segments yet, where each segment is selected or not on its own, none
-    /// unless [`selected`](SegmentedControlBuilder::<MultipleSelection>::selected) says otherwise. `name` is what
-    /// assistive technology reads for the control as a whole; each segment is named by its label.
-    pub fn multiple_builder(name: &str) -> SegmentedControlBuilder<MultipleSelection> {
-        SegmentedControlBuilder::new(name, Vec::new())
+impl<T: Clone + 'static> SegmentedControl<T, MultipleSelection> {
+    /// A builder for a segmented control named `name` with `options`, each an option and the label of its segment,
+    /// where each segment is selected or not on its own, none unless
+    /// [`selected_indices`](SegmentedControlBuilder::selected_indices) says otherwise.
+    ///
+    /// The name is what assistive technology reads for the control as a whole; each segment is named by its label.
+    pub fn multiple_builder<S>(
+        name: &str,
+        options: impl IntoIterator<Item = (T, S)>,
+    ) -> SegmentedControlBuilder<T, MultipleSelection>
+    where
+        S: Into<String>,
+    {
+        SegmentedControlBuilder::new(name, options, Vec::new())
     }
 }
-impl<M: 'static> Widget for SegmentedControl<M> {
+impl<T: 'static, M: 'static> Widget for SegmentedControl<T, M> {
     fn draw(&mut self, _context: &mut DrawContext) {}
     fn accessibility(
         &self,
@@ -52,10 +71,11 @@ impl<M: 'static> Widget for SegmentedControl<M> {
         _context: &mut accessibility::AccessibilityContext,
     ) {
         use accessibility::accesskit::Role;
-        node.set_role(if self.multiple { Role::Group } else { Role::RadioGroup });
+        let multiple = std::any::TypeId::of::<M>() == std::any::TypeId::of::<MultipleSelection>();
+        node.set_role(if multiple { Role::Group } else { Role::RadioGroup });
     }
 }
-impl<M: 'static> WidgetId<SegmentedControl<M>> {
+impl<T: Clone + 'static, M: 'static> WidgetId<SegmentedControl<T, M>> {
     /// The segments, in order. Empty if the control has been deleted.
     fn segments(&self, gui: &Gui) -> Vec<WidgetId<Button<Segment>>> {
         gui.get_widget(*self)
@@ -76,10 +96,35 @@ impl<M: 'static> WidgetId<SegmentedControl<M>> {
         );
         Some(segments[index])
     }
+    /// The option at `index`, or `None` if the control has been deleted or `index` is out of range.
+    fn option(&self, gui: &Gui, index: usize) -> Option<T> {
+        gui.get_widget(*self)?.options.get(index).cloned()
+    }
+    /// The index of the first option equal to `value`, or `None` if there is none or the control has been deleted.
+    fn position(&self, gui: &Gui, value: &T) -> Option<usize>
+    where
+        T: PartialEq,
+    {
+        gui.get_widget(*self)?.options.iter().position(|option| option == value)
+    }
 }
-impl WidgetId<SegmentedControl<SingleSelection>> {
+impl<T: Clone + 'static> WidgetId<SegmentedControl<T, SingleSelection>> {
+    /// The selected option, or `None` if the control has been deleted.
+    pub fn value(&self, gui: &Gui) -> Option<T> {
+        self.option(gui, self.selected_index(gui)?)
+    }
+    /// Selects the first option equal to `value`, without calling the handler. Does nothing if no option is equal to
+    /// it, or if the control has been deleted.
+    pub fn set_value(&self, gui: &mut Gui, value: &T)
+    where
+        T: PartialEq,
+    {
+        if let Some(index) = self.position(gui, value) {
+            self.set_selected_index(gui, index);
+        }
+    }
     /// The index of the selected segment. `None` if the control has been deleted.
-    pub fn selected(&self, gui: &Gui) -> Option<usize> {
+    pub fn selected_index(&self, gui: &Gui) -> Option<usize> {
         self.segments(gui).iter().position(|segment| segment.is_on(gui))
     }
     /// Selects the segment at `index`, without calling the handler. Does nothing if the control has been deleted.
@@ -87,7 +132,7 @@ impl WidgetId<SegmentedControl<SingleSelection>> {
     /// # Panics
     ///
     /// Panics if `index` is out of range.
-    pub fn set_selected(&self, gui: &mut Gui, index: usize) {
+    pub fn set_selected_index(&self, gui: &mut Gui, index: usize) {
         if self.segment(gui, index).is_some() {
             for (segment_index, segment) in self.segments(gui).into_iter().enumerate() {
                 segment.set_on(gui, segment_index == index);
@@ -95,7 +140,30 @@ impl WidgetId<SegmentedControl<SingleSelection>> {
         }
     }
 }
-impl WidgetId<SegmentedControl<MultipleSelection>> {
+impl<T: Clone + 'static> WidgetId<SegmentedControl<T, MultipleSelection>> {
+    /// The selected options, in order. Empty if the control has been deleted.
+    pub fn values(&self, gui: &Gui) -> Vec<T> {
+        let Some(control) = gui.get_widget(*self) else {
+            return Vec::new();
+        };
+        control
+            .segments
+            .iter()
+            .zip(&control.options)
+            .filter(|(segment, _)| segment.is_on(gui))
+            .map(|(_, option)| option.clone())
+            .collect()
+    }
+    /// Selects the first option equal to `value`, or deselects it, without calling the handler. Does nothing if no
+    /// option is equal to it, or if the control has been deleted.
+    pub fn set_value_selected(&self, gui: &mut Gui, value: &T, selected: bool)
+    where
+        T: PartialEq,
+    {
+        if let Some(index) = self.position(gui, value) {
+            self.set_selected(gui, index, selected);
+        }
+    }
     /// Whether the segment at `index` is selected. `false` if the control has been deleted.
     ///
     /// # Panics
@@ -126,46 +194,66 @@ impl WidgetId<SegmentedControl<MultipleSelection>> {
 ///
 /// ```no_run
 /// # use silica_gui::*;
+/// #[derive(Clone, Copy, Debug, PartialEq)]
+/// enum TextAlign {
+///     Left,
+///     Center,
+///     Right,
+/// }
+/// #[derive(Clone, Copy, Debug, PartialEq)]
+/// enum Emphasis {
+///     Bold,
+///     Italic,
+///     Underline,
+/// }
 /// # fn example(gui: &mut Gui) {
-/// SegmentedControl::builder("Alignment")
-///     .segments(["Left", "Center", "Right"])
-///     .build(gui, |_context, index| println!("Alignment {index}"));
-/// SegmentedControl::multiple_builder("Style")
-///     .segments(["Bold", "Italic", "Underline"])
-///     .selected([0])
-///     .build(gui, |_context, index, selected| {
-///         println!("Style {index}: {selected}")
-///     });
+/// SegmentedControl::builder(
+///     "Alignment",
+///     [
+///         (TextAlign::Left, "Left"),
+///         (TextAlign::Center, "Center"),
+///         (TextAlign::Right, "Right"),
+///     ],
+/// )
+/// .build(gui, |_context, align| println!("{align:?}"));
+/// SegmentedControl::multiple_builder(
+///     "Style",
+///     [
+///         (Emphasis::Bold, "Bold"),
+///         (Emphasis::Italic, "Italic"),
+///         (Emphasis::Underline, "Underline"),
+///     ],
+/// )
+/// .values([Emphasis::Bold])
+/// .build(gui, |_context, emphasis, selected| {
+///     println!("{emphasis:?}: {selected}")
+/// });
 /// # }
 /// ```
 #[must_use]
-pub struct SegmentedControlBuilder<M> {
+pub struct SegmentedControlBuilder<T, M> {
     node: NodeBuilder,
+    options: Vec<T>,
     labels: Vec<String>,
     selected: Vec<usize>,
     vertical: bool,
     mode: PhantomData<M>,
 }
 
-impl<M: 'static> SegmentedControlBuilder<M> {
-    fn new(name: &str, selected: Vec<usize>) -> Self {
+impl<T: Clone + 'static, M: 'static> SegmentedControlBuilder<T, M> {
+    fn new<S: Into<String>>(name: &str, options: impl IntoIterator<Item = (T, S)>, selected: Vec<usize>) -> Self {
+        let (options, labels) = options
+            .into_iter()
+            .map(|(option, label)| (option, label.into()))
+            .unzip();
         SegmentedControlBuilder {
             node: Gui::node_builder().name(name),
-            labels: Vec::new(),
+            options,
+            labels,
             selected,
             vertical: false,
             mode: PhantomData,
         }
-    }
-    /// Adds a segment with a text label, after any added before.
-    pub fn segment(mut self, label: &str) -> Self {
-        self.labels.push(label.to_string());
-        self
-    }
-    /// Adds a segment for each label, in order.
-    pub fn segments<'a>(mut self, labels: impl IntoIterator<Item = &'a str>) -> Self {
-        self.labels.extend(labels.into_iter().map(str::to_string));
-        self
     }
     /// Arranges the segments in a column, from top to bottom. The default is a row, from left to right.
     pub fn vertical(mut self, vertical: bool) -> Self {
@@ -177,14 +265,13 @@ impl<M: 'static> SegmentedControlBuilder<M> {
     fn finish(
         self,
         gui: &mut Gui,
-        multiple: bool,
         mut build_segment: impl FnMut(
             &mut Gui,
             usize,
             ButtonBuilder<Segment>,
-            WidgetId<SegmentedControl<M>>,
+            WidgetId<SegmentedControl<T, M>>,
         ) -> WidgetId<Button<Segment>>,
-    ) -> WidgetId<SegmentedControl<M>> {
+    ) -> WidgetId<SegmentedControl<T, M>> {
         let count = self.labels.len();
         assert!(count > 0, "a segmented control needs at least one segment");
         for index in &self.selected {
@@ -204,7 +291,7 @@ impl<M: 'static> SegmentedControlBuilder<M> {
             .build_widget(
                 gui,
                 SegmentedControl {
-                    multiple,
+                    options: self.options,
                     segments: Vec::new(),
                     mode: PhantomData::<M>,
                 },
@@ -226,60 +313,92 @@ impl<M: 'static> SegmentedControlBuilder<M> {
         control
     }
 }
-impl SegmentedControlBuilder<SingleSelection> {
-    /// Selects the segment at `index` at first. The default is the first segment.
-    pub fn selected(mut self, index: usize) -> Self {
+impl<T: Clone + 'static> SegmentedControlBuilder<T, SingleSelection> {
+    /// Selects the option at `index` at first. The default is the first.
+    pub fn selected_index(mut self, index: usize) -> Self {
         self.selected = vec![index];
         self
     }
-    /// Creates the segmented control, which calls `on_selected` with the index of the segment the user selects.
+    /// Selects the first option equal to `value` at first. The default is the first option.
     ///
     /// # Panics
     ///
-    /// Panics if it has no segments, or if the selected index is out of range.
-    pub fn build<F>(self, gui: &mut Gui, on_selected: F) -> WidgetId<SegmentedControl<SingleSelection>>
+    /// Panics if no option is equal to `value`.
+    pub fn value(mut self, value: T) -> Self
     where
-        F: Fn(EventContext<SegmentedControl<SingleSelection>>, usize) + 'static,
+        T: PartialEq,
+    {
+        let index = self
+            .options
+            .iter()
+            .position(|option| *option == value)
+            .expect("no option of the segmented control is equal to its value");
+        self.selected = vec![index];
+        self
+    }
+    /// Creates the segmented control, which calls `on_selected` with the option the user selects.
+    ///
+    /// # Panics
+    ///
+    /// Panics if it has no options, or if the selected index is out of range.
+    pub fn build<F>(self, gui: &mut Gui, on_selected: F) -> WidgetId<SegmentedControl<T, SingleSelection>>
+    where
+        F: Fn(EventContext<SegmentedControl<T, SingleSelection>>, T) + 'static,
     {
         let on_selected = EventFn::new(on_selected);
         let mut group = None;
-        self.finish(gui, false, |gui, _, builder, control| {
+        self.finish(gui, |gui, _, builder, control| {
             let group = group.get_or_insert_with(|| {
                 let on_selected = on_selected.clone();
                 ExclusiveGroup::new(move |mut context, index| {
-                    context.executor().queue_from(control, &on_selected, index);
+                    if let Some(value) = control.option(context.gui(), index) {
+                        context.executor().queue_from(control, &on_selected, value);
+                    }
                 })
             });
             builder.build_in_group(gui, group)
         })
     }
 }
-impl SegmentedControlBuilder<MultipleSelection> {
-    /// Selects the segments at `indices` at first. The default is none.
-    pub fn selected(mut self, indices: impl IntoIterator<Item = usize>) -> Self {
+impl<T: Clone + 'static> SegmentedControlBuilder<T, MultipleSelection> {
+    /// Selects the options at `indices` at first. The default is none.
+    pub fn selected_indices(mut self, indices: impl IntoIterator<Item = usize>) -> Self {
         self.selected = indices.into_iter().collect();
         self
     }
-    /// Creates the segmented control, which calls `on_toggled` with the index and new state of each segment the user
+    /// Selects the options equal to any of `values` at first. The default is none.
+    pub fn values(mut self, values: impl IntoIterator<Item = T>) -> Self
+    where
+        T: PartialEq,
+    {
+        let values: Vec<T> = values.into_iter().collect();
+        self.selected = (0..self.options.len())
+            .filter(|index| values.contains(&self.options[*index]))
+            .collect();
+        self
+    }
+    /// Creates the segmented control, which calls `on_toggled` with the option and new state of each segment the user
     /// selects or deselects.
     ///
     /// # Panics
     ///
-    /// Panics if it has no segments, or if a selected index is out of range.
-    pub fn build<F>(self, gui: &mut Gui, on_toggled: F) -> WidgetId<SegmentedControl<MultipleSelection>>
+    /// Panics if it has no options, or if a selected index is out of range.
+    pub fn build<F>(self, gui: &mut Gui, on_toggled: F) -> WidgetId<SegmentedControl<T, MultipleSelection>>
     where
-        F: Fn(EventContext<SegmentedControl<MultipleSelection>>, usize, bool) + 'static,
+        F: Fn(EventContext<SegmentedControl<T, MultipleSelection>>, T, bool) + 'static,
     {
-        let on_toggled = EventFn::new(move |context, (index, selected)| on_toggled(context, index, selected));
-        self.finish(gui, true, |gui, index, builder, control| {
+        let on_toggled = EventFn::new(move |context, (option, selected)| on_toggled(context, option, selected));
+        self.finish(gui, |gui, index, builder, control| {
             let on_toggled = on_toggled.clone();
             builder.build_toggle(gui, move |mut context, selected| {
-                context.executor().queue_from(control, &on_toggled, (index, selected));
+                if let Some(option) = control.option(context.gui(), index) {
+                    context.executor().queue_from(control, &on_toggled, (option, selected));
+                }
             })
         })
     }
 }
-impl<M> Builder for SegmentedControlBuilder<M> {
+impl<T, M> Builder for SegmentedControlBuilder<T, M> {
     fn node_builder(&mut self) -> &mut NodeBuilder {
         &mut self.node
     }

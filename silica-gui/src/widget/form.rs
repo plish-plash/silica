@@ -11,7 +11,7 @@ impl Named for TextField {}
 impl Named for SpinBox {}
 impl Named for Slider {}
 impl<T: Clone + 'static> Named for DropdownButton<T> {}
-impl<M: 'static> Named for SegmentedControl<M> {}
+impl<T: 'static, M: 'static> Named for SegmentedControl<T, M> {}
 impl Named for ProgressBar {}
 
 /// Rows of a label and a control, with the labels in one column and the controls in another, so that the controls

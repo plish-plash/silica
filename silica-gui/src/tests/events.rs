@@ -264,28 +264,37 @@ fn segmented_control_selects_one() {
     let selected = Rc::new(Cell::new(None));
     let control = {
         let selected = selected.clone();
-        SegmentedControl::builder("Choice")
-            .segments(["A", "B"])
-            .build(&mut gui, move |context, index| {
-                selected.set(Some((context.widget(), index)))
+        SegmentedControl::builder("Choice", [('a', "A"), ('b', "B"), ('c', "C")])
+            .value('c')
+            .build(&mut gui, move |context, option| {
+                selected.set(Some((context.widget(), option)))
             })
     };
     gui.set_root(control);
     gui.layout();
+    assert_eq!(control.selected_index(&gui), Some(2));
     let b = gui.children(control)[1];
 
     click(&mut gui, b);
     // Selecting `b` queues an event that deselects the others, which runs in the same `execute`.
-    assert_eq!(selected.get(), Some((control, 1)));
-    assert_eq!(control.selected(&gui), Some(1));
+    assert_eq!(selected.get(), Some((control, 'b')));
+    assert_eq!(
+        (control.value(&gui), control.selected_index(&gui)),
+        (Some('b'), Some(1))
+    );
     // Activating the selected segment does nothing.
     selected.set(None);
     click(&mut gui, b);
     assert_eq!(selected.get(), None);
-    assert_eq!(control.selected(&gui), Some(1));
+    assert_eq!(control.selected_index(&gui), Some(1));
     // Selecting from the app doesn't call the handler.
-    control.set_selected(&mut gui, 0);
-    assert_eq!(control.selected(&gui), Some(0));
+    control.set_selected_index(&mut gui, 0);
+    assert_eq!(control.value(&gui), Some('a'));
+    control.set_value(&mut gui, &'b');
+    assert_eq!(control.selected_index(&gui), Some(1));
+    // A value that isn't an option changes nothing.
+    control.set_value(&mut gui, &'z');
+    assert_eq!(control.selected_index(&gui), Some(1));
     assert_eq!(selected.get(), None);
 }
 
@@ -295,11 +304,10 @@ fn segmented_control_toggles_each_segment() {
     let toggles = Rc::new(RefCell::new(Vec::new()));
     let control = {
         let toggles = toggles.clone();
-        SegmentedControl::multiple_builder("Style")
-            .segments(["Bold", "Italic"])
-            .selected([1])
-            .build(&mut gui, move |_, index, selected| {
-                toggles.borrow_mut().push((index, selected))
+        SegmentedControl::multiple_builder("Style", [("bold", "Bold"), ("italic", "Italic")])
+            .values(["italic"])
+            .build(&mut gui, move |_, style, selected| {
+                toggles.borrow_mut().push((style, selected))
             })
     };
     gui.set_root(control);
@@ -307,9 +315,14 @@ fn segmented_control_toggles_each_segment() {
     let segments = gui.children(control).to_vec();
     click(&mut gui, segments[0]);
     click(&mut gui, segments[1]);
-    assert_eq!(*toggles.borrow(), [(0, true), (1, false)]);
+    assert_eq!(*toggles.borrow(), [("bold", true), ("italic", false)]);
     assert!(control.is_selected(&gui, 0));
     assert!(!control.is_selected(&gui, 1));
+    assert_eq!(control.values(&gui), ["bold"]);
+    // Selecting from the app doesn't call the handler.
+    control.set_value_selected(&mut gui, &"italic", true);
+    assert_eq!(control.values(&gui), ["bold", "italic"]);
+    assert_eq!(toggles.borrow().len(), 2);
 }
 
 #[test]
@@ -511,9 +524,11 @@ fn dropdown_selection_set_from_code() {
     let dropdown = {
         let calls = calls.clone();
         DropdownButton::builder("Size", [(12, "Small"), (16, "Medium"), (20, "Large")])
+            .value(16)
             .build(&mut gui, move |_, _| calls.set(calls.get() + 1))
     };
     column_gui(&mut gui, &[dropdown.into()]);
+    assert_eq!(dropdown.selected_index(&gui), Some(1));
     dropdown.set_selected_index(&mut gui, 2);
     assert_eq!(
         (dropdown.value(&gui), dropdown.selected_index(&gui)),

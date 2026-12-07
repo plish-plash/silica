@@ -57,11 +57,6 @@ enum TextSize {
     Large,
 }
 
-impl TextSize {
-    /// Every text size, in the order of the segments that show them.
-    const ALL: [TextSize; 3] = [TextSize::Small, TextSize::Medium, TextSize::Large];
-}
-
 /// The application's state, passed to `run`. The GUI only displays it; handlers keep it up to date.
 #[derive(Debug)]
 struct Settings {
@@ -144,6 +139,7 @@ fn build_gui(gui: &mut Gui) -> NodeId {
             (Language::French, "Français"),
         ],
     )
+    .value(initial.language)
     .build(gui, move |mut context, language| {
         context.app::<Settings>().language = language;
         status.set_text_and_color(context.gui(), "You have unsaved changes.", None);
@@ -195,18 +191,20 @@ fn build_gui(gui: &mut Gui) -> NodeId {
         .toggled(initial.compact_layout)
         .build(gui, update(|settings, value| settings.compact_layout = value));
     // A choice of a few options, all visible at once. The segments are named by their labels, and the control as a
-    // whole by its name.
-    let initial_size = TextSize::ALL
-        .iter()
-        .position(|size| *size == initial.text_size)
-        .unwrap();
-    let text_size = SegmentedControl::builder("Text size")
-        .segments(["Small", "Medium", "Large"])
-        .selected(initial_size)
-        .build(gui, move |mut context, index| {
-            context.app::<Settings>().text_size = TextSize::ALL[index];
-            status.set_text_and_color(context.gui(), "You have unsaved changes.", None);
-        });
+    // whole by its name. It is built like a dropdown, so with more options, only `SegmentedControl` would change.
+    let text_size = SegmentedControl::builder(
+        "Text size",
+        [
+            (TextSize::Small, "Small"),
+            (TextSize::Medium, "Medium"),
+            (TextSize::Large, "Large"),
+        ],
+    )
+    .value(initial.text_size)
+    .build(gui, move |mut context, size| {
+        context.app::<Settings>().text_size = size;
+        status.set_text_and_color(context.gui(), "You have unsaved changes.", None);
+    });
     // Related settings are grouped under a title. A group box stacks its rows, spaced by the theme.
     let window = GroupBox::builder("Window")
         .child(show_toolbar)

@@ -527,11 +527,13 @@ fn segments_are_joined_to_their_neighbors() {
     let mut gui = test_gui();
     let joined = |gui: &mut Gui, labels: &[&str], vertical: bool| {
         // The segments touch, even if the style asks for a gap.
-        let control = SegmentedControl::builder("Choice")
-            .segments(labels.iter().copied())
-            .vertical(vertical)
-            .modify_style(|style| style.gap = 10)
-            .build(gui, |_, _| {});
+        let control = SegmentedControl::builder(
+            "Choice",
+            labels.iter().enumerate().map(|(index, label)| (index, *label)),
+        )
+        .vertical(vertical)
+        .modify_style(|style| style.gap = 10)
+        .build(gui, |_, _| {});
         let segments = gui.children(control).to_vec();
         let joined: Vec<Sides> = segments
             .iter()
