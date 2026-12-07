@@ -72,6 +72,8 @@ A theme must define these roles, or roles they fall back to. Apps can use roles 
 | `segment.overlap` | Side offsets: the width of the edge of `button.segment`'s inner image on each side, usually its border, plus its shadow at the bottom. Each segment of a segmented control after the first is drawn over the one before it by that segment's right value in a row, or its bottom value in a column, so that the edges they share are drawn once. A pressed look must keep its border where the normal look's is, so that it lines up with its neighbors. |
 | `spin.min_width` | The minimum width of a spin box, including its buttons. |
 | `spin.button_width` | The width of a spin box's up and down buttons. |
+| `group.padding` | The space between a group box's panel and its content. |
+| `group.gap` | The space between the widgets in a group box. |
 | `separator.width` | The thickness of a separator. |
 
 All metrics except `button.padding`, `field.padding` and `segment.overlap` must be one number. Minimum sizes are a floor: an app can make a widget larger, but not smaller.
@@ -98,12 +100,13 @@ All metrics except `button.padding`, `field.padding` and `segment.overlap` must 
 | `arrow.down` | The arrow at the right of a dropdown button, at its size in the atlas, centered. |
 | `arrow.up.small`, `arrow.down.small` | The arrows on a spin box's up and down buttons, which are half a control tall, at their size in the atlas, centered. |
 | `track` | The track of a slider or scrollbar, behind the handle, over the whole slider. |
+| `group.title` | The title of a group box: a small panel with square corners, since it isn't a button, joined to the panel below it. Like the active tab, its look is drawn over the panel's top border too, so it must be open at the bottom, with the panel's fill. |
 | `track.progress` | The background of a progress bar, over the whole bar. Falls back to `track`. |
 | `progress` | The bar of a progress bar, over its track from the start, as long as the progress, but at least as long as it is tall. Flat, since it isn't something to press. |
 | `focus` | The focus indicator of widgets with rounded corners, drawn over the focused widget's border box. |
 | `focus.square` | The focus indicator of widgets with square corners, such as text fields. Falls back to `focus`. |
 
-Of these, `button`, `checkmark`, `arrow.down`, `arrow.up.small`, `arrow.down.small`, `track`, `progress` and `focus` must be defined; the others fall back to them.
+Of these, `button`, `checkmark`, `arrow.down`, `arrow.up.small`, `arrow.down.small`, `track`, `progress`, `group.title` and `focus` must be defined; the others fall back to them.
 
 ## Metric
 

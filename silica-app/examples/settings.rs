@@ -11,6 +11,7 @@
 //! - keep application state outside the GUI, passed to `run`, and update it from event handlers with `context.app()`;
 //! - give each tab of a tab view a page, which the tab view switches between itself;
 //! - offer a choice of a few options with a segmented control;
+//! - group related settings under a title with group boxes;
 //! - change a label from a handler, and request layout when its size may change;
 //! - use the `Confirm` style for the main action and the `Delete` style for a destructive one;
 //! - give the main action a keyboard shortcut (Ctrl+S, or Command+S on macOS);
@@ -218,12 +219,15 @@ fn build_gui(gui: &mut Gui) -> NodeId {
             context.app::<Settings>().text_size = TextSize::ALL[index];
             status.set_text_and_color(context.gui(), "You have unsaved changes.", None);
         });
-    let appearance_rows = [
+    // Related settings are grouped under a title. A group box stacks its rows, spaced by the theme.
+    let window_rows = [
         row(gui, "Show toolbar", show_toolbar),
         row(gui, "Compact layout", compact_layout),
-        row(gui, "Text size", text_size),
     ];
-    let appearance = page(appearance_rows).build(gui);
+    let window = GroupBox::builder("Window").children(window_rows).build(gui);
+    let text_row = row(gui, "Text size", text_size);
+    let text = GroupBox::builder("Text").child(text_row).build(gui);
+    let appearance = page([window.into(), text.into()]).build(gui);
 
     // Each tab has its own page, and the tab view shows the active tab's. Its panel is as large as the largest page,
     // so the window doesn't change size when the tab changes.
