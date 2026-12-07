@@ -166,7 +166,12 @@ impl Host {
             .unwrap();
         // Prefer a format that isn't sRGB, as many games do.
         let capabilities = surface.get_capabilities(&adapter);
-        if let Some(format) = capabilities.formats.iter().copied().find(|format| !format.is_srgb()) {
+        if let Some(format) = capabilities
+            .formats
+            .iter()
+            .copied()
+            .find(|format| !format.has_srgb_suffix())
+        {
             config.format = format;
         }
         surface.configure(&device, &config);

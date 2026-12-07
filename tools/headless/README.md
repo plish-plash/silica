@@ -55,6 +55,10 @@ Give each command a moment (0.2 s is enough) before the next one or a screenshot
 - Stop examples with `pkill -x gallery`, not `pkill -f`, which also matches the shell that runs it.
 - `start.sh` keeps an idle `wtype` running. A `wtype` keyboard only exists while `wtype` runs, and without a second one
   the window would get keyboard focus with the key already held, which winit doesn't report as a press.
+- `start.sh` returns as soon as the compositor is up, and its output can be piped. The processes it leaves running
+  write only to the files in the state directory.
+- No example installs a logger, so `RUST_LOG` shows nothing, and `silica-app`'s `log` messages (such as the surface
+  format it picked) aren't printed. Only what an example prints itself appears, like `embed`'s format line.
 - Sway's own log is in `$XDG_RUNTIME_DIR/silica-headless/sway.log`. Errors about Xwayland and swaybg are harmless.
 - The scripts keep their state in `$XDG_RUNTIME_DIR/silica-headless`, because the paths of Wayland sockets must be
   short. `start.sh` refuses to start a second compositor while one is running.

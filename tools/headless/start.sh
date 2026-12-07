@@ -36,11 +36,14 @@ if [ -z "$display" ]; then
     exit 1
 fi
 
+# Every process left running redirects stdout and stderr, so that this script's output ends when it exits, and
+# `start.sh | tail` or `$(start.sh)` doesn't wait for the compositor to stop.
+
 # The pointer reads commands from a FIFO, which a sleeping writer keeps open.
 mkfifo "$state/pointer"
 WAYLAND_DISPLAY=$display "$here/vpointer/target/debug/vpointer" <"$state/pointer" >"$state/vpointer.log" 2>&1 &
 echo $! >"$state/vpointer.pid"
-sleep infinity >"$state/pointer" &
+sleep infinity >"$state/pointer" 2>/dev/null &
 echo $! >"$state/fifo.pid"
 
 # A wtype keyboard exists only while wtype runs, so a single `wtype` gives the window keyboard focus with the key

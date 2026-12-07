@@ -309,8 +309,8 @@ impl Template {
 /// Renders the SVG at `path` at `scale` into a template.
 fn render_template(path: &Path, scale: f32) -> Result<Template> {
     let data = std::fs::read(path).map_err(|e| format!("can't read {}: {e}", path.display()))?;
-    let tree =
-        usvg::Tree::from_data(&data, &usvg::Options::default()).map_err(|e| format!("{}: {e}", path.display()))?;
+    let tree = usvg::Tree::from_data(&data, &usvg::Options::default(), &usvg::Resolvers::default())
+        .map_err(|e| format!("{}: {e}", path.display()))?;
     let size = tree.size();
     let width = (size.width() * scale).ceil() as u32;
     let height = (size.height() * scale).ceil() as u32;

@@ -94,7 +94,7 @@ impl From<TemplateQuad> for QuadInstance {
 /// as it does for most game UIs.
 fn stores_gamma(format: wgpu::TextureFormat) -> bool {
     use wgpu::TextureFormat::*;
-    !format.is_srgb()
+    !format.has_srgb_suffix()
         && !matches!(
             format,
             R16Float | Rg16Float | Rgba16Float | R32Float | Rg32Float | Rgba32Float | Rg11b10Ufloat

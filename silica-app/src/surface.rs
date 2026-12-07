@@ -53,6 +53,7 @@ impl Surface {
                 // Make sure we use the texture resolution limits from the adapter,
                 // so we can support images the size of the swapchain.
                 required_limits: wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits()),
+                default_queue: wgpu::QueueDescriptor::default(),
                 experimental_features: wgpu::ExperimentalFeatures::disabled(),
                 memory_hints: wgpu::MemoryHints::MemoryUsage,
                 trace: wgpu::Trace::Off,
@@ -64,7 +65,12 @@ impl Surface {
         // An sRGB format, so that the GPU encodes silica's linear colors and blends linearly. If the surface has none,
         // silica encodes its colors itself, and blending happens in gamma space.
         let capabilities = surface.get_capabilities(&adapter);
-        if let Some(format) = capabilities.formats.iter().copied().find(|format| format.is_srgb()) {
+        if let Some(format) = capabilities
+            .formats
+            .iter()
+            .copied()
+            .find(|format| format.has_srgb_suffix())
+        {
             config.format = format;
         }
         log::info!("Rendering to {:?}", config.format);

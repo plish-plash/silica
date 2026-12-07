@@ -38,16 +38,16 @@ parley = { version = "0.14", default-features = false }
 png = "0.18"
 pollster = "1.0"
 # Only the atlas tool rasterizes SVGs; silica itself never does.
-resvg = "0.50"
+resvg = "0.51"
 serde = "1.0"
-serde-saphyr = "2.0"
+serde-saphyr = "3.0"
 # Reads glyph outlines, color glyphs and bitmaps for the glyph atlas. Uses the same read-fonts as parley.
 skrifa = { version = "0.50", default-features = false }
 slotmap = "1.1"
 unicode-segmentation = "1.12"
 sys-locale = "0.3"
 web-time = "1.1"
-wgpu = "30.0"
+wgpu = "31.0"
 winit = "0.30"
 # Rasterizes glyph outlines.
 zeno = { version = "0.3", default-features = false }
