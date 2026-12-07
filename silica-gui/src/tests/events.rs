@@ -109,8 +109,7 @@ fn toggle_and_slider_parameters() {
             .toggled(true)
             .build(&mut gui, move |_, on| checked.set(Some(on)))
     };
-    gui.set_root(checkbox);
-    gui.layout();
+    column_gui(&mut gui, &[checkbox.into()]);
     click(&mut gui, checkbox);
     assert_eq!(checked.get(), Some(false));
 }
@@ -127,8 +126,7 @@ fn context_names_the_raising_widget() {
             seen.set(Some((button, toggled)));
         })
     };
-    gui.set_root(button);
-    gui.layout();
+    column_gui(&mut gui, &[button.into()]);
     click(&mut gui, button);
     assert_eq!(seen.get(), Some((button, true)));
 }

@@ -7,19 +7,6 @@ use std::{
 
 use super::*;
 
-/// A GUI whose root is a column holding `children` at their measured sizes, from the top left. Laid out.
-fn column_gui(gui: &mut Gui, children: &[NodeId]) {
-    let root = Gui::node_builder()
-        .modify_style(|style| {
-            style.direction = Direction::Column;
-            style.cross_align = Align::Start;
-        })
-        .children(children.iter().copied())
-        .build(gui);
-    gui.set_root(root);
-    gui.layout();
-}
-
 /// A push button that counts its clicks, alone in a laid-out GUI. Returns the button, its click count, and a point
 /// inside it.
 fn button_gui(gui: &mut Gui, builder: ButtonBuilder<PushButton>) -> (WidgetId<Button>, Rc<Cell<u32>>, (i32, i32)) {
@@ -593,4 +580,42 @@ fn container_with_surface_blocks_pointer() {
     assert_eq!(unhandled, None);
     let (_, unhandled) = send(&mut gui, motion(150, 50));
     assert!(unhandled.is_some());
+}
+
+#[test]
+fn check_box_label_toggles_it() {
+    let mut gui = test_gui();
+    let count = Rc::new(Cell::new(0));
+    let checkbox = {
+        let count = count.clone();
+        Button::checkbox_builder("Show toolbar").build(&mut gui, move |_, _| count.set(count.get() + 1))
+    };
+    // In a stretched column, the check box is as wide as the window.
+    let root = Gui::node_builder()
+        .modify_style(|style| style.direction = Direction::Column)
+        .child(checkbox)
+        .build(&mut gui);
+    gui.set_root(root);
+    gui.layout();
+    let area = gui.get_area(checkbox).unwrap().clone();
+    let control = metric(&gui, MetricRole::CONTROL_HEIGHT);
+    let click_at = |gui: &mut Gui, x: i32| {
+        send(
+            gui,
+            InputEvent::MouseMotion(PhysicalPoint::new(x, area.content_rect.center().y)),
+        );
+        send(gui, press());
+        send(gui, release());
+    };
+    // The box, and the label after it, toggle it.
+    click_at(&mut gui, control / 2);
+    click_at(&mut gui, area.children_size.width - 2);
+    assert_eq!(count.get(), 2);
+    assert!(!gui.get_widget(checkbox).unwrap().toggled());
+    // The space after the label doesn't.
+    click_at(&mut gui, area.children_size.width + 10);
+    assert_eq!(count.get(), 2);
+    // The focus indicator goes around the box.
+    let focus = gui.get_widget(checkbox).unwrap().focus_rect(&area, gui.theme());
+    assert_eq!(focus.size, PhysicalSize::splat(control));
 }

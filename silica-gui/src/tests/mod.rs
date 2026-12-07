@@ -137,6 +137,18 @@ pub(crate) fn release() -> Event {
 pub(crate) fn wheel_down(lines: f32) -> Event {
     InputEvent::MouseWheel(WheelDelta::Lines(euclid::Vector2D::new(0.0, -lines)))
 }
+/// A GUI whose root is a column holding `children` at their measured sizes, from the top left. Laid out.
+pub(crate) fn column_gui(gui: &mut Gui, children: &[NodeId]) {
+    let root = Gui::node_builder()
+        .modify_style(|style| {
+            style.direction = Direction::Column;
+            style.cross_align = Align::Start;
+        })
+        .children(children.iter().copied())
+        .build(gui);
+    gui.set_root(root);
+    gui.layout();
+}
 /// Moves the pointer to the center of `node`, presses the primary button and releases it.
 pub(crate) fn click(gui: &mut Gui, node: impl Into<NodeId>) {
     let center = gui.get_area(node.into()).unwrap().content_rect.center();

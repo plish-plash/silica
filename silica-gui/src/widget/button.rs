@@ -223,14 +223,14 @@ enum ButtonEvent {
 /// # }
 /// ```
 ///
-/// Buttons are at least [`MetricRole::BUTTON_MIN_WIDTH`] by [`MetricRole::CONTROL_HEIGHT`] (check boxes are
-/// [`MetricRole::CONTROL_HEIGHT`] square), set by their [`metric_style`](Builder::metric_style), and their content is
-/// centered vertically.
+/// Buttons are at least [`MetricRole::BUTTON_MIN_WIDTH`] by [`MetricRole::CONTROL_HEIGHT`] (a check box's box is
+/// [`MetricRole::CONTROL_HEIGHT`] square, with its label [`MetricRole::SPACING_RELATED`] after it), set by their
+/// [`metric_style`](Builder::metric_style), and their content is centered vertically.
 #[must_use]
 pub struct ButtonBuilder<K> {
     node: NodeBuilder,
     kind: ButtonKind,
-    /// The text of the label, created by `build`. A check box and a content button have none.
+    /// The text of the label, created by `build`. A content button has none.
     label: Option<String>,
     /// The name of a button without a label.
     accessible_label: Option<String>,
@@ -247,7 +247,7 @@ pub struct ButtonBuilder<K> {
 
 /// A [`ButtonBuilder`] for a push button, which calls its handler each time it is activated.
 pub struct PushButton;
-/// A [`ButtonBuilder`] for a check box: a square toggle button that shows a check mark when on.
+/// A [`ButtonBuilder`] for a check box: a square box that shows a check mark when on, with its label after it.
 pub struct CheckBox;
 /// A [`ButtonBuilder`] for a button whose content is its children, such as an icon, instead of a label.
 pub struct ContentButton;
@@ -263,7 +263,11 @@ pub(crate) struct Stepper;
 impl<K> ButtonBuilder<K> {
     fn new(kind: ButtonKind, label: Option<&str>, accessible_label: Option<&str>) -> Self {
         let metric_style = match kind {
-            ButtonKind::CheckBox => MetricStyle::square(MetricRole::CONTROL_HEIGHT),
+            // The box and its label belong together.
+            ButtonKind::CheckBox => MetricStyle {
+                min_height: Some(MetricRole::CONTROL_HEIGHT),
+                ..MetricStyle::new().gap(MetricRole::SPACING_RELATED)
+            },
             ButtonKind::Stepper => MetricStyle {
                 min_width: Some(MetricRole::SPIN_BUTTON_WIDTH),
                 ..Default::default()
@@ -320,7 +324,17 @@ impl<K> ButtonBuilder<K> {
             // The icon, and the label after it, are centered together.
             gui.modify_style(widget, |style| style.main_align = Align::Center);
         }
-        if let Some(text) = self.label {
+        if self.kind == ButtonKind::CheckBox
+            && let Some(text) = self.label
+        {
+            // The box is drawn over a square before the label, which isn't centered and doesn't grow.
+            let square = Gui::node_builder()
+                .metric_style(MetricStyle::square(MetricRole::CONTROL_HEIGHT))
+                .build(gui);
+            let label = Label::builder(&text).build(gui);
+            gui.add_child(widget, square);
+            gui.add_child(widget, label);
+        } else if let Some(text) = self.label {
             let label = Button::create_label(gui, &text);
             if self.icon.is_some() {
                 gui.modify_style(label, |style| style.grow = false);
@@ -491,10 +505,10 @@ impl Button {
     pub fn builder(label: &str) -> ButtonBuilder<PushButton> {
         ButtonBuilder::new(ButtonKind::Button, Some(label), None)
     }
-    /// A builder for a check box, unchecked unless `toggled`. A check box has no
-    /// text of its own, so `name` is what assistive technology reads for it, usually the same as the text next to it.
-    pub fn checkbox_builder(name: &str) -> ButtonBuilder<CheckBox> {
-        ButtonBuilder::new(ButtonKind::CheckBox, None, Some(name))
+    /// A builder for a check box, unchecked unless [`toggled`](ButtonBuilder::toggled), with a text `label` after the
+    /// box, which is also its accessible name. The label is part of the check box: clicking it toggles the box.
+    pub fn checkbox_builder(label: &str) -> ButtonBuilder<CheckBox> {
+        ButtonBuilder::new(ButtonKind::CheckBox, Some(label), None)
     }
     /// A builder for a button whose content is its children, such as an icon, instead of a label. `name` is what
     /// assistive technology reads for it.
@@ -610,6 +624,25 @@ impl Button {
         }
         rect
     }
+    /// Where a check box draws its box in `area`: a [`MetricRole::CONTROL_HEIGHT`] square at the start of the content
+    /// box, centered vertically, before the label.
+    fn box_rect(area: &Area, theme: &Theme) -> PhysicalRect {
+        let content = area.content_rect;
+        let side = (theme.metric(MetricRole::CONTROL_HEIGHT).unwrap_or_default().round() as i32)
+            .to_physical(area.scale)
+            .min(content.height());
+        let y = content.origin.y + (content.height() - side) / 2;
+        PhysicalRect::new(PhysicalPoint::new(content.origin.x, y), PhysicalSize::splat(side))
+    }
+    /// Where the pointer is over the button: its content box, or for a check box, the box and its label, but not the
+    /// space after the label when the check box is stretched.
+    fn hit_rect(&self, area: &Area) -> PhysicalRect {
+        let mut rect = area.content_rect;
+        if self.kind == ButtonKind::CheckBox {
+            rect.size.width = rect.size.width.min(area.children_size.width);
+        }
+        rect
+    }
     /// Sets the name assistive technology reads for the button, instead of the text of its labels.
     pub fn set_accessible_label(&mut self, label: Option<String>) {
         self.accessible_label = label;
@@ -648,7 +681,7 @@ impl Button {
 impl Widget for Button {
     fn input(&mut self, input: &GuiInput, context: &mut InputContext) -> InputAction {
         let area = context.area();
-        let state_input = self.state.handle_input(input, self.shortcut, area.content_rect);
+        let state_input = self.state.handle_input(input, self.shortcut, self.hit_rect(area));
         if state_input.changed {
             context.request_redraw();
         }
@@ -689,14 +722,16 @@ impl Widget for Button {
         if self.kind == ButtonKind::Segment {
             rect = self.segment_rect(rect, context.theme(), scale);
         }
+        if self.kind == ButtonKind::CheckBox {
+            rect = Self::box_rect(context.area(), context.theme());
+        }
         let toggled_look = active_tab || (self.kind == ButtonKind::Segment && self.toggled);
         let state = VisualState::new(self.state.into(), toggled_look);
         let foreground = context.draw_visual_joined(self.role, state, rect, self.joined);
         // The label is drawn in the button's foreground, which is dimmed when it is disabled. So is the check mark.
         context.set_foreground(foreground);
         if self.kind == ButtonKind::CheckBox && self.toggled {
-            let content = context.area().content_rect;
-            context.draw_visual(VisualRole::CHECKMARK, VisualState::default(), content);
+            context.draw_visual(VisualRole::CHECKMARK, VisualState::default(), rect);
         }
     }
     fn accessibility(
@@ -746,11 +781,11 @@ impl Widget for Button {
         }
     }
     fn focus_rect(&self, area: &Area, theme: &Theme) -> PhysicalRect {
-        // Around what a segment draws, which extends over its neighbor.
-        if self.kind == ButtonKind::Segment {
-            self.segment_rect(area.border_rect(), theme, area.scale)
-        } else {
-            area.border_rect()
+        // Around what a segment draws, which extends over its neighbor, and around a check box's box.
+        match self.kind {
+            ButtonKind::Segment => self.segment_rect(area.border_rect(), theme, area.scale),
+            ButtonKind::CheckBox => Self::box_rect(area, theme),
+            _ => area.border_rect(),
         }
     }
     fn focusable(&self) -> bool {

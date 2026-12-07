@@ -13,8 +13,8 @@
 //!
 //! - Buttons, tabs, check boxes and menu items without a name of their own are named after the text of the labels
 //!   inside them.
-//! - Where there is no such text, the name is a required parameter: check boxes
-//!   ([`Button::checkbox_builder`](crate::Button::checkbox_builder)), buttons with content of their own
+//! - Check boxes are named by their label, which [`Button::checkbox_builder`](crate::Button::checkbox_builder) takes.
+//! - Where there is no such text, the name is a required parameter: buttons with content of their own
 //!   ([`Button::content_builder`](crate::Button::content_builder)), sliders and dropdowns take a name when their
 //!   builder is created.
 

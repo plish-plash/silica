@@ -68,7 +68,7 @@ Widget callbacks never run while input is being dispatched. They are queued and 
 Every interactive widget can be focused and operated without a pointer. Tab order follows tree order, so it always matches the visual order of the layout.
 
 ### 8. Accessible by default
-Every widget exposes its role, name, state and actions to assistive technology (through AccessKit). Where a widget would otherwise have no accessible name (an icon-only button, for example), the builder requires one. Buttons are named by their labels, and a button without one (a check box, or a button with an icon as its content) takes a name when its builder is created, as sliders and dropdowns do. The compiler checks it: the name is a required parameter.
+Every widget exposes its role, name, state and actions to assistive technology (through AccessKit). Where a widget would otherwise have no accessible name (an icon-only button, for example), the builder requires one. Buttons and check boxes are named by their labels, and a button without one (a button with an icon as its content) takes a name when its builder is created, as sliders and dropdowns do. The compiler checks it: the name is a required parameter.
 
 ### 9. Platform conventions win
 Silica follows established desktop behavior rather than inventing its own:
@@ -77,6 +77,7 @@ Silica follows established desktop behavior rather than inventing its own:
 - Escape closes popups and dialogs. Enter triggers the default action.
 - Destructive actions use a distinct role (`button.delete`) and are never the default action of a dialog.
 - Interactive widgets have a theme-defined minimum size, so they are easy to hit.
+- A check box's label is part of it: clicking the label toggles it, as clicking the box does.
 
 ### 10. Resolution independence
 All sizes that apps and themes write are in units independent of the display: styles in the theme's grid units, and metrics and font sizes in logical pixels. Silica applies the display scale factor, and lays out and draws in whole physical pixels, so edges stay sharp at every scale. See [ARCHITECTURE.md, Units and scaling](ARCHITECTURE.md#units-and-scaling).

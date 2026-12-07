@@ -17,6 +17,7 @@
 //! - use the `Confirm` style for the main action and the `Delete` style for a destructive one;
 //! - give the main action a keyboard shortcut (Ctrl+S, or Command+S on macOS);
 //! - name the controls that have no text of their own, for assistive technology;
+//! - give each check box its label, which is part of it, so clicking the label toggles it;
 //! - edit text with a text field, which takes typing (and IME input) instead of shortcuts while it has the focus;
 //! - add a role of the app's own (`status.ok`, the color of the saved message) with a theme extension, and check that
 //!   the themes define every role the app uses before it starts.
@@ -142,7 +143,8 @@ fn build_gui(gui: &mut Gui) -> NodeId {
     };
 
     // General page.
-    // Controls without text of their own get a name for assistive technology, the same as the text of their row.
+    // Controls without text of their own get a name for assistive technology, the same as the text of their row. A
+    // check box's label is its name.
     let language = DropdownButton::builder(
         "Language",
         [
@@ -192,7 +194,8 @@ fn build_gui(gui: &mut Gui) -> NodeId {
     let general_rows = [
         row(gui, "Display name", display_name),
         row(gui, "Language", language),
-        row(gui, "Check for updates", check_for_updates),
+        // A check box has its own label, after the box, which toggles it when clicked.
+        check_for_updates.into(),
         row(gui, "Autosave every", autosave),
         row(gui, "Recently opened files", clear_history),
     ];
@@ -219,11 +222,10 @@ fn build_gui(gui: &mut Gui) -> NodeId {
             status.set_text_and_color(context.gui(), "You have unsaved changes.", None);
         });
     // Related settings are grouped under a title. A group box stacks its rows, spaced by the theme.
-    let window_rows = [
-        row(gui, "Show toolbar", show_toolbar),
-        row(gui, "Compact layout", compact_layout),
-    ];
-    let window = GroupBox::builder("Window").children(window_rows).build(gui);
+    let window = GroupBox::builder("Window")
+        .child(show_toolbar)
+        .child(compact_layout)
+        .build(gui);
     let text_row = row(gui, "Text size", text_size);
     let text = GroupBox::builder("Text").child(text_row).build(gui);
     let appearance = page([window.into(), text.into()]).build(gui);
