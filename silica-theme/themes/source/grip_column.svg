@@ -1,0 +1,6 @@
+<svg width="8" height="7" viewBox="0 0 8 7" xmlns="http://www.w3.org/2000/svg">
+  <!-- Grip lines on a handle dragged up and down, such as a vertical slider's: three short horizontal lines, two pixels
+       apart, drawn at their own size in the handle's middle. They are the border part, so they take the handle's
+       border color. -->
+  <path id="border" d="M0,0 H8 V1 H0 Z M0,3 H8 V4 H0 Z M0,6 H8 V7 H0 Z" fill="#797979"/>
+</svg>

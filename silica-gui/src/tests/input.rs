@@ -231,7 +231,7 @@ fn slider_drag_captures() {
     let value = Rc::new(Cell::new(None));
     let slider = {
         let value = value.clone();
-        // A 132 pixel track with a 32 pixel handle leaves 100 pixels of travel.
+        // A 132 pixel track with a 28 pixel handle leaves 104 pixels of travel.
         Slider::builder("Value")
             .modify_style(|style| style.min_size = Size::new(132, 32))
             .build(&mut gui, move |_, v| value.set(Some(v)))
@@ -263,6 +263,53 @@ fn slider_drag_captures() {
     let (_, unhandled) = send(&mut gui, motion(100, 100));
     assert_eq!(value.get(), None);
     assert!(unhandled.is_some());
+}
+
+#[test]
+fn slider_handle_moves_from_where_it_was_grabbed() {
+    let mut gui = test_gui();
+    // A 128 pixel track with a 28 pixel handle leaves 100 pixels of travel, and the handle starts at 20..48.
+    let slider = Slider::builder("Value")
+        .value(0.2)
+        .modify_style(|style| style.min_size = Size::new(128, 28))
+        .build(&mut gui, |_, _| {});
+    column_gui(&mut gui, &[slider.into()]);
+    // Pressing near the handle's right end doesn't move it, and the handle keeps that spot under the pointer.
+    send(&mut gui, motion(45, 14));
+    send(&mut gui, press());
+    assert_eq!(slider.value(&gui), 0.2);
+    send(&mut gui, motion(75, 14));
+    assert_eq!(slider.value(&gui), 0.5);
+    send(&mut gui, release());
+    // A press on the track away from the handle brings the handle's middle to the pointer.
+    send(&mut gui, motion(14, 14));
+    send(&mut gui, press());
+    assert_eq!(slider.value(&gui), 0.0);
+    send(&mut gui, release());
+}
+
+#[test]
+fn vertical_slider_has_zero_at_the_bottom() {
+    let mut gui = test_gui();
+    let slider = Slider::builder("Value")
+        .vertical(true)
+        .modify_style(|style| style.min_size = Size::new(28, 128))
+        .build(&mut gui, |_, _| {});
+    column_gui(&mut gui, &[slider.into()]);
+    // Dragging to the top raises the value to 1.
+    send(&mut gui, motion(14, 114));
+    send(&mut gui, press());
+    assert_eq!(slider.value(&gui), 0.0);
+    send(&mut gui, motion(14, -50));
+    assert_eq!(slider.value(&gui), 1.0);
+    send(&mut gui, release());
+    // The press focused it, and Down lowers the value, so the handle moves down.
+    send(&mut gui, tap(Key::ArrowDown));
+    assert!(slider.value(&gui) < 1.0);
+    // A press at the bottom finds the handle's middle there.
+    send(&mut gui, motion(14, 114));
+    send(&mut gui, press());
+    assert_eq!(slider.value(&gui), 0.0);
 }
 
 #[test]

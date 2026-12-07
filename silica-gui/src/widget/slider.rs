@@ -17,6 +17,9 @@ pub struct Slider {
     scroll: Option<Rc<ScrollState>>,
     state: ButtonState,
     on_changed: Option<EventFn<f32, Slider>>,
+    /// While the handle is dragged, how far from its start (along the track) it was grabbed, so that spot stays under
+    /// the pointer.
+    grab: Option<i32>,
 }
 
 impl Slider {
@@ -45,6 +48,7 @@ impl Slider {
             scroll: Some(scroll),
             state: ButtonState::Normal,
             on_changed: None,
+            grab: None,
         }
     }
     /// The node builder of a slider or scrollbar, at least [`MetricRole::CONTROL_HEIGHT`] in each direction.
@@ -72,6 +76,34 @@ impl Slider {
         ((visible * track as f32) as i32).max(min_length.to_physical(area.scale))
     }
 
+    /// Whether the value runs against the track's direction: a vertical slider has 0 at the bottom. A scrollbar's value
+    /// is the scroll position, so it has 0 at the top.
+    fn inverted(&self) -> bool {
+        self.vertical && self.scroll.is_none()
+    }
+    /// Where the handle is drawn in `area`, at the current value.
+    fn handle_rect(&self, area: &Area, theme: &Theme) -> PhysicalRect {
+        let handle_size = self.handle_size(area, theme);
+        let rect = area.content_rect;
+        let travel = if self.vertical { rect.height() } else { rect.width() } - handle_size;
+        let fraction = if self.inverted() {
+            1.0 - self.value()
+        } else {
+            self.value()
+        };
+        let offset = (fraction * travel.max(0) as f32) as i32;
+        if self.vertical {
+            PhysicalRect::new(
+                PhysicalPoint::new(rect.min_x(), rect.min_y() + offset),
+                PhysicalSize::new(rect.width(), handle_size),
+            )
+        } else {
+            PhysicalRect::new(
+                PhysicalPoint::new(rect.min_x() + offset, rect.min_y()),
+                PhysicalSize::new(handle_size, rect.height()),
+            )
+        }
+    }
     /// The value, from 0 to 1. For a scrollbar, the scroll position on its axis.
     pub fn value(&self) -> f32 {
         match &self.scroll {
@@ -108,7 +140,8 @@ pub struct SliderBuilder {
 }
 
 impl SliderBuilder {
-    /// Makes the slider vertical, with 0 at the top. The default is horizontal, with 0 at the left.
+    /// Makes the slider vertical, with 0 at the bottom, so that Up raises the value. The default is horizontal, with 0
+    /// at the left.
     pub fn vertical(mut self, vertical: bool) -> Self {
         self.vertical = vertical;
         self
@@ -130,6 +163,7 @@ impl SliderBuilder {
             scroll: None,
             state: ButtonState::Normal,
             on_changed: Some(EventFn::new(on_changed)),
+            grab: None,
         };
         self.node.build_widget(gui, slider)
     }
@@ -171,21 +205,46 @@ impl Widget for Slider {
             self.change_value(new_value, context);
             return InputAction::Block;
         }
-        let dragging = (input.captured && !input.event.is_primary_up())
-            || (state_input.action == InputAction::Block && input.event.is_primary_down());
-        if dragging && self.state != ButtonState::Disable {
+        if self.state == ButtonState::Disable {
+            self.grab = None;
+            return state_input.action;
+        }
+        let rect = area.content_rect;
+        let along = |point: PhysicalPoint| if self.vertical { point.y } else { point.x };
+        if state_input.action == InputAction::Block && input.event.is_primary_down() {
+            // Grabbing the handle keeps the spot grabbed under the pointer; a press on the track away from it brings
+            // the handle's middle to the pointer.
+            let handle = self.handle_rect(area, context.theme());
             let handle_size = self.handle_size(area, context.theme());
-            let rect = area.content_rect;
+            let grabbed = along(input.pointer) - along(handle.origin);
+            self.grab = Some(if (0..handle_size).contains(&grabbed) {
+                grabbed
+            } else {
+                handle_size / 2
+            });
+        } else if input.event.is_primary_up() {
+            self.grab = None;
+        }
+        let dragging = input.captured || input.event.is_primary_down();
+        if let Some(grab) = self.grab
+            && dragging
+        {
+            let handle_size = self.handle_size(area, context.theme());
             let (position, travel) = if self.vertical {
                 (input.pointer.y - rect.origin.y, rect.size.height - handle_size)
             } else {
                 (input.pointer.x - rect.origin.x, rect.size.width - handle_size)
             };
             // With no room for the handle to move, the only value is 0.
-            let value = if travel > 0 {
-                ((position - handle_size / 2) as f32 / travel as f32).clamp(0.0, 1.0)
+            let fraction = if travel > 0 {
+                ((position - grab) as f32 / travel as f32).clamp(0.0, 1.0)
             } else {
                 0.0
+            };
+            let value = if self.inverted() && travel > 0 {
+                1.0 - fraction
+            } else {
+                fraction
             };
             self.change_value(value, context);
         }
@@ -193,23 +252,7 @@ impl Widget for Slider {
     }
     fn draw(&mut self, context: &mut DrawContext) {
         let area = context.area();
-        let handle_size = self.handle_size(area, context.theme());
-        let value = self.value();
-        let handle_rect = if self.vertical {
-            let handle_pos =
-                area.content_rect.origin.y + (value * ((area.content_rect.size.height - handle_size) as f32)) as i32;
-            PhysicalRect::new(
-                PhysicalPoint::new(area.content_rect.origin.x, handle_pos),
-                PhysicalSize::new(area.content_rect.size.width, handle_size),
-            )
-        } else {
-            let handle_pos =
-                area.content_rect.origin.x + (value * ((area.content_rect.size.width - handle_size) as f32)) as i32;
-            PhysicalRect::new(
-                PhysicalPoint::new(handle_pos, area.content_rect.origin.y),
-                PhysicalSize::new(handle_size, area.content_rect.size.height),
-            )
-        };
+        let handle_rect = self.handle_rect(area, context.theme());
         // The track is disabled with the slider, and otherwise in its normal look.
         let track_state = if self.state == ButtonState::Disable {
             Interaction::Disabled
@@ -221,11 +264,18 @@ impl Widget for Slider {
             VisualState::new(track_state, false),
             area.content_rect,
         );
-        context.draw_visual(
-            VisualRole::BUTTON_HANDLE,
-            VisualState::new(self.state.into(), false),
-            handle_rect,
-        );
+        let handle_state = VisualState::new(self.state.into(), false);
+        context.draw_visual(VisualRole::BUTTON_HANDLE, handle_state, handle_rect);
+        // A slider's handle has grip lines across the way it moves, in the handle's state so that they dim with it, and
+        // it reads as something to drag. A scrollbar's handle shows how much is visible, and stays plain.
+        if self.scroll.is_none() {
+            let grip = if self.vertical {
+                VisualRole::GRIP_COLUMN
+            } else {
+                VisualRole::GRIP
+            };
+            context.draw_visual(grip, handle_state, handle_rect);
+        }
     }
     fn focusable(&self) -> bool {
         self.scroll.is_none() && self.state != ButtonState::Disable

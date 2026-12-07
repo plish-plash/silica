@@ -303,6 +303,12 @@ impl VisualRole {
     pub const CHECKMARK: VisualRole = VisualRole("checkmark");
     /// An arrow pointing down, as on a dropdown button.
     pub const ARROW_DOWN: VisualRole = VisualRole("arrow.down");
+    /// Grip lines on a handle that is dragged sideways, such as a horizontal slider's: drawn at their own size in the
+    /// middle of the handle, in its foreground color.
+    pub const GRIP: VisualRole = VisualRole("grip");
+    /// Grip lines on a handle that is dragged up and down, such as a vertical slider's. Falls back to
+    /// [`GRIP`](Self::GRIP).
+    pub const GRIP_COLUMN: VisualRole = VisualRole("grip.column");
     /// A small arrow pointing up, as on a spin box's up button, which is half a control tall.
     pub const ARROW_UP_SMALL: VisualRole = VisualRole("arrow.up.small");
     /// A small arrow pointing down, as on a spin box's down button.
@@ -342,6 +348,7 @@ impl VisualRole {
         Self::ARROW_DOWN,
         Self::ARROW_UP_SMALL,
         Self::ARROW_DOWN_SMALL,
+        Self::GRIP,
         Self::TRACK,
         Self::PROGRESS,
         Self::GROUP_TITLE,

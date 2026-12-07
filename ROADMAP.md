@@ -394,7 +394,8 @@ Everything here is behind the `system` feature of `silica-theme` (see ARCHITECTU
 
 To be fixed later; not tied to a phase.
 
-- [ ] A vertical slider has 0 at the top, but the Down arrow lowers its value, so the handle moves up. Down and Page Down should move the handle down.
+- [x] A vertical slider has 0 at the top, but the Down arrow lowers its value, so the handle moves up. Down and Page Down should move the handle down.
+  A vertical slider now has 0 at the bottom, so dragging up, Up and Page Up raise the value and move the handle up. A scrollbar keeps 0 at the top, since its value is the scroll position.
 - [ ] The handle of a splitter whose panes are stacked (`splitter.handle.column`) sits 1 pixel above the divider's line. Visuals without insets are centered as a whole image, including the shadow row below the outline, so the outline is off center by the shadow; making the image taller doesn't help. Center on the outline instead, for example by offsetting such visuals by their shadow.
 
 ## Future work
@@ -408,7 +409,8 @@ Not scheduled into a phase; to be decided when it would help.
 - [ ] Table (moved from Phase 6). Complex, and not needed for typical small tools.
 - [ ] Tell the selection color and the default button's fill apart. They are nearly the same light blue (the selection is blue 0.84 and the default button blue 0.88 in the light theme, 0.36 and 0.32 in the dark one), so a selected segment and a default button, or selected text next to one, look almost alike without quite matching. Pick distinct colors, or make them the same on purpose.
 - [ ] Hide a scroll area's scrollbars while its content fits, and show them again when it doesn't. They are always shown now, which lists make more visible: a short list still has a full-length scrollbar beside it. The space a scrollbar takes then changes with the content, so the content box must be laid out again when one appears or disappears (or the space kept, with only the scrollbar hidden).
-- [ ] Improve the slider. Grabbing the handle should move it relative to the pointer, keeping the handle where it was grabbed, rather than jumping its center to the pointer; a press on the track away from the handle can still jump. And the handle needs a graphic of some kind (grip lines, for example), so it reads as something to drag rather than a small button.
+- [x] Improve the slider. Grabbing the handle should move it relative to the pointer, keeping the handle where it was grabbed, rather than jumping its center to the pointer; a press on the track away from the handle can still jump. And the handle needs a graphic of some kind (grip lines, for example), so it reads as something to drag rather than a small button.
+  A press on the handle keeps the spot grabbed under the pointer while dragging, and a press on the track elsewhere still brings the handle's middle to the pointer. A slider's handle draws grip lines across the way it moves, in the button border's color and the handle's state: the new `grip` visual (three vertical lines) on a horizontal slider and `grip.column` (three horizontal lines, falling back to `grip`) on a vertical one. A scrollbar's handle stays plain, since its length shows how much is visible.
 - [ ] Evaluate replacing glyphon (cosmic-text) with parley for text layout and editing. parley uses fontique, which silica already uses for system fonts, so font fallback would need no glue; it has ICU4X line breaking and bidi, rich text spans and inline boxes (icons in text), and is actively developed. But it has no rasterizer or renderer: silica would rasterize glyphs itself (swash or skrifa) into its own atlas, including color emoji and subpixel positioning, and draw them with its quads, which would also replace glyphon's separate text renderers. The text field, labels and text rendering would be rewritten, the ICU data adds to the binary, and its API changes often.
 
 ## Non-goals

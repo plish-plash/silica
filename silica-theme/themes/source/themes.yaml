@@ -32,6 +32,8 @@ atlas:
     track: { svg: track.svg, insets: 7 }
     progress: { svg: progress.svg, insets: 7 }
     splitter_handle: { svg: splitter_handle.svg }
+    grip: { svg: grip.svg }
+    grip_column: { svg: grip_column.svg }
     # Icons: templates on a 16-unit canvas with 1.5-unit strokes, drawn in the foreground color.
     icon-list-add: { svg: icons/list-add.svg }
     icon-list-remove: { svg: icons/list-remove.svg }
@@ -257,6 +259,11 @@ themes:
           normal: { image: checkmark }
         arrow.down:
           normal: { image: dropdown_arrow }
+        # Grip lines on a slider's handle, in the button border's color.
+        grip:
+          normal: { image: grip, colors: { base: gray 1.0, offsets: light } }
+        grip.column:
+          normal: { image: grip_column, colors: { base: gray 1.0, offsets: light } }
         arrow.up.small:
           normal: { image: arrow_small_up }
         arrow.down.small:
@@ -430,6 +437,11 @@ themes:
           normal: { image: checkmark }
         arrow.down:
           normal: { image: dropdown_arrow }
+        # Grip lines on a slider's handle, in the button border's color.
+        grip:
+          normal: { image: grip, colors: { base: gray 0.2, offsets: dark } }
+        grip.column:
+          normal: { image: grip_column, colors: { base: gray 0.2, offsets: dark } }
         arrow.up.small:
           normal: { image: arrow_small_up }
         arrow.down.small:

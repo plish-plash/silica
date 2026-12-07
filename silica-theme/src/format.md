@@ -102,6 +102,8 @@ All metrics except `button.padding`, `field.padding`, `segment.overlap` and `lis
 | `button.segment` | The segments of a segmented control. Their looks need an `inner` image, which is drawn along the sides where a segment is joined to its neighbors, so those edges are square; each segment after the first is drawn over the one before it by `segment.overlap`. Toggled on is a selected segment, which should have the `selection` color and must not look pressed. |
 | `checkmark` | The check mark drawn on a check box that is on, at its size in the atlas, centered. |
 | `arrow.down` | The arrow at the right of a dropdown button, at its size in the atlas, centered. |
+| `grip` | Grip lines on a handle that is dragged sideways, such as a horizontal slider's, at their size in the atlas, centered on the handle, in the same state as the handle. Give it colors (such as the border color of `button.handle`): an image without colors would be drawn in the foreground color. |
+| `grip.column` | Grip lines on a handle that is dragged up and down, such as a vertical slider's. Falls back to `grip`. |
 | `arrow.up.small`, `arrow.down.small` | The arrows on a spin box's up and down buttons, which are half a control tall, at their size in the atlas, centered. |
 | `track` | The track of a slider or scrollbar, behind the handle, over the whole slider. |
 | `group.title` | The title of a group box: a small panel with square corners, since it isn't a button, joined to the panel below it. Like the active tab, its look is drawn over the panel's top border too, so it must be open at the bottom, with the panel's fill. |
@@ -114,7 +116,7 @@ All metrics except `button.padding`, `field.padding`, `segment.overlap` and `lis
 | `focus.square` | The focus indicator of something with square corners and no border of its own, such as a list's current row or a scroll area inside its panel, drawn at its edge. Falls back to `focus`. |
 | `focus.square.field` | The focus indicator of a text field or spin box, drawn over the field's frame, so inside its border. Falls back to `focus.square`. |
 
-Of these, `button`, `checkmark`, `arrow.down`, `arrow.up.small`, `arrow.down.small`, `track`, `progress`, `group.title`, `list.row`, `splitter.handle` and `focus` must be defined; the others fall back to them.
+Of these, `button`, `checkmark`, `arrow.down`, `arrow.up.small`, `arrow.down.small`, `grip`, `track`, `progress`, `group.title`, `list.row`, `splitter.handle` and `focus` must be defined; the others fall back to them.
 
 ## Metric
 

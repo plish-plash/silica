@@ -134,7 +134,7 @@ visuals:
       colors: { fill: "#222222", border: "#777777", highlight: "#555555" }
   group.title:
     normal:
-      rect: { min: [0, 102], max: [32, 134] }
+      rect: { min: [18, 102], max: [50, 134] }
       insets: [4, 2, 2, 2]
       colors: { fill: "#222222", border: "#777777", highlight: "#555555" }
   button.segment:
@@ -212,6 +212,14 @@ visuals:
   arrow.down:
     normal:
       rect: { min: [0, 68], max: [32, 100] }
+  grip:
+    normal:
+      rect: { min: [100, 68], max: [114, 84] }
+      colors: { fill: "#333333", border: "#777777", highlight: "#636363", shadow: "#161616" }
+  grip.column:
+    normal:
+      rect: { min: [0, 102], max: [16, 116] }
+      colors: { fill: "#333333", border: "#777777", highlight: "#636363", shadow: "#161616" }
   arrow.up.small:
     normal:
       rect: { min: [18, 0], max: [34, 16] }
@@ -230,9 +238,9 @@ icons:
   edit-clear:
     rect: { min: [0, 136], max: [32, 168] }
   document-open:
-    rect: { min: [34, 102], max: [66, 134] }
+    rect: { min: [52, 102], max: [84, 134] }
   document-save:
-    rect: { min: [68, 102], max: [100, 134] }
+    rect: { min: [86, 102], max: [118, 134] }
   go-previous:
     rect: { min: [34, 170], max: [66, 202] }
   go-next:

@@ -160,6 +160,16 @@ fn build_gui(gui: &mut Gui) -> NodeId {
                         .vertical(true)
                         .build(gui, |_, _| {}),
                 )
+                // A vertical slider has 0 at the bottom.
+                .child(
+                    Slider::builder("Level")
+                        .vertical(true)
+                        .value(0.25)
+                        .modify_style(|style| style.min_size.height = 96)
+                        .build(gui, move |mut context, value| {
+                            label.set_text(context.gui(), &format!("Moved Level {value}"));
+                        }),
+                )
                 .build(gui),
         )
         .child(progress)
