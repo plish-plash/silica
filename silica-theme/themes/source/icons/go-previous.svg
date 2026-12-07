@@ -1,0 +1,5 @@
+<svg width="16" height="16" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg">
+  <!-- The go-previous icon: a chevron pointing left. Strokes 1.5 units wide on a 16-unit canvas, a single shape drawn in the
+       foreground color. -->
+  <path d="M10,3 L5,8 L10,13" fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

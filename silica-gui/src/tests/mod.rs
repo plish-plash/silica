@@ -6,6 +6,7 @@ mod focus;
 mod group;
 mod input;
 mod list;
+mod picture;
 mod progress;
 mod scroll;
 mod spin;

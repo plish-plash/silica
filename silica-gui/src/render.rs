@@ -506,6 +506,18 @@ impl<'a> GuiRenderer<'a> {
         let texture = self.theme_texture.clone();
         self.push_quad(texture, quad.into());
     }
+    /// Uploads `image` to a texture for [`draw_quad`](Self::draw_quad), for a widget that shows an image that is
+    /// content. Keep the texture and draw it in later frames, along with the [`target_format`](Self::target_format) it
+    /// was uploaded for: a host that renders to targets of another format draws with other resources, which need their
+    /// own texture.
+    pub fn upload_image(&mut self, image: &Image) -> Texture {
+        self.resources.upload_image(self.gpu, image)
+    }
+    /// The format of the render target the frame is drawn to, which [`upload_image`](Self::upload_image)'s textures are
+    /// for.
+    pub fn target_format(&self) -> wgpu::TextureFormat {
+        self.resources.format()
+    }
     /// Draws a quad from another texture, such as an image that is content. The texture must have been created with
     /// [`GuiResources::texture_config`], for example by [`GuiResources::upload_image`].
     pub fn draw_quad(&mut self, texture: &Texture, quad: Quad) {

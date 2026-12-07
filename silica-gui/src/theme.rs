@@ -8,7 +8,8 @@ use silica_theme::{AtlasRect, Look, Shape, Tint};
 use silica_wgpu::{Uv, draw::*};
 
 use crate::{
-    ColorRole, Font, FontRole, PartColors, Physical, PhysicalRect, Rgba, SurfaceRole, Theme, VisualRole, VisualState,
+    ColorRole, Font, FontRole, IconRole, PartColors, Physical, PhysicalRect, Rgba, SurfaceRole, Theme, VisualRole,
+    VisualState,
     render::{GuiRenderer, TemplateQuad},
 };
 
@@ -61,6 +62,16 @@ impl GuiRenderer<'_> {
         let foreground = tint.apply_opacity(look.foreground.unwrap_or(self.foreground));
         self.draw_look(&look, tint, rect.to_box2d(), joined);
         foreground
+    }
+    /// Draws the icon `role` at its own size in the middle of `rect`, in the current foreground color. An icon the
+    /// theme doesn't have (even after falling back along its name) draws nothing, and logs a warning.
+    pub fn draw_icon(&mut self, role: IconRole, rect: PhysicalRect) {
+        let Some(image) = self.theme.icon(role) else {
+            log::warn!("the theme has no icon for {role:?}");
+            return;
+        };
+        let colors = PartColors::splat(self.foreground);
+        self.draw_centered_image(image, rect.to_box2d(), colors);
     }
     /// Draws `role` over `rect`, a node's border box, and sets the foreground for the node's content if the surface has
     /// one. A role the theme doesn't define draws nothing, and logs a warning.

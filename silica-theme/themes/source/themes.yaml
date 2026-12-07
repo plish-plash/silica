@@ -32,6 +32,19 @@ atlas:
     track: { svg: track.svg, insets: 7 }
     progress: { svg: progress.svg, insets: 7 }
     splitter_handle: { svg: splitter_handle.svg }
+    # Icons: templates on a 16-unit canvas with 1.5-unit strokes, drawn in the foreground color.
+    icon-list-add: { svg: icons/list-add.svg }
+    icon-list-remove: { svg: icons/list-remove.svg }
+    icon-edit-delete: { svg: icons/edit-delete.svg }
+    icon-edit-find: { svg: icons/edit-find.svg }
+    icon-edit-clear: { svg: icons/edit-clear.svg }
+    icon-document-open: { svg: icons/document-open.svg }
+    icon-document-save: { svg: icons/document-save.svg }
+    icon-go-previous: { svg: icons/go-previous.svg }
+    icon-go-next: { svg: icons/go-next.svg }
+    icon-go-up: { svg: icons/go-up.svg }
+    icon-view-refresh: { svg: icons/view-refresh.svg }
+    icon-window-close: { svg: icons/window-close.svg }
     splitter_handle_column: { svg: splitter_handle_column.svg }
     focus: { svg: focus.svg, insets: 7 }
     focus_square: { svg: focus_square.svg, insets: 2 }
@@ -94,6 +107,7 @@ themes:
         group.gap: 8
         list.row_padding: [4, 8]
         splitter.width: 8
+        icon.size: 16
         spin.button_width: 16
         # The width of the inner image's edge on each side: its border, and at the bottom its shadow too. Each segment is
         # drawn over the one before it by that segment's right edge in a row, or its bottom edge in a column.
@@ -247,6 +261,22 @@ themes:
           normal: { image: arrow_small_up }
         arrow.down.small:
           normal: { image: arrow_small_down }
+
+      # Icons, named as in the freedesktop icon naming specification. They have no colors: they are drawn in the
+      # foreground color.
+      icons: &icons
+        list-add: { image: icon-list-add }
+        list-remove: { image: icon-list-remove }
+        edit-delete: { image: icon-edit-delete }
+        edit-find: { image: icon-edit-find }
+        edit-clear: { image: icon-edit-clear }
+        document-open: { image: icon-document-open }
+        document-save: { image: icon-document-save }
+        go-previous: { image: icon-go-previous }
+        go-next: { image: icon-go-next }
+        go-up: { image: icon-go-up }
+        view-refresh: { image: icon-view-refresh }
+        window-close: { image: icon-window-close }
 
   dark:
     output: ../dark/config.yaml
@@ -404,3 +434,4 @@ themes:
           normal: { image: arrow_small_up }
         arrow.down.small:
           normal: { image: arrow_small_down }
+      icons: *icons

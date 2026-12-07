@@ -1,0 +1,5 @@
+<svg width="16" height="16" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg">
+  <!-- The edit-delete icon: a trash can: a lid with a handle, and a tapering body. Strokes 1.5 units wide on a 16-unit canvas, a single shape drawn in the
+       foreground color. -->
+  <path d="M2.5,4.5 H13.5 M6,4.5 V2.75 H10 V4.5 M4,4.5 L4.75,13.25 H11.25 L12,4.5 M6.75,7 V11 M9.25,7 V11" fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

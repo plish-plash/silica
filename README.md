@@ -14,6 +14,7 @@ Run the examples with:
 cargo run -p silica-app --example gallery   # widget showcase
 cargo run -p silica-app --example text      # scroll area with long text
 cargo run -p silica-app --example list      # list views, as rows and as a grid
+cargo run -p silica-app --example icons     # the built-in icons on buttons, and a picture
 cargo run -p silica-app --example settings  # a small preferences window
 cargo run -p silica-app --example embed     # a host with its own loop and scene, embedding the GUI
 cargo run -p silica-app --example custom_widget   # how to write a widget of your own, step by step

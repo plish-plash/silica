@@ -63,6 +63,71 @@ role_type! {
     VisualRole
 }
 
+/// What an icon shows, such as opening a document. The theme gives each role an image in its atlas, drawn in the
+/// foreground color.
+///
+/// Names follow the freedesktop icon naming specification (`document-open`, `edit-delete`), so that the same names can
+/// later find icons in a Linux icon theme. A role the theme doesn't define falls back to the role named without its
+/// last dash-separated part, as the specification says: `edit-clear-all`, then `edit-clear`, then `edit`.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct IconRole(&'static str);
+
+impl IconRole {
+    /// Adds an item to a list.
+    pub const LIST_ADD: IconRole = IconRole("list-add");
+    /// Removes an item from a list.
+    pub const LIST_REMOVE: IconRole = IconRole("list-remove");
+    /// Deletes something.
+    pub const EDIT_DELETE: IconRole = IconRole("edit-delete");
+    /// Searches.
+    pub const EDIT_FIND: IconRole = IconRole("edit-find");
+    /// Clears a field.
+    pub const EDIT_CLEAR: IconRole = IconRole("edit-clear");
+    /// Opens a document.
+    pub const DOCUMENT_OPEN: IconRole = IconRole("document-open");
+    /// Saves a document.
+    pub const DOCUMENT_SAVE: IconRole = IconRole("document-save");
+    /// Goes back, or to the previous item.
+    pub const GO_PREVIOUS: IconRole = IconRole("go-previous");
+    /// Goes forward, or to the next item.
+    pub const GO_NEXT: IconRole = IconRole("go-next");
+    /// Goes up, such as to the parent folder.
+    pub const GO_UP: IconRole = IconRole("go-up");
+    /// Loads something again.
+    pub const VIEW_REFRESH: IconRole = IconRole("view-refresh");
+    /// Closes a window, tab or panel.
+    pub const WINDOW_CLOSE: IconRole = IconRole("window-close");
+    /// The icon roles every theme must define.
+    pub const BUILT_IN: &[IconRole] = &[
+        Self::LIST_ADD,
+        Self::LIST_REMOVE,
+        Self::EDIT_DELETE,
+        Self::EDIT_FIND,
+        Self::EDIT_CLEAR,
+        Self::DOCUMENT_OPEN,
+        Self::DOCUMENT_SAVE,
+        Self::GO_PREVIOUS,
+        Self::GO_NEXT,
+        Self::GO_UP,
+        Self::VIEW_REFRESH,
+        Self::WINDOW_CLOSE,
+    ];
+
+    /// An icon role named `name`, as in the freedesktop icon naming specification, such as an app's own.
+    pub const fn new(name: &'static str) -> Self {
+        IconRole(name)
+    }
+    /// The role's name.
+    pub const fn name(&self) -> &'static str {
+        self.0
+    }
+}
+impl fmt::Debug for IconRole {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "IconRole({:?})", self.0)
+    }
+}
+
 impl ColorRole {
     /// The window background. Hosts clear to it.
     pub const BACKGROUND: ColorRole = ColorRole("background");
@@ -147,6 +212,8 @@ impl MetricRole {
     pub const LIST_ROW_PADDING: MetricRole = MetricRole("list.row_padding");
     /// The thickness of a splitter's divider, which can be grabbed anywhere along it.
     pub const SPLITTER_WIDTH: MetricRole = MetricRole("splitter.width");
+    /// The size of an icon's square: icons are drawn at their own size in the middle of it.
+    pub const ICON_SIZE: MetricRole = MetricRole("icon.size");
     /// The width of the edge of a segment's inner image on each side, as side offsets: its border, and at the bottom
     /// usually its shadow too. Each segment of a segmented control after the first is drawn over the one before it by
     /// that segment's right value in a row, or its bottom value in a column, so that the edges they share are drawn
@@ -170,6 +237,7 @@ impl MetricRole {
         Self::GROUP_GAP,
         Self::LIST_ROW_PADDING,
         Self::SPLITTER_WIDTH,
+        Self::ICON_SIZE,
     ];
     /// The built-in roles whose metric is side offsets rather than one number.
     pub const BUILT_IN_SIDES: &[MetricRole] = &[

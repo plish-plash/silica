@@ -185,6 +185,7 @@ enum ButtonEvent {
 /// | [`Button::builder`] | a push button | `build(gui, on_clicked)` |
 /// | [`Button::checkbox_builder`] | a check box | `build(gui, on_toggled)` |
 /// | [`Button::content_builder`] | a push button whose content is its children | `build(gui, on_clicked)` |
+/// | [`Button::icon_builder`] | an icon-only push button | `build(gui, on_clicked)` |
 ///
 /// Something that is on or off is a check box. For one of several choices, or for several related on/off settings
 /// shown together, use a [`SegmentedControl`]; for a choice from a long list, a [`DropdownButton`].
@@ -239,6 +240,8 @@ pub struct ButtonBuilder<K> {
     enabled: bool,
     toggled: bool,
     shortcut: Option<Shortcut>,
+    /// An icon before the label, or the whole content of an icon-only button. Created by `build`.
+    icon: Option<IconRole>,
     button_kind: PhantomData<K>,
 }
 
@@ -277,6 +280,7 @@ impl<K> ButtonBuilder<K> {
             toggled: false,
             shortcut: None,
             joined: Sides::NONE,
+            icon: None,
             button_kind: PhantomData,
         }
     }
@@ -310,8 +314,17 @@ impl<K> ButtonBuilder<K> {
         button.accessible_label = self.accessible_label;
         button.joined = self.joined;
         let widget = self.node.build_widget(gui, button);
+        if let Some(role) = self.icon {
+            let icon = Icon::builder(role).build(gui);
+            gui.add_child(widget, icon);
+            // The icon, and the label after it, are centered together.
+            gui.modify_style(widget, |style| style.main_align = Align::Center);
+        }
         if let Some(text) = self.label {
             let label = Button::create_label(gui, &text);
+            if self.icon.is_some() {
+                gui.modify_style(label, |style| style.grow = false);
+            }
             gui.add_child(widget, label);
         }
         widget
@@ -350,6 +363,11 @@ impl<K> Builder for ButtonBuilder<K> {
 impl ContainerBuilder for ButtonBuilder<ContentButton> {}
 
 impl ButtonBuilder<PushButton> {
+    /// Shows `role` before the label, centered with it. The label still names the button.
+    pub fn icon(mut self, role: IconRole) -> Self {
+        self.icon = Some(role);
+        self
+    }
     /// Creates the push button, which calls `on_clicked` each time it is activated.
     pub fn build<F>(self, gui: &mut Gui, on_clicked: F) -> WidgetId<Button>
     where
@@ -482,6 +500,15 @@ impl Button {
     /// assistive technology reads for it.
     pub fn content_builder(name: &str) -> ButtonBuilder<ContentButton> {
         ButtonBuilder::new(ButtonKind::Button, None, Some(name))
+    }
+    /// A builder for an icon-only push button showing `icon`: a square, [`MetricRole::CONTROL_HEIGHT`] on each side,
+    /// with the icon in the middle. It has no text, so `name` is what assistive technology reads for it, such as what
+    /// the button does ("Delete").
+    pub fn icon_builder(name: &str, icon: IconRole) -> ButtonBuilder<ContentButton> {
+        let mut builder = ButtonBuilder::new(ButtonKind::Button, None, Some(name))
+            .metric_style(MetricStyle::square(MetricRole::CONTROL_HEIGHT));
+        builder.icon = Some(icon);
+        builder
     }
     /// A builder for a tab with a text `label`, for a tab view.
     pub(crate) fn tab_builder(label: &str) -> ButtonBuilder<Tab> {

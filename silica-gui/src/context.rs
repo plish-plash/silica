@@ -130,6 +130,11 @@ impl<'r, 'a> DrawContext<'r, 'a> {
     pub fn draw_visual(&mut self, role: VisualRole, state: VisualState, rect: PhysicalRect) -> Rgba {
         self.renderer.draw_visual(role, state, rect)
     }
+    /// Draws the icon `role` at its own size in the middle of `rect`, in the foreground color. See
+    /// [`GuiRenderer::draw_icon`].
+    pub fn draw_icon(&mut self, role: IconRole, rect: PhysicalRect) {
+        self.renderer.draw_icon(role, rect)
+    }
     /// Draws `role` in `state` over `rect`, joined to its neighbors on the `joined` sides, and returns the foreground
     /// color for what is drawn on it. See [`GuiRenderer::draw_visual_joined`].
     pub fn draw_visual_joined(

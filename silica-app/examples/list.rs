@@ -61,16 +61,19 @@ fn build_gui(gui: &mut Gui) -> NodeId {
     });
 
     // Adding and removing go through the lists' handles.
-    let add = Button::create(gui, "Add", move |mut context| {
-        let app = context.app::<App>();
-        app.added += 1;
-        let name = format!("Planet {}", app.added);
-        let gui = context.gui();
-        let len = rows.len(gui);
-        rows.insert(gui, len, name.clone());
-        grid.insert(gui, len, name);
-    });
+    let add = Button::builder("Add")
+        .icon(IconRole::LIST_ADD)
+        .build(gui, move |mut context| {
+            let app = context.app::<App>();
+            app.added += 1;
+            let name = format!("Planet {}", app.added);
+            let gui = context.gui();
+            let len = rows.len(gui);
+            rows.insert(gui, len, name.clone());
+            grid.insert(gui, len, name);
+        });
     let remove = Button::builder("Remove Selected")
+        .icon(IconRole::EDIT_DELETE)
         .role(VisualRole::BUTTON_DELETE)
         .build(gui, move |mut context| {
             let gui = context.gui();

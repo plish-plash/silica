@@ -1,0 +1,5 @@
+<svg width="16" height="16" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg">
+  <!-- The edit-find icon: a magnifying glass. Strokes 1.5 units wide on a 16-unit canvas, a single shape drawn in the
+       foreground color. -->
+  <path d="M10.25,10.25 L13.5,13.5 M11.25,7 A4.25,4.25 0 1 1 2.75,7 A4.25,4.25 0 1 1 11.25,7 Z" fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

@@ -16,7 +16,7 @@ Keep this file in sync with the config structs in `silica-theme/src/lib.rs`.
 
 ## Top-level keys
 
-All keys are required, except `font_files` and `system_fonts`, of which a theme needs at least one.
+All keys are required, except `font_files` and `system_fonts`, of which a theme needs at least one, and `icons`, which a theme needs if it is to have the built-in icons.
 
 | Key | Type | Used for |
 |---|---|---|
@@ -31,6 +31,7 @@ All keys are required, except `font_files` and `system_fonts`, of which a theme 
 | `surfaces` | map of role names to [surfaces](#surface) | The surface roles. |
 | `states` | [state rules](#state-rules) | How the looks of states that visuals don't define are derived. |
 | `visuals` | map of role names to [visuals](#visual) | The visual roles. |
+| `icons` | map of icon names to [icons](#icon) | The icon roles, named as in the freedesktop icon naming specification. |
 
 ## Fonts
 
@@ -76,6 +77,7 @@ A theme must define these roles, or roles they fall back to. Apps can use roles 
 | `group.gap` | The space between the widgets in a group box. |
 | `list.row_padding` | Side offsets: the space between a list view's row (or grid cell) and its content. |
 | `splitter.width` | The thickness of a splitter's divider, which can be grabbed anywhere along it. Its line is a `separator.width` thick, in the `separator` color. |
+| `icon.size` | The size of an icon's square. Icons are drawn at their size in the atlas, in the middle of it. |
 | `separator.width` | The thickness of a separator. |
 
 All metrics except `button.padding`, `field.padding`, `segment.overlap` and `list.row_padding` must be one number. Minimum sizes are a floor: an app can make a widget larger, but not smaller.
@@ -195,6 +197,22 @@ How a visual looks in one state: an image from the atlas, or a solid color.
 | `colors` | [part colors](#part-colors), optional | The colors of the image's parts. Without them, every part is drawn in the foreground color, which is how icons follow the text color. |
 | `color` | [color](#color) | Instead of `rect`, `insets` and `colors`: a solid color over the whole area. |
 | `foreground` | [color](#color), optional | The color of text and icons drawn on it, such as a button's label. Without it, they keep the foreground color. |
+
+## Icon
+
+A template image in the atlas, drawn at its own size in the middle of an icon's square, every part in the foreground color where it is drawn (the theme's foreground, or a button's, dimmed when the button is disabled). Icon names follow the [freedesktop icon naming specification](https://specifications.freedesktop.org/icon-naming-spec/latest/), and an icon the theme doesn't have falls back to the name without its last dash-separated part: `edit-clear-all`, then `edit-clear`, then `edit`.
+
+```yaml
+icons:
+  document-open:
+    rect: { min: [0, 204], max: [32, 236] }
+```
+
+| Key | Type | Used for |
+|---|---|---|
+| `rect` | [rectangle](#rectangle) | The image, a [template](#templates) in the atlas. The built-in themes draw icons on a 16-unit canvas with 1.5-unit strokes. |
+
+Every theme must have these icons, or icons they fall back to: `list-add`, `list-remove`, `edit-delete`, `edit-find`, `edit-clear`, `document-open`, `document-save`, `go-previous`, `go-next`, `go-up`, `view-refresh` and `window-close`.
 
 ## State rules
 

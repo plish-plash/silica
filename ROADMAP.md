@@ -356,7 +356,8 @@ The tasks are grouped in the order they will be done, about one commit per group
   `ListView::builder(name, build_row)` (single selection) and `multiple_builder` (Ctrl/Command+click, Shift+click, Shift and Ctrl with the arrow keys, Space, Ctrl+A); the list owns its `Vec<T>`, builds each item's content with `build_row`, and its handle has `set_items`, `insert`, `remove` and `set_item`, which keep the selection on the same items. `ListLayout::Rows` or `ListLayout::Grid`, for which `silica-layout`'s grid gained `Columns::Fill` (as many equal columns as fit, worked out from the width), replacing `Grid(usize)` with `Grid(Columns)`. Home, End, Page Up and Page Down, and Enter or a double-click to activate (`on_activated`); the list scrolls to the current item. Rows are drawn as the new `list.row` visual, padded by `list.row_padding`. Assistive technology sees a list box with options named by their labels. The new `list` example shows both layouts. Hosts report the modifier keys held with the new `InputEvent::ModifiersChanged` (`silica_app::input_events` converts winit's), so a modifier applies to pointer events only while it is held; before, `Gui` only learned modifiers from key events, and winit reports a modifier key's release before the change, so Shift and Ctrl stuck until the next key. The current row's outline is `focus.square`, which now draws its ring at the edge of something square with no border of its own (a list row, or a scroll area inside its panel); text fields and spin boxes use the new `focus.square.field`, inside the field's frame.
 - [x] Splitter.
   `Splitter::builder(name, first, second)`, side by side or `vertical`, with an optional `position` (the first pane's size in logical pixels, so it keeps its size when the splitter is resized; otherwise its natural size) and `on_moved` (at the end of a drag, or after each key). The divider is a line in the `separator` color with the new `splitter.handle` (or `splitter.handle.column`) in its middle, `splitter.width` thick and grabbed anywhere along it, with a resize cursor. It is focusable: the arrow keys along its axis move it by `Splitter::KEY_STEP`, Home and End to either end. Assistive technology sees a splitter with its position. The `list` example puts its lists in a splitter.
-- [ ] Image / icon widget.
+- [x] Image / icon widget.
+  Two widgets, since chrome and content differ: `Icon::builder(IconRole)`, a symbolic icon from the theme drawn in the foreground color (so it dims on a disabled button) in an `icon.size` square, and decorative; and `Picture::builder(image, alt_text)` (or `decorative_builder`), an `Image` that is content, drawn with its own colors at its natural size (a pixel to a logical pixel), shrinking to fit with its proportions, uploaded to its own texture with the new `GuiRenderer::upload_image`. `IconRole` is a new kind of role, named as in the freedesktop icon naming specification and falling back along dashes (`edit-clear-all` → `edit-clear`); themes have an `icons:` section, and the built-in ones a starter set of twelve on a 16-unit canvas with 1.5-unit strokes. `RoleSet` gained `icons`. Buttons show icons with `Button::icon_builder(name, icon)` (icon-only, square, named) and `.icon(role)` on push buttons. The new `icons` example shows them all. App icons are `Picture`s for now; symbolic icons of an app's own come with Phase 8's icon themes.
 
 ---
 
@@ -384,6 +385,7 @@ Everything here is behind the `system` feature of `silica-theme` (see ARCHITECTU
 - [ ] A per-user setting, shared by all silica apps, for the chosen theme, and a way to change it (a small settings app or a command-line tool). Apps switch at runtime when it changes.
 - [ ] Desktop preferences from the XDG desktop portal (color scheme, accent color, contrast), applied on top of the system theme and followed at runtime.
 - [ ] Use the desktop's configured UI font (through fontconfig) when the system theme asks for the system font.
+- [ ] Icons from the user's icon theme (the freedesktop icon theme specification), looked up by the same `IconRole` names, with the theme's own icons as the fallback. This needs icons loaded at runtime into a texture of their own, apart from the theme's atlas, and rasterizing SVG icons. The same mechanism can give apps symbolic icons of their own.
 - [ ] Theme authoring guide, and a tool that checks a theme defines every built-in role, so theme authors find mistakes before users do.
 
 ---
@@ -393,6 +395,7 @@ Everything here is behind the `system` feature of `silica-theme` (see ARCHITECTU
 To be fixed later; not tied to a phase.
 
 - [ ] A vertical slider has 0 at the top, but the Down arrow lowers its value, so the handle moves up. Down and Page Down should move the handle down.
+- [ ] The handle of a splitter whose panes are stacked (`splitter.handle.column`) sits 1 pixel above the divider's line. Visuals without insets are centered as a whole image, including the shadow row below the outline, so the outline is off center by the shadow; making the image taller doesn't help. Center on the outline instead, for example by offsetting such visuals by their shadow.
 
 ## Future work
 

@@ -192,6 +192,15 @@ struct ThemeConfig {
     surfaces: HashMap<String, LookConfig>,
     states: StateRules,
     visuals: HashMap<String, VisualConfig>,
+    #[serde(default)]
+    icons: HashMap<String, IconConfig>,
+}
+
+/// An icon in `config.yaml`: a template image in the atlas, drawn in the foreground color.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct IconConfig {
+    rect: AtlasRect,
 }
 
 /// A theme: colors and visuals for roles, the atlas their images come from, and fonts.
@@ -214,6 +223,7 @@ pub struct Theme {
     surfaces: HashMap<String, Look>,
     states: StateRules,
     visuals: HashMap<String, Visual>,
+    icons: HashMap<String, AtlasRect>,
 }
 
 /// The fonts of the built-in themes, Inter in two weights, embedded once for both.
@@ -227,6 +237,12 @@ const BUILT_IN_ATLAS: &[u8] = include_bytes!("../themes/atlas.png");
 /// `name`, then each shorter name made by removing its last dot-separated part: `a.b.c`, `a.b`, `a`.
 fn fallbacks(name: &str) -> impl Iterator<Item = &str> {
     std::iter::successors(Some(name), |name| name.rsplit_once('.').map(|(rest, _)| rest))
+}
+
+/// An icon's `name`, then each shorter name made by removing its last dash-separated part, as the freedesktop icon
+/// naming specification falls back: `edit-clear-all`, `edit-clear`, `edit`.
+fn icon_fallbacks(name: &str) -> impl Iterator<Item = &str> {
+    std::iter::successors(Some(name), |name| name.rsplit_once('-').map(|(rest, _)| rest))
 }
 
 impl Theme {
@@ -344,6 +360,7 @@ impl Theme {
             surfaces,
             states: config.states,
             visuals,
+            icons: config.icons.into_iter().map(|(name, icon)| (name, icon.rect)).collect(),
         };
         theme.check().map_err(|message| invalid(asset_source, message))?;
         Ok(theme)
@@ -434,6 +451,20 @@ impl Theme {
                 return Err(format!("the surface {} is missing", role.name()));
             }
         }
+        for role in IconRole::BUILT_IN {
+            if self.icon(*role).is_none() {
+                return Err(format!("the icon {} is missing", role.name()));
+            }
+        }
+        let bounds = AtlasRect::from_size(self.atlas.size());
+        for (name, rect) in &self.icons {
+            if rect.is_empty() || !bounds.contains_box(rect) {
+                return Err(format!(
+                    "icon {name}: rect {rect:?} is empty or outside the {:?} atlas",
+                    self.atlas.size()
+                ));
+            }
+        }
         for (name, visual) in &self.visuals {
             for look in visual.looks.iter().flatten() {
                 self.check_look(look)
@@ -522,6 +553,11 @@ impl Theme {
     pub fn metric_sides(&self, role: MetricRole) -> Option<Metric> {
         fallbacks(role.name()).find_map(|name| self.metrics.get(name).copied())
     }
+    /// The atlas image for `role`, falling back along its dash-separated name, or `None` if neither it nor any role it
+    /// falls back to is defined. Every built-in icon is defined. Icons are templates, drawn in the foreground color.
+    pub fn icon(&self, role: IconRole) -> Option<AtlasRect> {
+        icon_fallbacks(role.name()).find_map(|name| self.icons.get(name).copied())
+    }
     /// The look for `role`, falling back along its name, or `None` if neither it nor any role it falls back to is
     /// defined. Every built-in role is defined.
     pub fn surface(&self, role: SurfaceRole) -> Option<&Look> {
@@ -594,6 +630,8 @@ pub struct RoleSet {
     pub surfaces: &'static [SurfaceRole],
     /// The visual roles.
     pub visuals: &'static [VisualRole],
+    /// The icon roles.
+    pub icons: &'static [IconRole],
 }
 
 impl RoleSet {
@@ -604,6 +642,7 @@ impl RoleSet {
         metrics: &[],
         surfaces: &[],
         visuals: &[],
+        icons: &[],
     };
 }
 
@@ -656,6 +695,9 @@ impl Theme {
         }
         for role in roles.visuals {
             check("visual", role.name(), self.visual(*role).is_some());
+        }
+        for role in roles.icons {
+            check("icon", role.name(), self.icon(*role).is_some());
         }
         if missing.is_empty() {
             Ok(())
@@ -850,6 +892,21 @@ mod tests {
             theme.visual(VisualRole::BUTTON)
         );
         assert_eq!(fallbacks("a.b.c").collect::<Vec<_>>(), ["a.b.c", "a.b", "a"]);
+    }
+
+    #[test]
+    fn icons_fall_back_along_dashes() {
+        let theme = Theme::light();
+        assert!(theme.icon(IconRole::EDIT_CLEAR).is_some());
+        assert_eq!(
+            theme.icon(IconRole::new("edit-clear-all")),
+            theme.icon(IconRole::EDIT_CLEAR)
+        );
+        assert_eq!(theme.icon(IconRole::new("no-such-icon")), None);
+        assert_eq!(
+            icon_fallbacks("edit-clear-all").collect::<Vec<_>>(),
+            ["edit-clear-all", "edit-clear", "edit"]
+        );
     }
 
     #[test]

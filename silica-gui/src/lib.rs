@@ -121,13 +121,16 @@ use std::{any::Any, marker::PhantomData, rc::Rc};
 
 /// The text library used by [`Label`], re-exported for font and text attributes.
 pub use glyphon;
+/// A decoded image, such as what a [`Picture`] shows.
+pub use silica_asset::Image;
 pub use silica_color::*;
 pub use silica_layout::*;
 /// Theme data, re-exported for its value types, such as [`Look`](silica_theme::Look).
 pub use silica_theme;
 pub use silica_theme::{
-    ColorRole, Extension, ExtensionError, Font, FontRole, FontSystem, Interaction, Metric, MetricRole, MissingRoles,
-    PartColors, RoleSet, SurfaceRole, SystemFonts, Theme, Themes, Variant, VariantMismatch, VisualRole, VisualState,
+    ColorRole, Extension, ExtensionError, Font, FontRole, FontSystem, IconRole, Interaction, Metric, MetricRole,
+    MissingRoles, PartColors, RoleSet, SurfaceRole, SystemFonts, Theme, Themes, Variant, VariantMismatch, VisualRole,
+    VisualState,
 };
 pub use silica_wgpu::draw::Sides;
 use silica_wgpu::{Gpu, Texture, wgpu};
