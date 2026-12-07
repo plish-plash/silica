@@ -4,6 +4,7 @@ mod accessibility;
 mod events;
 mod focus;
 mod input;
+mod progress;
 mod scroll;
 mod spin;
 mod text;

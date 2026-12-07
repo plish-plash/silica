@@ -98,10 +98,12 @@ All metrics except `button.padding`, `field.padding` and `segment.overlap` must 
 | `arrow.down` | The arrow at the right of a dropdown button, at its size in the atlas, centered. |
 | `arrow.up.small`, `arrow.down.small` | The arrows on a spin box's up and down buttons, which are half a control tall, at their size in the atlas, centered. |
 | `track` | The track of a slider or scrollbar, behind the handle, over the whole slider. |
+| `track.progress` | The background of a progress bar, over the whole bar. Falls back to `track`. |
+| `progress` | The bar of a progress bar, over its track from the start, as long as the progress, but at least as long as it is tall. Flat, since it isn't something to press. |
 | `focus` | The focus indicator of widgets with rounded corners, drawn over the focused widget's border box. |
 | `focus.square` | The focus indicator of widgets with square corners, such as text fields. Falls back to `focus`. |
 
-Of these, `button`, `checkmark`, `arrow.down`, `arrow.up.small`, `arrow.down.small`, `track` and `focus` must be defined; the others fall back to them.
+Of these, `button`, `checkmark`, `arrow.down`, `arrow.up.small`, `arrow.down.small`, `track`, `progress` and `focus` must be defined; the others fall back to them.
 
 ## Metric
 

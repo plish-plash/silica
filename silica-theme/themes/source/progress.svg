@@ -1,0 +1,7 @@
+<svg width="16" height="16" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg">
+  <!-- The bar of a progress bar: a flat outlined rectangle with the corners of track.svg, drawn over the track from its
+       start. Flat, with no highlight or shadow, since it isn't something to press. Used as a nine-slice with insets of
+       7. The colors only make the file readable; the theme's colors replace them. -->
+  <rect id="border" width="16" height="16" rx="6" fill="#2a5d9f"/>
+  <rect id="fill" x="1" y="1" width="14" height="14" rx="5" fill="#3f86d8"/>
+</svg>

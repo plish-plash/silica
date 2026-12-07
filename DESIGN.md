@@ -110,7 +110,7 @@ Depth is a convention for how the edges of things are drawn. It suggests a sligh
 | Level | Edges | Used for |
 |---|---|---|
 | Raised | A light top edge and a dark bottom edge. | Buttons and other controls, slider and scrollbar handles, tabs, panels, popups and menus. |
-| Flat | No relief. | The window background, labels, separators, disabled controls, flat interactive items such as list rows and menu items. |
+| Flat | No relief. | The window background, labels, separators, disabled controls, flat interactive items such as list rows and menu items, and the bar of a progress bar. |
 | Inset | A dark top edge and a light bottom edge. | Text fields, the tracks of sliders and scrollbars, and a pressed control. |
 
 - **Light comes from straight above,** so only the top and bottom edges differ. The light and dark edges are a guideline, not a rule: on a dark background a shadow barely shows, so a dark theme may show depth mostly with highlights.

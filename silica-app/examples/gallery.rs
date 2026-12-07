@@ -1,5 +1,6 @@
 //! A showcase of every built-in widget: push, confirm and delete buttons, text fields, a spin box, a dropdown,
-//! segmented controls, tabs, a check box and a slider. Each one reports what happened in the label at the top.
+//! segmented controls, a progress bar, tabs, a check box and a slider. Each one reports what happened in the label at
+//! the top.
 //!
 //! Run it with:
 //!
@@ -25,6 +26,8 @@ enum DropdownOptions {
 fn build_gui(gui: &mut Gui) -> NodeId {
     // Handlers capture this `WidgetId` (it is `Copy`) and change the label through the `Gui` they are given.
     let label = Label::builder("Hello, World!").font(FontRole::TITLE).build(gui);
+    // A progress bar, which the slider in the tabs below moves. In the column, it stretches to the full width.
+    let progress = ProgressBar::builder("Progress").value(0.3).build(gui);
     Gui::node_builder()
         .modify_style(|style| {
             style.direction = Direction::Column;
@@ -159,6 +162,7 @@ fn build_gui(gui: &mut Gui) -> NodeId {
                 )
                 .build(gui),
         )
+        .child(progress)
         // A tab bar always comes with its panel, which holds the content. Here all four tabs share it, and the handler
         // is told which tab is selected; the `settings` example gives each tab its own page instead.
         .child({
@@ -178,7 +182,9 @@ fn build_gui(gui: &mut Gui) -> NodeId {
                 .child(Slider::builder("Slider").modify_style(|style| style.grow = true).build(
                     gui,
                     move |mut context, value| {
-                        label.set_text(context.gui(), &format!("Moved Slider {}", value));
+                        let gui = context.gui();
+                        label.set_text(gui, &format!("Moved Slider {}", value));
+                        progress.set_value(gui, value);
                     },
                 ))
                 .build(gui);

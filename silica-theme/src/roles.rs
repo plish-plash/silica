@@ -224,6 +224,10 @@ impl VisualRole {
     pub const ARROW_DOWN_SMALL: VisualRole = VisualRole("arrow.down.small");
     /// The track a slider or scrollbar handle moves along, drawn behind the handle over the whole slider.
     pub const TRACK: VisualRole = VisualRole("track");
+    /// The background of a progress bar, over the whole bar. Falls back to [`TRACK`](Self::TRACK).
+    pub const TRACK_PROGRESS: VisualRole = VisualRole("track.progress");
+    /// The bar of a progress bar, drawn over its track from the start, as long as the progress.
+    pub const PROGRESS: VisualRole = VisualRole("progress");
     /// The focus indicator of a widget with rounded corners, such as a button: drawn over it after keyboard
     /// navigation.
     pub const FOCUS: VisualRole = VisualRole("focus");
@@ -238,6 +242,7 @@ impl VisualRole {
         Self::ARROW_UP_SMALL,
         Self::ARROW_DOWN_SMALL,
         Self::TRACK,
+        Self::PROGRESS,
         Self::FOCUS,
     ];
 }

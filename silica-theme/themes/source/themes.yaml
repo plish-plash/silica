@@ -28,6 +28,7 @@ atlas:
     button_inner: { svg: button_inner.svg, insets: 7 }
     button_inner_inset: { svg: button_inner_inset.svg, insets: 7 }
     track: { svg: track.svg, insets: 7 }
+    progress: { svg: progress.svg, insets: 7 }
     focus: { svg: focus.svg, insets: 7 }
     focus_square: { svg: focus_square.svg, insets: [4, 3, 3, 3] }
 
@@ -190,6 +191,11 @@ themes:
           normal:
             image: track
             colors: { fill: gray 0.92 }
+        # The bar of a progress bar, over the track: flat and outlined, in the default button's fill and border.
+        progress:
+          normal:
+            image: progress
+            colors: { fill: blue 0.88, border: blue 0.58 }
         focus:
           normal:
             image: focus
@@ -317,6 +323,11 @@ themes:
           normal:
             image: track
             colors: { fill: gray 0.28 }
+        # The bar of a progress bar, over the track: flat and outlined, in the default button's fill and border.
+        progress:
+          normal:
+            image: progress
+            colors: { fill: blue 0.32, border: blue 0.57 }
         focus:
           normal:
             image: focus
