@@ -178,6 +178,12 @@ impl EventExecutor {
             (handler.0)(context, ());
         }));
     }
+    /// Queues opening `owner`'s context menu at `at`, after the events queued before it, so that what a press selected
+    /// is selected first.
+    pub(crate) fn queue_context_menu(&mut self, owner: NodeId, at: crate::context_menu::ContextMenuAt) {
+        self.events
+            .push(Box::new(move |gui, _, _| gui.open_context_menu(owner, at)));
+    }
     /// Queues `event` with `param`, raised by `widget`.
     pub fn queue_from<P: 'static, W: Widget>(&mut self, widget: WidgetId<W>, event: &EventFn<P, W>, param: P) {
         self.push(widget.into(), event, param);

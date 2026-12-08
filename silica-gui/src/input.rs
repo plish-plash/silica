@@ -6,7 +6,7 @@ use euclid::Vector2D;
 use slotmap::{SecondaryMap, SlotMap};
 use web_time::Instant;
 
-use crate::{popup::PopupState, render::ScrollRegion, *};
+use crate::{context_menu::ContextMenuAt, popup::PopupState, render::ScrollRegion, *};
 
 /// A host keyboard event, as seen by silica: a key going down, repeating while held, or going up. The text a key
 /// types is a separate event, [`InputEvent::Text`].
@@ -611,6 +611,10 @@ impl Gui {
             focus_chain = focus_within.clone();
         }
         let focus_takes_text = self.focused.is_some_and(|id| self.takes_text(id));
+        // The focused widget, and the node whose context menu the Menu key would open for it.
+        let focus_context_menu = self
+            .focused
+            .and_then(|focused| Some((self.context_menu_owner(focused)?, focused)));
         let mut dispatch = Dispatch {
             nodes: &mut self.nodes,
             theme: &self.theme,
@@ -680,6 +684,24 @@ impl Gui {
             dispatch.input.blocked = true;
             handled = true;
         }
+        // The Menu key or Shift+F10 opens the context menu of the focused widget or the nearest ancestor with one,
+        // below its current item.
+        if let InputKind::Key(key) = &kind
+            && !handled
+            && !typing
+            && modal.is_none()
+            && key.pressed
+            && !key.repeat
+            && (key.key == Key::ContextMenu && key.modifiers == Modifiers::NONE
+                || key.key == Key::F10 && key.modifiers == Modifiers::SHIFT)
+            && let Some((owner, focused)) = focus_context_menu
+        {
+            dispatch
+                .executor
+                .queue_context_menu(owner, ContextMenuAt::Node(focused));
+            dispatch.input.blocked = true;
+            handled = true;
+        }
         if !kind.is_text() && !typing {
             for (node, region, pending, is_modal) in popups {
                 if !pending {
@@ -707,6 +729,24 @@ impl Gui {
 
         if kind.is_pointer() {
             self.cursor = cursor.unwrap_or_default();
+        }
+        // A press of the secondary button opens the context menu of what it hit, or its nearest ancestor with one, at
+        // the pointer, after the widgets' own events for the press (a list selects the row first).
+        if matches!(
+            kind,
+            InputKind::PointerDown {
+                button: PointerButton::Secondary,
+                ..
+            }
+        ) && modal.is_none()
+            && captured.is_none()
+            && let Some(owner) = hit.and_then(|id| self.context_menu_owner(id))
+        {
+            let surface = self.pointer_surface;
+            let point = self.pointer - self.surface_origin(surface);
+            let at = ContextMenuAt::Rect(surface, PhysicalRect::new(point, PhysicalSize::new(1, 1)));
+            executor.queue_context_menu(owner, at);
+            handled = true;
         }
         if captured.is_some() && kind.is_primary_up() {
             self.captured = None;

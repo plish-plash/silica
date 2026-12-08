@@ -130,6 +130,7 @@ pub mod accessibility;
 mod clipboard;
 mod command;
 mod context;
+mod context_menu;
 mod events;
 mod glyph;
 mod glyph_atlas;
@@ -264,6 +265,8 @@ pub struct Gui {
     metric_styles: SecondaryMap<NodeId, MetricStyle>,
     /// The name of each node that has one of its own, which assistive technology reads.
     names: SecondaryMap<NodeId, String>,
+    /// The commands of each node's context menu.
+    context_menus: SecondaryMap<NodeId, Vec<CommandId>>,
     /// The nodes disabled themselves. Their descendants are disabled too.
     disabled: SecondaryMap<NodeId, ()>,
     /// The button Enter triggers, if any.
@@ -327,6 +330,7 @@ impl Gui {
             surfaces: SecondaryMap::new(),
             metric_styles: SecondaryMap::new(),
             names: SecondaryMap::new(),
+            context_menus: SecondaryMap::new(),
             disabled: SecondaryMap::new(),
             default_button: None,
             labelled_by: SecondaryMap::new(),
@@ -446,6 +450,7 @@ impl Gui {
         self.surfaces.clear();
         self.metric_styles.clear();
         self.names.clear();
+        self.context_menus.clear();
         self.disabled.clear();
         self.default_button = None;
         self.labelled_by.clear();

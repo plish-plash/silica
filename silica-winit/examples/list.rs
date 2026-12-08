@@ -13,7 +13,8 @@
 //! - lay out a list as a grid, which fits as many items to a row as the width allows (resize the window);
 //! - change the items through the list's handle, which keeps the selection on the same items;
 //! - put an app-wide command in the app action bar, and commands on the selected items in the list's selection action
-//!   bar, shown while something is selected;
+//!   bar, enabled while something is selected, which are also the list's context menu (right-click a row, or press the
+//!   Menu key or Shift+F10);
 //! - activate an item with a double-click or Enter;
 //! - share the space between two panes with a splitter.
 
@@ -79,7 +80,7 @@ fn build_gui(gui: &mut Gui) -> NodeId {
         });
     gui.set_app_actions([add]);
     // Removing acts on the selected items, so it goes in the list's selection action bar, above the list, which
-    // enables it only while something is selected.
+    // enables it only while something is selected. The list's context menu offers it too.
     let remove = Command::builder("Remove")
         .icon(IconRole::EDIT_DELETE)
         .shortcut(Shortcut::new(Modifiers::NONE, Key::Delete))

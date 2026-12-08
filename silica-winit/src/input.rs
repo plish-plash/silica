@@ -68,6 +68,7 @@ fn named_key(key: NamedKey) -> Option<SilicaKey> {
         NamedKey::Backspace => K::Backspace,
         NamedKey::Delete => K::Delete,
         NamedKey::Insert => K::Insert,
+        NamedKey::ContextMenu => K::ContextMenu,
         NamedKey::Home => K::Home,
         NamedKey::End => K::End,
         NamedKey::PageUp => K::PageUp,

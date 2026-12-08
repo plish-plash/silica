@@ -24,7 +24,7 @@ cargo run -p silica-winit --example messages  # an app with messages from anothe
 On Linux, the native Wayland backend has examples of its own:
 
 ```sh
-cargo run -p silica-wayland --example windows # several windows, a dropdown list past the window, a modal dialog
+cargo run -p silica-wayland --example windows # several windows, a dropdown list past the window, a context menu, a modal dialog
 cargo run -p silica-wayland --example panel   # a layer-shell panel on each output, with a notification bubble
 ```
 

@@ -81,6 +81,7 @@ fn named_key(keysym: Keysym) -> Option<Key> {
         Keysym::BackSpace => Key::Backspace,
         Keysym::Delete | Keysym::KP_Delete => Key::Delete,
         Keysym::Insert | Keysym::KP_Insert => Key::Insert,
+        Keysym::Menu => Key::ContextMenu,
         Keysym::Home | Keysym::KP_Home => Key::Home,
         Keysym::End | Keysym::KP_End => Key::End,
         Keysym::Page_Up | Keysym::KP_Page_Up => Key::PageUp,

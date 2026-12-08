@@ -141,8 +141,9 @@ pub(crate) enum PopupState {
 #[derive(Debug, Clone, Copy)]
 enum Anchor {
     Node(NodeId, PopupSide),
-    /// The pointer when the popup opened, on this surface, in its coordinates.
-    Point(Option<NodeId>, PhysicalPoint),
+    /// A rectangle on this surface, in its coordinates, which the popup opens below: the pointer when it opened (a
+    /// rectangle of one pixel), or the part of a widget a context menu belongs to.
+    Rect(Option<NodeId>, PhysicalRect),
 }
 
 /// A node shown above the tree.
@@ -183,21 +184,35 @@ impl Gui {
     /// Does nothing if the node has been deleted or is already a popup, or if the anchor node has been deleted or isn't
     /// shown.
     pub fn add_popup(&mut self, popup: impl Into<NodeId>, anchor: PopupAnchor, modal: bool) {
-        let node = popup.into();
-        if !self.nodes.contains_key(node) || self.popup_index(node).is_some() {
-            return;
-        }
         let anchor = match anchor {
             PopupAnchor::Below(id) => Anchor::Node(id, PopupSide::Below),
             PopupAnchor::Beside(id) => Anchor::Node(id, PopupSide::Beside),
             PopupAnchor::Pointer => {
                 let surface = self.pointer_surface;
-                Anchor::Point(surface, self.pointer - self.surface_origin(surface))
+                let point = self.pointer - self.surface_origin(surface);
+                Anchor::Rect(surface, PhysicalRect::new(point, PhysicalSize::new(1, 1)))
             }
         };
+        self.add_popup_anchored(popup.into(), anchor, modal);
+    }
+    /// Shows `popup` below `rect`, on `surface` (the root's, or a popup's own) and in its coordinates, as
+    /// [`add_popup`](Self::add_popup) does.
+    pub(crate) fn add_popup_below(
+        &mut self,
+        popup: impl Into<NodeId>,
+        surface: Option<NodeId>,
+        rect: PhysicalRect,
+        modal: bool,
+    ) {
+        self.add_popup_anchored(popup.into(), Anchor::Rect(surface, rect), modal);
+    }
+    fn add_popup_anchored(&mut self, node: NodeId, anchor: Anchor, modal: bool) {
+        if !self.nodes.contains_key(node) || self.popup_index(node).is_some() {
+            return;
+        }
         let owner = match anchor {
             Anchor::Node(id, _) => Some(self.top_of(id)).filter(|top| self.popup_index(*top).is_some()),
-            Anchor::Point(surface, _) => surface,
+            Anchor::Rect(surface, _) => surface,
         };
         let inline = !self.popup_surfaces;
         let Some(placement) = self.measure_popup(node, anchor, inline, self.popups.len(), None) else {
@@ -355,6 +370,18 @@ impl Gui {
         }
     }
 
+    /// Where the part of `id` that it reveals is ([`Widget::reveal_rect`], such as a list's current row), for a popup
+    /// opened from it now: its surface, and the rectangle in the surface's coordinates. `None` if it isn't shown.
+    pub(crate) fn reveal_anchor(&self, id: NodeId) -> Option<(Option<NodeId>, PhysicalRect)> {
+        let (surface, border) = self.anchor_rect(id, self.popups.len())?;
+        let node = &self.nodes[id];
+        let Some(widget) = node.widget.as_ref() else {
+            return Some((surface, border));
+        };
+        // The reveal rectangle is in the node's layout coordinates, as its border box is.
+        let offset = border.origin - node.area.border_rect().origin;
+        Some((surface, widget.reveal_rect(&node.area).translate(offset)))
+    }
     /// Where the anchor node `id` of the popup at `index` is: its surface, and its border box in the surface's
     /// coordinates. `None` if it isn't shown, or is in that popup or a later one.
     fn anchor_rect(&self, id: NodeId, index: usize) -> Option<(Option<NodeId>, PhysicalRect)> {
@@ -386,11 +413,7 @@ impl Gui {
                 Some((parent, rect)) => (parent, rect, side),
                 None => prev.map(|prev| (prev.parent, prev.anchor_rect, prev.side))?,
             },
-            Anchor::Point(surface, point) => (
-                surface,
-                PhysicalRect::new(point, PhysicalSize::new(1, 1)),
-                PopupSide::Below,
-            ),
+            Anchor::Rect(surface, rect) => (surface, rect, PopupSide::Below),
         };
         let limit = if inline {
             self.surface_bounds(parent).size.into()

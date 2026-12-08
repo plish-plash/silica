@@ -1,10 +1,13 @@
 //! An app with several windows on `silica-wayland`: a long dropdown list that extends past its window, a text field
-//! whose title goes to the window manager, windows that open more windows, and a modal dialog that blocks the window it
-//! belongs to and grows when it shows its details.
+//! whose title goes to the window manager, windows that open more windows, a list of files with a context menu, and a
+//! modal dialog that blocks the window it belongs to and grows when it shows its details.
 //!
 //! - Event handlers can't open windows, so they send the app messages, which `App::message` acts on through the
 //!   `AppContext`.
 //! - New Window (Ctrl+N) is a command in the app action bar, in the title bar or along the top of the window.
+//! - Delete… (Delete) is a selection action of the file list, above it, and the list's context menu: right-click a
+//!   file, or press the Menu key or Shift+F10. Like the dropdown list, the menu can extend past the window. It asks for
+//!   confirmation in a modal dialog.
 //! - Selected text in the field is the primary selection: paste it into another app with a middle click.
 //! - Escape closes a dialog, or quits from the main window.
 //!

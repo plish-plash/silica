@@ -46,7 +46,8 @@ pub struct ListView<T, M = SingleSelection> {
     /// The node that holds the rows, inside the scroll area.
     content: NodeId,
     notify: EventFn<Notify>,
-    /// The selection action bar, and its commands, if the list has one.
+    /// The scroll area's frame around the rows, which has the selection actions as its context menu.
+    frame: NodeId,
     /// The selection action bar, if the list has one.
     selection_bar: Option<NodeId>,
     /// The commands of the selection action bar.
@@ -424,6 +425,10 @@ impl<T: 'static, M: 'static> WidgetId<ListView<T, M>> {
     /// act on nothing. They are this list's: another control or list that enables them would disagree with it. The
     /// commands of a bar this replaces are enabled again.
     ///
+    /// The same commands are the list's context menu ([`Gui::set_context_menu`]), opened over the rows: the secondary
+    /// button selects the row under the pointer first, unless it is already selected, and the Menu key or Shift+F10
+    /// opens the menu below the current row.
+    ///
     /// It is a setter rather than a builder method so that the commands' handlers can use the list's handle, which
     /// exists only once the list is built.
     ///
@@ -442,6 +447,10 @@ impl<T: 'static, M: 'static> WidgetId<ListView<T, M>> {
         }
         for command in old_commands {
             command.set_enabled(gui, true);
+        }
+        let frame = gui.get_widget(*self).map(|list| list.frame);
+        if let Some(frame) = frame {
+            gui.set_context_menu(frame, commands.iter().copied());
         }
         if commands.is_empty() {
             return;
@@ -599,6 +608,25 @@ impl Widget for ListRow {
                 if clicks >= 2 {
                     context.queue(&self.notify, Notify::Activate(self.index));
                 }
+                context.queue(&self.notify, Notify::Focus);
+                context.request_redraw();
+                InputAction::Block
+            }
+            // The secondary button, which opens the context menu, acts on the selection: a row outside it is
+            // selected alone first, and a row in it keeps the selection as it is.
+            InputKind::PointerDown {
+                button: PointerButton::Secondary,
+                ..
+            } if over => {
+                let mut state = self.state.borrow_mut();
+                if !state.selected.get(self.index).copied().unwrap_or(false) {
+                    if state.click(self.index, Modifiers::NONE) {
+                        context.queue(&self.notify, Notify::Selection);
+                    }
+                } else {
+                    state.current = Some(self.index);
+                }
+                drop(state);
                 context.queue(&self.notify, Notify::Focus);
                 context.request_redraw();
                 InputAction::Block
@@ -858,6 +886,7 @@ impl<T: 'static, M: 'static> ListViewBuilder<T, M> {
                 state: state.clone(),
                 content,
                 notify: placeholder,
+                frame: frame.into(),
                 selection_bar: None,
                 selection_actions: Vec::new(),
                 mode: PhantomData::<M>,

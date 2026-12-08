@@ -3,6 +3,7 @@
 mod accessibility;
 mod action_bar;
 mod command;
+mod context_menu;
 mod default_button;
 mod enabled;
 mod events;

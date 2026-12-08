@@ -1,7 +1,24 @@
 //! The example's app, on platforms with Wayland.
 
+use std::{cell::Cell, collections::HashMap, rc::Rc};
+
 use silica_app::{App, AppContext, MessageSender, WindowId, WindowOptions};
 use silica_gui::*;
+
+/// The files each window lists.
+const FILES: [&str; 8] = [
+    "Budget.ods",
+    "Holiday.jpg",
+    "Map.png",
+    "Notes.txt",
+    "Recipe.md",
+    "Report.pdf",
+    "Slides.odp",
+    "Song.ogg",
+];
+
+/// A window's list of files.
+type FileList = WidgetId<ListView<String, MultipleSelection>>;
 
 /// What the windows' handlers ask the app to do.
 enum Message {
@@ -9,7 +26,10 @@ enum Message {
     SetMaximized(bool),
     SetFullscreen(bool),
     NewWindow,
-    Confirm,
+    /// Asks whether to delete the files selected in a window, named here.
+    Confirm(WindowId, Vec<String>),
+    /// Deletes the files the dialog asked about.
+    DeleteFiles,
     CloseDialog,
 }
 
@@ -17,7 +37,11 @@ enum Message {
 struct Demo {
     sender: Option<MessageSender<Message>>,
     main: Option<WindowId>,
-    dialog: Option<WindowId>,
+    /// Each window's list of files. Handles hold a `Gui`'s node, so they stay in the app, and messages, which must be
+    /// `Send`, name windows instead.
+    files: HashMap<WindowId, FileList>,
+    /// The open dialog, and the window whose files it asks about.
+    dialog: Option<(WindowId, WindowId)>,
     opened: u32,
 }
 
@@ -28,7 +52,22 @@ impl Demo {
             let _ = sender.send(message);
         }
     }
-    fn main_window(gui: &mut Gui) -> NodeId {
+    /// Opens a window with [`Demo::main_window`] and keeps its list of files.
+    fn open_main_window(&mut self, context: &mut AppContext<Self>, title: &str) -> Option<WindowId> {
+        let options = WindowOptions::new(title).app_id("org.silica.Windows");
+        // The window's handlers learn its id once it is open.
+        let id = Rc::new(Cell::new(None));
+        let mut files = None;
+        let window = context.open_window(&options, |gui| {
+            let (root, list) = Demo::main_window(gui, id.clone());
+            files = Some(list);
+            root
+        })?;
+        id.set(Some(window));
+        self.files.extend(files.map(|files| (window, files)));
+        Some(window)
+    }
+    fn main_window(gui: &mut Gui, window: Rc<Cell<Option<WindowId>>>) -> (NodeId, FileList) {
         const FONTS: [&str; 24] = [
             "Andika",
             "Cantarell",
@@ -74,15 +113,48 @@ impl Demo {
             .shortcut(Shortcut::new(Modifiers::COMMAND, Key::N))
             .build(gui, |mut context| context.app::<Demo>().send(Message::NewWindow));
         gui.set_app_actions([new_window]);
-        let delete = Button::builder("Delete Everything…")
-            .role(ButtonRole::DELETE)
-            .build(gui, |mut context| context.app::<Demo>().send(Message::Confirm));
-        column(gui, &[form.into(), maximized.into(), fullscreen.into(), delete.into()])
+        let files = ListView::multiple_builder("Files", |gui, name: &String| Label::builder(name).build(gui).into())
+            .items(FILES.map(String::from))
+            .modify_style(|style| {
+                style.min_size = Size::new(0, 50);
+                style.align_self = Some(Align::Stretch);
+            })
+            .build(gui, |_, _| {});
+        // Deleting acts on the selected files, so it is a selection action, shown above the list and enabled while
+        // something is selected. The list also offers it as its context menu: right-click a file, or press the Menu key
+        // or Shift+F10.
+        let delete = Command::builder("Delete…")
+            .icon(IconRole::EDIT_DELETE)
+            .shortcut(Shortcut::new(Modifiers::NONE, Key::Delete))
+            .build(gui, move |mut context| {
+                let gui = context.gui();
+                let names = files
+                    .selected_indices(gui)
+                    .into_iter()
+                    .filter_map(|index| files.item(gui, index))
+                    .collect();
+                if let Some(window) = window.get() {
+                    context.app::<Demo>().send(Message::Confirm(window, names));
+                }
+            });
+        files.set_selection_actions(gui, [delete]);
+        let root = column(gui, &[form.into(), maximized.into(), fullscreen.into(), files.into()]);
+        (root, files)
     }
-    fn dialog_window(gui: &mut Gui) -> NodeId {
-        let question = Label::builder("Delete everything? This can't be undone.").build(gui);
+    fn dialog_window(gui: &mut Gui, names: &[String]) -> NodeId {
+        let cancel =
+            Button::builder("Cancel").build(gui, |mut context| context.app::<Demo>().send(Message::CloseDialog));
+        let delete = Button::builder("Delete")
+            .role(ButtonRole::DELETE)
+            .build(gui, |mut context| context.app::<Demo>().send(Message::DeleteFiles));
+        let buttons = row(gui, &[cancel.into(), delete.into()]);
+        if let [name] = names {
+            let question = Label::builder(&format!("Delete {name}? This can't be undone.")).build(gui);
+            return column(gui, &[question.into(), buttons]);
+        }
+        let question = Label::builder(&format!("Delete {} files? This can't be undone.", names.len())).build(gui);
         // The dialog is fitted to its content, so it grows when the details are shown and shrinks when they're hidden.
-        let details = Label::builder("Documents: 1,204 files\nPictures: 8,311 files\nMusic: 2,045 files")
+        let details = Label::builder(&names.join("\n"))
             .modify_style(|style| style.visibility = Visibility::Collapsed)
             .build(gui);
         let show_details = Button::checkbox_builder("Show details").build(gui, move |mut context, on| {
@@ -91,12 +163,6 @@ impl Demo {
                 .gui()
                 .modify_style(details, |style| style.visibility = visibility);
         });
-        let cancel =
-            Button::builder("Cancel").build(gui, |mut context| context.app::<Demo>().send(Message::CloseDialog));
-        let delete = Button::builder("Delete")
-            .role(ButtonRole::DELETE)
-            .build(gui, |mut context| context.app::<Demo>().send(Message::CloseDialog));
-        let buttons = row(gui, &[cancel.into(), delete.into()]);
         column(gui, &[question.into(), show_details.into(), details.into(), buttons])
     }
 }
@@ -127,8 +193,7 @@ impl App for Demo {
 
     fn start(&mut self, context: &mut AppContext<Self>) {
         self.sender = Some(context.sender());
-        let options = WindowOptions::new("Windows").app_id("org.silica.Windows");
-        self.main = context.open_window(&options, Demo::main_window);
+        self.main = self.open_main_window(context, "Windows");
     }
     fn message(&mut self, context: &mut AppContext<Self>, message: Message) {
         let Some(main) = self.main else {
@@ -140,21 +205,35 @@ impl App for Demo {
             Message::SetFullscreen(on) => context.set_fullscreen(main, on),
             Message::NewWindow => {
                 self.opened += 1;
-                let options = WindowOptions::new(format!("Window {}", self.opened)).app_id("org.silica.Windows");
-                if context.open_window(&options, Demo::main_window).is_none() {
+                if self
+                    .open_main_window(context, &format!("Window {}", self.opened))
+                    .is_none()
+                {
                     log::warn!("this backend has one window only");
                 }
             }
-            Message::Confirm if self.dialog.is_none() => {
-                let options = WindowOptions::new("Delete Everything")
+            Message::Confirm(window, names) if self.dialog.is_none() && !names.is_empty() => {
+                let options = WindowOptions::new("Delete Files")
                     .app_id("org.silica.Windows")
                     .resizable(false)
-                    .parent(main, true);
-                self.dialog = context.open_window(&options, Demo::dialog_window);
+                    .parent(window, true);
+                let dialog = context.open_window(&options, |gui| Demo::dialog_window(gui, &names));
+                self.dialog = dialog.map(|dialog| (dialog, window));
             }
-            Message::Confirm => {}
+            Message::Confirm(..) => {}
+            Message::DeleteFiles => {
+                // The dialog is modal, so the selection is still the one it asked about.
+                if let Some((dialog, window)) = self.dialog.take() {
+                    if let (Some(files), Some(gui)) = (self.files.get(&window), context.gui(window)) {
+                        for index in files.selected_indices(gui).into_iter().rev() {
+                            files.remove(gui, index);
+                        }
+                    }
+                    context.close_window(dialog);
+                }
+            }
             Message::CloseDialog => {
-                if let Some(dialog) = self.dialog.take() {
+                if let Some((dialog, _)) = self.dialog.take() {
                     context.close_window(dialog);
                 }
             }
@@ -164,7 +243,7 @@ impl App for Demo {
         if !key.is_first_press(Key::Escape) {
             return;
         }
-        if Some(window) == self.dialog {
+        if self.dialog.is_some_and(|(dialog, _)| dialog == window) {
             self.dialog = None;
             context.close_window(window);
         } else {
@@ -172,9 +251,10 @@ impl App for Demo {
         }
     }
     fn close_requested(&mut self, context: &mut AppContext<Self>, window: WindowId) {
-        if Some(window) == self.dialog {
+        if self.dialog.is_some_and(|(dialog, _)| dialog == window) {
             self.dialog = None;
         }
+        self.files.remove(&window);
         // Closing the main window closes the app, with the windows it opened.
         if Some(window) == self.main {
             context.exit();

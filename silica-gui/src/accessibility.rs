@@ -219,6 +219,9 @@ impl Gui {
                 nodes.push((child_id, child));
             }
         }
+        if self.context_menus.contains_key(id) && self.enabled(id) {
+            access.add_action(Action::ShowContextMenu);
+        }
         if access.is_hidden() {
             text.clear();
         } else if access.role() == Role::Label
@@ -238,7 +241,8 @@ impl Gui {
     /// Performs an action that assistive technology requested, and returns the events it raised. Run them with
     /// [`EventExecutor::execute`], as for input.
     ///
-    /// [`Focus`](Action::Focus) focuses a focusable widget; other actions go to the widget (see
+    /// [`Focus`](Action::Focus) focuses a focusable widget, and [`ShowContextMenu`](Action::ShowContextMenu) opens a
+    /// node's context menu ([`Gui::set_context_menu`]); other actions go to the widget (see
     /// [`Widget::accessibility_action`]). Requests for nodes that no longer exist, or are disabled, are ignored.
     pub fn handle_accessibility_action(&mut self, request: &ActionRequest) -> EventExecutor {
         let id = node_id(request.target_node);
@@ -248,6 +252,10 @@ impl Gui {
             // Disabled widgets offer no actions; a request may still arrive from an older tree.
         } else if request.action == Action::Focus {
             self.set_focus(id);
+        } else if request.action == Action::ShowContextMenu && self.context_menus.contains_key(id) {
+            // Below the focused item if the focus is inside the node, as from the keyboard.
+            let at = self.focused.filter(|_| focus_within).unwrap_or(id);
+            executor.queue_context_menu(id, crate::context_menu::ContextMenuAt::Node(at));
         } else if let Some(node) = self.nodes.get_mut(id)
             && let Some(widget) = node.widget.as_mut()
         {

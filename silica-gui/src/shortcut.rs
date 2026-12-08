@@ -63,6 +63,8 @@ pub enum Key {
     Backspace,
     Delete,
     Insert,
+    /// The Menu key, which opens a context menu.
+    ContextMenu,
     Home,
     End,
     PageUp,
@@ -330,6 +332,7 @@ impl Key {
             Key::Backspace => "Backspace",
             Key::Delete => "Delete",
             Key::Insert => "Insert",
+            Key::ContextMenu => "Menu",
             Key::Home => "Home",
             Key::End => "End",
             Key::PageUp => "Page Up",
