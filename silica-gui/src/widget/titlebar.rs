@@ -43,14 +43,19 @@ impl Default for WindowControls {
 /// A title that doesn't fit ends in an ellipsis: the title bar's measured width doesn't include it, so a window sized
 /// to its content isn't widened by its title.
 ///
-/// Create one with [`TitleBar::builder`]. Apps don't: the backend puts it above the app's content, and apps can't add
-/// controls to it.
+/// The app action bar goes between the title and the window controls ([`Gui::set_app_actions`]); apps can't put
+/// anything else in it.
+///
+/// Create one with [`TitleBar::builder`]. Apps don't: the backend puts it above the app's content, with a
+/// [`WindowFrame`].
 pub struct TitleBar {
     title: WidgetId<TitleText>,
     minimize: WidgetId<Button<WindowControl>>,
     maximize: WidgetId<Button<WindowControl>>,
     close: WidgetId<Button<WindowControl>>,
     maximize_icon: WidgetId<Icon>,
+    /// The app action bar, and the space after it, while there are app actions.
+    actions: Vec<NodeId>,
     /// Where the primary button was pressed, until it is released or the window starts moving.
     press: Option<PhysicalPoint>,
 }
@@ -152,6 +157,31 @@ impl WidgetId<TitleBar> {
         gui.set_name(button, name);
         icon.set_icon(gui, role);
     }
+    /// Shows the app action bar with `commands` between the title and the window controls, or none if it is empty.
+    pub(crate) fn set_actions(&self, gui: &mut Gui, commands: &[CommandId]) {
+        let Some(bar) = gui.get_widget_mut(*self) else {
+            return;
+        };
+        for node in std::mem::take(&mut bar.actions) {
+            gui.delete(node);
+        }
+        if commands.is_empty() {
+            return;
+        }
+        let actions = ActionBar::build_kind(gui, ActionBar::node_builder(), ActionBarKind::App, commands);
+        // The window controls are a group of their own.
+        let space = Gui::node_builder()
+            .metric_style(MetricStyle {
+                min_width: Some(MetricRole::SPACING_UNRELATED),
+                ..Default::default()
+            })
+            .build(gui);
+        gui.insert_child(*self, 1, actions);
+        gui.insert_child(*self, 2, space);
+        if let Some(bar) = gui.get_widget_mut(*self) {
+            bar.actions = vec![actions.into(), space];
+        }
+    }
     /// Shows only the buttons in `controls`. Does nothing if the title bar has been deleted.
     pub fn set_controls(&self, gui: &mut Gui, controls: WindowControls) {
         let Some(bar) = gui.get_widget(*self) else {
@@ -220,6 +250,7 @@ impl TitleBarBuilder {
                 maximize,
                 close,
                 maximize_icon,
+                actions: Vec::new(),
                 press: None,
             },
         );

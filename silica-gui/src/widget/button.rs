@@ -230,6 +230,8 @@ pub struct ButtonBuilder<K> {
     toggled: bool,
     /// The command a command button runs, whose name, icon and shortcut it takes when it is built.
     command: Option<CommandId>,
+    /// Whether a command button shows its command's icon alone, if it has one.
+    icon_only: bool,
     /// An icon before the label, or the whole content of an icon-only button. Created by `build`.
     icon: Option<IconRole>,
     button_kind: PhantomData<K>,
@@ -277,6 +279,7 @@ impl<K> ButtonBuilder<K> {
             role: None,
             toggled: false,
             command: None,
+            icon_only: false,
             joined: Sides::NONE,
             icon: None,
             button_kind: PhantomData,
@@ -402,6 +405,12 @@ impl ButtonBuilder<CheckBox> {
 }
 impl ButtonBuilder<CommandButton> {
     push_role!();
+    /// Shows the command's icon alone, in a [`MetricRole::CONTROL_HEIGHT`] square, if it has one, as the app action bar
+    /// does. The command's name still names it.
+    pub(crate) fn icon_only(mut self) -> Self {
+        self.icon_only = true;
+        self
+    }
     /// Creates the push button, which runs its command each time it is activated. It shows the command's name, with
     /// its icon before it if it has one, is enabled and disabled with the command, and tells assistive technology the
     /// command's shortcut. It is a push button like any other, with the same handle.
@@ -415,8 +424,13 @@ impl ButtonBuilder<CommandButton> {
             .name(gui)
             .expect("a command button's command was created in the same `Gui`")
             .to_string();
-        self.label = Some(name);
         self.icon = command.icon(gui);
+        if self.icon_only && self.icon.is_some() {
+            self.name = Some(name);
+            self.node = self.node.metric_style(MetricStyle::square(MetricRole::CONTROL_HEIGHT));
+        } else {
+            self.label = Some(name);
+        }
         let widget = self.finish(gui, Button::new(ButtonEvent::Command(command), false));
         command.add_control(gui, widget);
         widget

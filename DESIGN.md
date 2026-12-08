@@ -91,7 +91,7 @@ All sizes that apps and themes write are in units independent of the display: st
 ### 12. Actions where their objects are
 An action is offered next to what it acts on, not collected somewhere else. There is **no menu bar**.
 
-- **Actions on items** go on the items (a row's own buttons) or, for whatever is selected, in a **selection action bar** that appears with the selection, along the top of the view it belongs to, as a text editor's formatting tools sit above the text.
+- **Actions on items** go on the items (a row's own buttons) or, for whatever is selected, in a **selection action bar** along the top of the view it belongs to, as a text editor's formatting tools sit above the text. Its commands are enabled while something is selected, so the bar shows what can be done with a selection before there is one, and the view doesn't move when it changes.
 - **App-wide actions** (New, Open, Save) go in the **app action bar** in the title bar, which holds only a few: the most common actions, not every one. Space there is scarce, so its buttons may be icons alone; users can learn a few icons, though not a long toolbar of them. The command's name is still its accessible name (and its tooltip, once there are tooltips).
 - **Variations of one action** (Save, Save As, Export) share a **split button**: the button does the common one, and its arrow lists the rest. A split button isn't a container for a category of unrelated actions.
 - **Context menus** are a shortcut for the pointer and the keyboard's Menu key, never the only way to an action: what they offer is also on the item or in an action bar. Menus are one level deep, without submenus.

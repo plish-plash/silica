@@ -381,6 +381,7 @@ impl<A: App> Runtime<A> {
     fn draw_all(&mut self) {
         let state = &mut self.state;
         for index in 0..state.windows.len() {
+            state.windows[index].update_frame(&state.gpu);
             state.refit(index);
             let window = &mut state.windows[index];
             if !window.configured || window.frame_pending || !window.gui.needs_redraw() {
@@ -1217,6 +1218,7 @@ impl<A: App> Backend<A> for Wayland<A> {
         window.min_size = options.min_size.map(logical);
         window.title = options.title.clone();
         window.resizable = options.resizable;
+        window.add_frame(&options.title);
         window.update_default_size();
         window.parent = parent.is_some().then_some(options.parent).flatten();
         window.modal = window.parent.is_some() && options.modal;

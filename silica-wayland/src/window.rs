@@ -2,8 +2,8 @@
 
 use silica_app::WindowId;
 use silica_gui::{
-    Builder, ContainerBuilder, Gui, MetricRole, NodeId, PhysicalPoint, PhysicalRect, PhysicalSize, PhysicalVector,
-    Rgba, SurfaceRole, TextInput, TitleBar, WidgetId, WindowControls, render::GuiResources,
+    Gui, MetricRole, NodeId, PhysicalPoint, PhysicalRect, PhysicalSize, PhysicalVector, Rgba, TextInput,
+    WindowControls, WindowFrame, render::GuiResources,
 };
 use silica_wgpu::{Presented, SurfaceTarget, TargetSize};
 use smithay_client_toolkit::{
@@ -123,17 +123,6 @@ impl PopupSurface {
     }
 }
 
-/// The frame silica draws around an ordinary window when the compositor doesn't (client-side decorations): a
-/// [`SurfaceRole::WINDOW`] around a [`TitleBar`] and the app's content.
-pub(crate) struct Frame {
-    /// The frame's node, which is the GUI's root while the frame is shown.
-    node: NodeId,
-    pub titlebar: WidgetId<TitleBar>,
-    /// The app's root, inside the frame, and whether it grew before it was put there.
-    content: NodeId,
-    content_grew: bool,
-}
-
 /// The toplevel state from the last configure that decorations depend on.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct ToplevelState {
@@ -180,8 +169,9 @@ pub(crate) struct AppWindow {
     pub min_size: Option<(u32, u32)>,
     /// An ordinary window's title.
     pub title: String,
-    /// The frame silica draws around an ordinary window, while it does.
-    pub frame: Option<Frame>,
+    /// What silica puts around an ordinary window's content: the app action bar, and a title bar while the
+    /// compositor leaves the decorations to it. Only ordinary windows have one.
+    pub frame: Option<WindowFrame>,
     /// How much a frame adds to the content's size, in logical pixels.
     frame_size: (u32, u32),
     /// The invisible border around a frame where the pointer resizes the window, in logical pixels: zero unless the
@@ -319,14 +309,14 @@ impl AppWindow {
         let state = ToplevelState::new(configure);
         self.toplevel_state = state;
         let framed = state.client_side && !state.fullscreen;
-        let changed = framed != self.frame.is_some();
-        if framed && self.frame.is_none() {
-            self.add_frame();
-        } else if !framed && let Some(frame) = self.frame.take() {
-            self.remove_frame(frame);
+        let changed = self
+            .frame
+            .as_mut()
+            .is_some_and(|frame| frame.set_decorated(&mut self.gui, framed));
+        if changed {
+            self.frame_size = self.measure_frame();
         }
-        if let Some(frame) = &self.frame {
-            let titlebar = frame.titlebar;
+        if let Some(titlebar) = self.frame.as_ref().and_then(WindowFrame::titlebar) {
             let capabilities = configure.capabilities;
             titlebar.set_maximized(&mut self.gui, state.maximized);
             titlebar.set_controls(
@@ -349,43 +339,16 @@ impl AppWindow {
             self.update_default_size();
         }
     }
-    /// Puts the app's content in a frame with a title bar.
-    fn add_frame(&mut self) {
-        let gui = &mut self.gui;
-        let content = gui.root();
-        let content_grew = gui.get_style(content).is_some_and(|style| style.grow);
-        gui.modify_style(content, |style| style.grow = true);
-        let titlebar = TitleBar::builder(&self.title).build(gui);
-        let node = Gui::node_builder()
-            .surface(SurfaceRole::WINDOW)
-            .modify_style(|style| style.direction = silica_gui::Direction::Column)
-            .child(titlebar)
-            .child(content)
-            .build(gui);
-        gui.set_root(node);
-        self.frame = Some(Frame {
-            node,
-            titlebar,
-            content,
-            content_grew,
-        });
-        self.frame_size = self.measure_frame();
-    }
-    /// Takes the app's content out of its frame.
-    fn remove_frame(&mut self, frame: Frame) {
-        let gui = &mut self.gui;
-        gui.remove_child(frame.node, frame.content);
-        gui.modify_style(frame.content, |style| style.grow = frame.content_grew);
-        gui.set_root(frame.content);
-        gui.delete(frame.node);
-        self.frame_size = (0, 0);
-    }
-    /// How much the frame adds to the content's size, in logical pixels: the title bar and the frame's border.
-    fn measure_frame(&mut self) -> (u32, u32) {
+    /// How much the frame adds to the content's size, in logical pixels: the title bar or the app action bar, and the
+    /// frame's border. This lays the GUI out at its preferred size: reconfigure the window before drawing it.
+    pub fn measure_frame(&mut self) -> (u32, u32) {
         let Some(frame) = &self.frame else {
             return (0, 0);
         };
-        let (node, content) = (frame.node, frame.content);
+        let (node, content) = (frame.node(), frame.content());
+        if node == content {
+            return (0, 0);
+        }
         let scale = self.scale;
         // Laid out at its preferred size, where nothing overflows. The window's own size is set again before it is
         // drawn.
@@ -425,6 +388,24 @@ impl AppWindow {
         }
         if !self.sized_by_compositor {
             self.logical_size = self.default_size;
+        }
+    }
+    /// Puts an ordinary window's content in a frame, undecorated until a configure asks for client-side decorations,
+    /// showing the app's actions.
+    pub fn add_frame(&mut self, title: &str) {
+        self.frame = Some(WindowFrame::new(&mut self.gui, title));
+        self.frame_size = self.measure_frame();
+    }
+    /// Shows the app actions the GUI has now, after the app may have changed them, and takes the size the frame then
+    /// asks for.
+    pub fn update_frame(&mut self, gpu: &GpuContext) {
+        if !self.frame.as_mut().is_some_and(|frame| frame.update(&mut self.gui)) {
+            return;
+        }
+        self.frame_size = self.measure_frame();
+        self.update_default_size();
+        if self.configured {
+            self.reconfigure(gpu);
         }
     }
     /// Applies a new scale factor. An ordinary window's frame and a GUI it fits are measured again, since text doesn't
@@ -514,8 +495,8 @@ impl AppWindow {
         if let Role::Toplevel(toplevel) = &self.role {
             toplevel.set_title(title);
         }
-        if let Some(frame) = &self.frame {
-            frame.titlebar.set_title(&mut self.gui, title);
+        if let Some(frame) = &mut self.frame {
+            frame.set_title(&mut self.gui, title);
         }
     }
     /// Which edge of the window the pointer at `position` (logical pixels on the surface) grabs, if it is on the resize

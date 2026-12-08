@@ -306,6 +306,8 @@ pub struct Gui {
     /// What the GUI asked of its window, until the host takes it.
     window_requests: Vec<WindowRequest>,
     commands: SlotMap<CommandId, Command>,
+    /// The commands of the app action bar, which the host shows.
+    app_actions: Vec<CommandId>,
 }
 
 impl Gui {
@@ -354,6 +356,7 @@ impl Gui {
             exit_requested: false,
             window_requests: Vec::new(),
             commands: SlotMap::with_key(),
+            app_actions: Vec::new(),
         }
     }
 

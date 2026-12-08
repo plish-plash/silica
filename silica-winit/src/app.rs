@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use silica_app::{App, AppContext, Backend, Capabilities, MessageSender, WindowId, WindowOptions};
 use silica_gui::{
     CursorIcon, EventExecutor, Gui, InputEvent, InputPurpose, KeyInput, KeyboardEvent as _, Limit, NodeId,
-    PhysicalPoint, PhysicalRect, PhysicalSizeLimit, TextInput, Themes, Variant, render::GuiResources,
+    PhysicalPoint, PhysicalRect, PhysicalSizeLimit, TextInput, Themes, Variant, WindowFrame, render::GuiResources,
 };
 use silica_wgpu::TargetSize;
 use winit::{
@@ -139,6 +139,8 @@ struct AppWindow {
     /// has that size, it is fitted again when its GUI changes size, and when the scale changes, since text doesn't
     /// scale exactly.
     fitted: Option<PhysicalSize<u32>>,
+    /// What is around the app's content: the app action bar, along the top, while the app has app actions.
+    frame: WindowFrame,
 }
 
 impl AppWindow {
@@ -164,6 +166,7 @@ impl AppWindow {
         gui.set_clipboard(Box::new(SystemClipboard::new()));
         let root = build(&mut gui);
         gui.set_root(root);
+        let frame = WindowFrame::new(&mut gui, &options.title);
         // A window that can't be resized keeps the size it is fitted to.
         let fitted = options
             .size
@@ -186,6 +189,7 @@ impl AppWindow {
             cursor: CursorIcon::Default,
             ime: None,
             fitted,
+            frame,
         };
         // Some platforms never send an initial `Resized` (X11 without a window manager, for example), so the initial
         // size is applied here.
@@ -217,9 +221,10 @@ impl AppWindow {
             self.resize(TargetSize::new(size.width, size.height));
         }
     }
-    /// After the GUI may have changed, fits the window to it, applies the cursor and the input method, and asks for a
-    /// frame if it needs one.
+    /// After the GUI may have changed, shows its app actions, fits the window to it, applies the cursor and the input
+    /// method, and asks for a frame if it needs one.
     fn update(&mut self) {
+        self.frame.update(&mut self.gui);
         self.refit();
         if self.gui.cursor() != self.cursor {
             self.cursor = self.gui.cursor();

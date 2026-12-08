@@ -1,6 +1,7 @@
 //! Tests that run without a GPU device or a window.
 
 mod accessibility;
+mod action_bar;
 mod command;
 mod default_button;
 mod enabled;

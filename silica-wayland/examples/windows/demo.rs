@@ -68,13 +68,16 @@ impl Demo {
         let fullscreen = Button::checkbox_builder("Fullscreen").build(gui, |mut context, on| {
             context.app::<Demo>().send(Message::SetFullscreen(on));
         });
-        let new_window =
-            Button::builder("New Window").build(gui, |mut context| context.app::<Demo>().send(Message::NewWindow));
+        // Opening a window acts on the app, so it is a command in the app action bar, which the title bar shows. It
+        // has no icon, so its button shows its name.
+        let new_window = Command::builder("New Window")
+            .shortcut(Shortcut::new(Modifiers::COMMAND, Key::N))
+            .build(gui, |mut context| context.app::<Demo>().send(Message::NewWindow));
+        gui.set_app_actions([new_window]);
         let delete = Button::builder("Delete Everything…")
             .role(ButtonRole::DELETE)
             .build(gui, |mut context| context.app::<Demo>().send(Message::Confirm));
-        let buttons = row(gui, &[new_window.into(), delete.into()]);
-        column(gui, &[form.into(), maximized.into(), fullscreen.into(), buttons])
+        column(gui, &[form.into(), maximized.into(), fullscreen.into(), delete.into()])
     }
     fn dialog_window(gui: &mut Gui) -> NodeId {
         let question = Label::builder("Delete everything? This can't be undone.").build(gui);

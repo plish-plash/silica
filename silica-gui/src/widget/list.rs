@@ -28,6 +28,10 @@ type BuildRow<T> = Rc<dyn Fn(&mut Gui, &T) -> NodeId>;
 ///   the keyboard, the arrow keys move and select, Shift with them extends the selection, Ctrl with them moves without
 ///   selecting, Space adds or removes the current row, and Ctrl+A selects every row.
 ///
+/// A list can have a **selection action bar** of commands that act on the selected items, such as Delete
+/// ([`set_selection_actions`](WidgetId::set_selection_actions)): it sits above the list, and its commands are enabled
+/// while something is selected.
+///
 /// Home and End go to the first and last item, Page Up and Page Down by the height of the list, and Enter or a
 /// double-click activates the current item (see [`on_activated`](ListViewBuilder::on_activated)). The list is one stop
 /// for Tab, and the focus indicator goes around it. Assistive technology sees a list box whose options are named by the
@@ -42,6 +46,11 @@ pub struct ListView<T, M = SingleSelection> {
     /// The node that holds the rows, inside the scroll area.
     content: NodeId,
     notify: EventFn<Notify>,
+    /// The selection action bar, and its commands, if the list has one.
+    /// The selection action bar, if the list has one.
+    selection_bar: Option<NodeId>,
+    /// The commands of the selection action bar.
+    selection_actions: Vec<CommandId>,
     mode: PhantomData<M>,
 }
 
@@ -346,6 +355,7 @@ impl<T: 'static, M: 'static> WidgetId<ListView<T, M>> {
         };
         gui.delete(row);
         renumber(gui, &parts.state, index);
+        self.enable_selection_actions(gui);
         Some(item)
     }
     /// Replaces the item at `index`, building its row's content again. Its selection stays. Does nothing if the list
@@ -404,6 +414,59 @@ impl<T: 'static, M: 'static> WidgetId<ListView<T, M>> {
         if let Some(list) = gui.get_widget_mut(*self) {
             list.items = items;
         }
+        self.enable_selection_actions(gui);
+    }
+    /// Gives the list a selection action bar with a button for each of `commands`, which act on the selected items,
+    /// replacing the one it had; `[]` removes it. The list starts without one.
+    ///
+    /// The bar sits above the list, [`MetricRole::SPACING_RELATED`] from it, and the list enables the commands only
+    /// while something is selected, so their buttons show what can be done with a selection and their shortcuts don't
+    /// act on nothing. They are this list's: another control or list that enables them would disagree with it. The
+    /// commands of a bar this replaces are enabled again.
+    ///
+    /// It is a setter rather than a builder method so that the commands' handlers can use the list's handle, which
+    /// exists only once the list is built.
+    ///
+    /// # Panics
+    ///
+    /// Panics if a command isn't in `gui`, because it was created in another one.
+    pub fn set_selection_actions(&self, gui: &mut Gui, commands: impl IntoIterator<Item = CommandId>) {
+        let commands: Vec<CommandId> = commands.into_iter().collect();
+        let Some(list) = gui.get_widget_mut(*self) else {
+            return;
+        };
+        let old_bar = list.selection_bar.take();
+        let old_commands = std::mem::take(&mut list.selection_actions);
+        if let Some(bar) = old_bar {
+            gui.delete(bar);
+        }
+        for command in old_commands {
+            command.set_enabled(gui, true);
+        }
+        if commands.is_empty() {
+            return;
+        }
+        let bar = ActionBar::build_kind(gui, ActionBar::node_builder(), ActionBarKind::Toolbar, &commands);
+        gui.insert_child(*self, 0, bar);
+        let mut metric_style = gui.metric_style(*self);
+        metric_style.gap = Some(MetricRole::SPACING_RELATED);
+        gui.set_metric_style(*self, metric_style);
+        if let Some(list) = gui.get_widget_mut(*self) {
+            list.selection_bar = Some(bar.into());
+            list.selection_actions = commands;
+        }
+        self.enable_selection_actions(gui);
+    }
+    /// Enables the selection action bar's commands while something is selected, and disables them while nothing is.
+    fn enable_selection_actions(&self, gui: &mut Gui) {
+        let Some(list) = gui.get_widget(*self) else {
+            return;
+        };
+        let commands = list.selection_actions.clone();
+        let selected = list.state.borrow().selected.contains(&true);
+        for command in commands {
+            command.set_enabled(gui, selected);
+        }
     }
     /// Selects the items at `indices`, and only them, without calling the handler.
     fn select(&self, gui: &mut Gui, indices: impl IntoIterator<Item = usize>) {
@@ -421,6 +484,8 @@ impl<T: 'static, M: 'static> WidgetId<ListView<T, M>> {
         }
         state.current = last.or(state.current);
         state.anchor = last.or(state.anchor);
+        drop(state);
+        self.enable_selection_actions(gui);
     }
 }
 impl<T: 'static> WidgetId<ListView<T, SingleSelection>> {
@@ -487,6 +552,8 @@ impl<T: 'static> WidgetId<ListView<T, MultipleSelection>> {
             state.current = Some(index);
             state.anchor = Some(index);
         }
+        drop(state);
+        self.enable_selection_actions(gui);
     }
 }
 
@@ -780,24 +847,27 @@ impl<T: 'static, M: 'static> ListViewBuilder<T, M> {
             .modify_style(|style| style.grow = true)
             .child(content)
             .build_parts(gui);
-        let list = node
-            .modify_style(|style| style.direction = Direction::Column)
-            .child(frame)
-            .build_widget(
-                gui,
-                ListView {
-                    items,
-                    build_row,
-                    state: state.clone(),
-                    content,
-                    notify: placeholder,
-                    mode: PhantomData::<M>,
-                },
-            );
+        let node = node.modify_style(|style| style.direction = Direction::Column);
+        let list = node.child(frame).build_widget(
+            gui,
+            ListView {
+                items,
+                build_row,
+                state: state.clone(),
+                content,
+                notify: placeholder,
+                selection_bar: None,
+                selection_actions: Vec::new(),
+                mode: PhantomData::<M>,
+            },
+        );
         // What the rows and the content tell the list, raised as the app's events with the list as their source.
         let notify_state = state.clone();
         let notify = EventFn::<Notify>::new(move |mut context, notify| match notify {
-            Notify::Selection => on_selection(context.executor(), list, &notify_state.borrow()),
+            Notify::Selection => {
+                list.enable_selection_actions(context.gui());
+                on_selection(context.executor(), list, &notify_state.borrow());
+            }
             Notify::Activate(index) => {
                 if let Some(on_activated) = &on_activated {
                     context.executor().queue_from(list, on_activated, index);

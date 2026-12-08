@@ -1,5 +1,6 @@
-//! What a GUI asks of the window it is in: to be moved, maximized, minimized or closed, for the title bar that a
-//! backend draws when the desktop doesn't ([`TitleBar`]).
+//! What a GUI asks of the window it is in (to be moved, maximized, minimized or closed, for the title bar that a
+//! backend draws when the desktop doesn't), the app action bar, and the frame a backend puts around the app's content
+//! to show them ([`WindowFrame`]).
 
 use crate::*;
 
@@ -34,5 +35,154 @@ impl Gui {
     /// after running the events of each input.
     pub fn take_window_requests(&mut self) -> Vec<WindowRequest> {
         std::mem::take(&mut self.window_requests)
+    }
+    /// Sets the commands of the app action bar: a few app-wide actions, such as New, Open and Save, which the desktop
+    /// backends show in the title bar they draw, between the title and the window controls, or along the top of the
+    /// window where they draw none (DESIGN.md, principle 12). Each shows its command's icon alone where it has one,
+    /// named by the command. Pass `[]` for none, the default.
+    ///
+    /// At most [`ActionBar::MAX_APP_ACTIONS`] commands, so that it stays a few common actions; more doesn't compile:
+    ///
+    /// ```compile_fail
+    /// # use silica_gui::*;
+    /// # let mut gui = Gui::new(std::rc::Rc::new(Theme::light()));
+    /// # let command = Command::builder("New").build(&mut gui, |_| {});
+    /// gui.set_app_actions([command; 5]);
+    /// ```
+    ///
+    /// Embedded hosts show it themselves if they want it, through a [`WindowFrame`].
+    pub fn set_app_actions<const N: usize>(&mut self, commands: [CommandId; N]) {
+        const {
+            assert!(
+                N <= ActionBar::MAX_APP_ACTIONS,
+                "the app action bar holds a few commands"
+            )
+        };
+        self.app_actions = commands.to_vec();
+    }
+    /// The commands of the app action bar (see [`set_app_actions`](Self::set_app_actions)).
+    pub fn app_actions(&self) -> &[CommandId] {
+        &self.app_actions
+    }
+}
+
+/// What a desktop backend puts around the app's content: the app action bar, and, when the desktop doesn't draw the
+/// window's decorations, a frame with a [`TitleBar`].
+///
+/// - **Decorated** (client-side decorations): a [`SurfaceRole::WINDOW`] with the title bar above the content, and the
+///   app action bar in the title bar, between the title and the window controls.
+/// - **Undecorated**, with app actions: the app action bar along the top of the window, at its end, above the content.
+/// - **Undecorated**, without: the content alone.
+///
+/// It makes the GUI's root its own node when it needs one, and the content the root again when it doesn't. Create one
+/// after setting the app's root, and call [`update`](Self::update) after the app may have changed its app actions.
+pub struct WindowFrame {
+    /// The app's root.
+    content: NodeId,
+    /// Whether the content grew before it was put in the frame, which makes it grow.
+    content_grew: bool,
+    /// The frame's node, while there is one.
+    node: Option<NodeId>,
+    titlebar: Option<WidgetId<TitleBar>>,
+    title: String,
+    decorated: bool,
+    /// The app actions shown.
+    actions: Vec<CommandId>,
+}
+
+impl WindowFrame {
+    /// A frame around `gui`'s root, undecorated, for a window titled `title`, showing the app's actions if it has any.
+    pub fn new(gui: &mut Gui, title: &str) -> Self {
+        let content = gui.root();
+        let mut frame = WindowFrame {
+            content,
+            content_grew: gui.get_style(content).is_some_and(|style| style.grow),
+            node: None,
+            titlebar: None,
+            title: title.to_string(),
+            decorated: false,
+            actions: Vec::new(),
+        };
+        frame.update(gui);
+        frame
+    }
+    /// The app's root, inside the frame.
+    pub fn content(&self) -> NodeId {
+        self.content
+    }
+    /// The frame's node, which is the GUI's root, or the content if the frame has no node of its own.
+    pub fn node(&self) -> NodeId {
+        self.node.unwrap_or(self.content)
+    }
+    /// The title bar, while the frame is decorated.
+    pub fn titlebar(&self) -> Option<WidgetId<TitleBar>> {
+        self.titlebar
+    }
+    /// Changes the title the title bar shows.
+    pub fn set_title(&mut self, gui: &mut Gui, title: &str) {
+        self.title = title.to_string();
+        if let Some(titlebar) = self.titlebar {
+            titlebar.set_title(gui, title);
+        }
+    }
+    /// Shows or hides the title bar, as the desktop draws the window's decorations or doesn't. A new title bar shows
+    /// every window control and isn't maximized: set them on [`titlebar`](Self::titlebar). Returns whether it changed.
+    pub fn set_decorated(&mut self, gui: &mut Gui, decorated: bool) -> bool {
+        if decorated == self.decorated {
+            return false;
+        }
+        self.decorated = decorated;
+        self.rebuild(gui);
+        true
+    }
+    /// Shows the app actions `gui` has now. Returns whether they changed, and with them perhaps the frame's size.
+    pub fn update(&mut self, gui: &mut Gui) -> bool {
+        if gui.app_actions() == self.actions.as_slice() {
+            return false;
+        }
+        self.actions = gui.app_actions().to_vec();
+        match self.titlebar {
+            Some(titlebar) => titlebar.set_actions(gui, &self.actions),
+            None => self.rebuild(gui),
+        }
+        true
+    }
+    /// Builds the frame again around the content, for whether it is decorated and the app actions.
+    fn rebuild(&mut self, gui: &mut Gui) {
+        if let Some(node) = self.node.take() {
+            gui.remove_child(node, self.content);
+            gui.modify_style(self.content, |style| style.grow = self.content_grew);
+            gui.delete(node);
+            self.titlebar = None;
+        }
+        if !self.decorated && self.actions.is_empty() {
+            gui.set_root(self.content);
+            return;
+        }
+        let top = if self.decorated {
+            let titlebar = TitleBar::builder(&self.title).build(gui);
+            titlebar.set_actions(gui, &self.actions);
+            self.titlebar = Some(titlebar);
+            NodeId::from(titlebar)
+        } else {
+            // Along the top, where the title bar would have them, at its end, as far from the edges as the app's
+            // content usually is.
+            let node = ActionBar::node_builder()
+                .modify_style(|style| style.main_align = Align::End)
+                .metric_style(
+                    MetricStyle::new()
+                        .gap(MetricRole::SPACING_RELATED)
+                        .padding(MetricRole::WINDOW_PADDING),
+                );
+            ActionBar::build_kind(gui, node, ActionBarKind::App, &self.actions).into()
+        };
+        gui.modify_style(self.content, |style| style.grow = true);
+        let mut node = Gui::node_builder().modify_style(|style| style.direction = Direction::Column);
+        if self.decorated {
+            node = node.surface(SurfaceRole::WINDOW);
+        }
+        let node = node.child(top).child(self.content).build(gui);
+        gui.set_root(node);
+        self.node = Some(node);
     }
 }

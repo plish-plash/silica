@@ -1,4 +1,4 @@
-//! List views: the same items as rows and as a grid, side by side in a splitter, with buttons that add an item and
+//! List views: the same items as rows and as a grid, side by side in a splitter, with commands that add an item and
 //! remove the selected ones.
 //!
 //! Run it with:
@@ -12,6 +12,8 @@
 //! - select several items with Ctrl+click (Command+click on macOS), Shift+click and the arrow keys;
 //! - lay out a list as a grid, which fits as many items to a row as the width allows (resize the window);
 //! - change the items through the list's handle, which keeps the selection on the same items;
+//! - put an app-wide command in the app action bar, and commands on the selected items in the list's selection action
+//!   bar, shown while something is selected;
 //! - activate an item with a double-click or Enter;
 //! - share the space between two panes with a splitter.
 
@@ -61,9 +63,11 @@ fn build_gui(gui: &mut Gui) -> NodeId {
         status.set_text(gui, &format!("{name} selected in the grid."));
     });
 
-    // Adding and removing go through the lists' handles.
-    let add = Button::builder("Add")
+    // Adding acts on the app, so it goes in the app action bar, which shows it as its icon in the title bar or along
+    // the top of the window. Its handler changes the lists through their handles.
+    let add = Command::builder("Add Planet")
         .icon(IconRole::LIST_ADD)
+        .shortcut(Shortcut::new(Modifiers::COMMAND, Key::N))
         .build(gui, move |mut context| {
             let app = context.app::<App>();
             app.added += 1;
@@ -73,9 +77,12 @@ fn build_gui(gui: &mut Gui) -> NodeId {
             rows.insert(gui, len, name.clone());
             grid.insert(gui, len, name);
         });
-    let remove = Button::builder("Remove Selected")
+    gui.set_app_actions([add]);
+    // Removing acts on the selected items, so it goes in the list's selection action bar, above the list, which
+    // enables it only while something is selected.
+    let remove = Command::builder("Remove")
         .icon(IconRole::EDIT_DELETE)
-        .role(ButtonRole::DELETE)
+        .shortcut(Shortcut::new(Modifiers::NONE, Key::Delete))
         .build(gui, move |mut context| {
             let gui = context.gui();
             // From the last, so that the indices still to remove don't move.
@@ -85,11 +92,8 @@ fn build_gui(gui: &mut Gui) -> NodeId {
             }
             status.set_text(gui, "Removed.");
         });
-    let buttons = Gui::node_builder()
-        .metric_style(MetricStyle::new().gap(MetricRole::SPACING_RELATED))
-        .child(add)
-        .child(remove)
-        .build(gui);
+    rows.set_selection_actions(gui, [remove]);
+
     // A splitter between the lists: drag the divider (or focus it and use the arrow keys) to share the width. The
     // rows keep their width when the window is resized, like a sidebar.
     let lists = Splitter::builder("Planet list", rows, grid)
@@ -104,7 +108,6 @@ fn build_gui(gui: &mut Gui) -> NodeId {
                 .padding(MetricRole::WINDOW_PADDING),
         )
         .child(lists)
-        .child(buttons)
         .child(status)
         .build(gui)
 }

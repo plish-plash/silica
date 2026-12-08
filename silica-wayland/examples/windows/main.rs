@@ -4,6 +4,7 @@
 //!
 //! - Event handlers can't open windows, so they send the app messages, which `App::message` acts on through the
 //!   `AppContext`.
+//! - New Window (Ctrl+N) is a command in the app action bar, in the title bar or along the top of the window.
 //! - Selected text in the field is the primary selection: paste it into another app with a middle click.
 //! - Escape closes a dialog, or quits from the main window.
 //!

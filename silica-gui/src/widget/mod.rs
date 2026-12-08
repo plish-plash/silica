@@ -1,3 +1,4 @@
+mod action_bar;
 mod builder;
 mod button;
 mod dropdown;
@@ -19,8 +20,8 @@ mod titlebar;
 
 pub(crate) use self::exclusive::*;
 pub use self::{
-    builder::*, button::*, dropdown::*, form::*, group::*, label::*, list::*, picture::*, progress::*, scroll::*,
-    segmented::*, slider::*, spin::*, splitter::*, tabs::*, text::*, titlebar::*,
+    action_bar::*, builder::*, button::*, dropdown::*, form::*, group::*, label::*, list::*, picture::*, progress::*,
+    scroll::*, segmented::*, slider::*, spin::*, splitter::*, tabs::*, text::*, titlebar::*,
 };
 use crate::*;
 
