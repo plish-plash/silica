@@ -483,6 +483,9 @@ impl AppWindow {
         if presented == Presented::Lost {
             gpu.replace_surface(&mut self.target, self.role.wl_surface());
         }
+        // A popup that missed its frame is drawn again with the next one, or what changed on it isn't shown until
+        // it changes again (such as the hover of the item under the pointer when a menu opens).
+        let mut popups_presented = true;
         for popup in &mut self.popups {
             let (Some(target), true) = (&mut popup.target, popup.placed) else {
                 continue;
@@ -497,9 +500,10 @@ impl AppWindow {
             if result == Presented::Lost {
                 gpu.replace_surface(target, popup.popup.wl_surface());
             }
+            popups_presented &= result == Presented::Yes;
         }
         self.accessibility.update_if_active(|| gui.accessibility_tree());
-        if presented != Presented::Yes {
+        if presented != Presented::Yes || !popups_presented {
             self.gui.request_redraw();
         }
         presented == Presented::Yes
