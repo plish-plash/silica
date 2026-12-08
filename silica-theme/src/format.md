@@ -49,6 +49,7 @@ A theme must define these roles, or roles they fall back to. Apps can use roles 
 |---|---|
 | `background` | The window background. Hosts clear to it. |
 | `foreground` | Text and icons, unless a surface or widget sets another foreground for what it draws on, such as a visual's `foreground`. |
+| `foreground.dim` | Optional. Text that is less important than what is around it, such as the shortcuts in a menu, readable on the backgrounds and surfaces. On a highlight, such as a hovered menu item or a selected list row, silica draws the foreground instead. Without it, the foreground. |
 | `accent` | The theme's accent. The built-in themes draw focus and the default button in it. |
 | `selection` | The background of selected text. |
 | `separator` | Separators. |

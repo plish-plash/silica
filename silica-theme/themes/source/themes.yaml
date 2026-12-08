@@ -95,6 +95,7 @@ themes:
       colors:
         background: gray 0.95
         foreground: gray 0.15
+        foreground.dim: gray 0.52
         accent: blue 0.54
         selection: blue 0.84
         separator: gray 0.58
@@ -323,6 +324,7 @@ themes:
       colors:
         background: gray 0.25
         foreground: gray 0.95
+        foreground.dim: gray 0.68
         accent: blue 0.62
         selection: blue 0.36
         separator: gray 0.57

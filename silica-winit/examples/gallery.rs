@@ -1,6 +1,6 @@
-//! A showcase of every built-in widget: push, confirm and delete buttons, text fields, a spin box, a dropdown,
-//! segmented controls, a progress bar, tabs, a check box and a slider. Each one reports what happened in the label at
-//! the top.
+//! A showcase of every built-in widget: push, confirm and delete buttons, a split button, text fields, a spin box, a
+//! dropdown, segmented controls, a progress bar, tabs, a check box and a slider. Each one reports what happened in the
+//! label at the top.
 //!
 //! Run it with:
 //!
@@ -38,6 +38,24 @@ fn build_gui(gui: &mut Gui) -> NodeId {
             label.set_text(context.gui(), "Pressed Default Button");
         });
     gui.set_default_button(Some(default_button));
+    // A split button runs its command, and its arrow lists variations of it, each a command too.
+    let command = |gui: &mut Gui, name: &'static str, shortcut: Option<Shortcut>| {
+        let mut builder = Command::builder(name).icon(IconRole::DOCUMENT_SAVE);
+        if let Some(shortcut) = shortcut {
+            builder = builder.shortcut(shortcut);
+        }
+        builder.build(gui, move |mut context| {
+            label.set_text(context.gui(), &format!("Ran {name}"));
+        })
+    };
+    let save = command(gui, "Save", Some(Shortcut::new(Modifiers::COMMAND, Key::S)));
+    let save_as = command(
+        gui,
+        "Save As",
+        Some(Shortcut::new(Modifiers::COMMAND.with(Modifiers::SHIFT), Key::S)),
+    );
+    let export = command(gui, "Export", None);
+    let split = SplitButton::builder(save).variations([save_as, export]).build(gui);
     // The theme spaces the layout, by what each space separates.
     Gui::node_builder()
         .modify_style(|style| style.direction = Direction::Column)
@@ -76,7 +94,7 @@ fn build_gui(gui: &mut Gui) -> NodeId {
                 )
                 .build(gui),
         )
-        // The default button, and a disabled button, whose label is dimmed.
+        // The default button, a disabled button, whose label is dimmed, and the split button.
         .child(
             Gui::node_builder()
                 .metric_style(MetricStyle::new().gap(MetricRole::SPACING_RELATED))
@@ -87,6 +105,7 @@ fn build_gui(gui: &mut Gui) -> NodeId {
                         .enabled(false)
                         .build(gui, |_| {}),
                 )
+                .child(split)
                 .build(gui),
         )
         // Single-line text fields, a spin box and a multi-line text field. A text field's handler gets the new text on

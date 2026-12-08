@@ -7,6 +7,7 @@ texture_scale: 2.0
 colors:
   background: "#eeeeee"
   foreground: "#0b0b0b"
+  foreground.dim: "#696969"
   accent: "#51748b"
   selection: "#96d3fb"
   separator: "#7a7a7a"

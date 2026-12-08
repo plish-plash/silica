@@ -1,0 +1,110 @@
+//! Split buttons: the command's button, the arrow's menu of variations, and what assistive technology reads.
+
+use std::{cell::RefCell, rc::Rc};
+
+use super::*;
+use crate::accessibility::{access_id, accesskit::Role};
+
+const SAVE_AS: Shortcut = Shortcut::new(Modifiers::COMMAND.with(Modifiers::SHIFT), Key::S);
+
+/// The names of the commands that ran, in order.
+type RunLog = Rc<RefCell<Vec<&'static str>>>;
+
+/// A split button for Save, with Save As (which has a shortcut) and Export, each command logging its name when it
+/// runs. Laid out, with the commands.
+fn split_gui(gui: &mut Gui) -> (WidgetId<SplitButton>, [CommandId; 3], RunLog) {
+    let log = Rc::new(RefCell::new(Vec::new()));
+    let command = |gui: &mut Gui, name: &'static str, shortcut: Option<Shortcut>| {
+        let log = log.clone();
+        let mut builder = Command::builder(name).icon(IconRole::DOCUMENT_SAVE);
+        if let Some(shortcut) = shortcut {
+            builder = builder.shortcut(shortcut);
+        }
+        builder.build(gui, move |_| log.borrow_mut().push(name))
+    };
+    let save = command(gui, "Save", None);
+    let save_as = command(gui, "Save As", Some(SAVE_AS));
+    let export = command(gui, "Export", None);
+    let split = SplitButton::builder(save).variations([save_as, export]).build(gui);
+    column_gui(gui, &[split.into()]);
+    (split, [save, save_as, export], log)
+}
+
+/// The split button's arrow.
+fn arrow(gui: &Gui, split: WidgetId<SplitButton>) -> NodeId {
+    gui.children(split)[1]
+}
+
+#[test]
+fn the_button_runs_the_command_and_the_arrow_lists_the_variations() {
+    let mut gui = test_gui();
+    let (split, _, log) = split_gui(&mut gui);
+    let button = gui.children(split)[0];
+    click(&mut gui, button);
+    assert_eq!(*log.borrow(), ["Save"]);
+    assert!(gui.popups.is_empty());
+
+    let arrow = arrow(&gui, split);
+    click(&mut gui, arrow);
+    let menu = gui.popups[0].node;
+    gui.layout();
+    // Below the split button, one item for each variation.
+    let split_area = gui.get_area(split).unwrap().border_rect();
+    assert!(gui.get_area(menu).unwrap().border_rect().min_y() >= split_area.max_y());
+    let items = gui.children(menu).to_vec();
+    assert_eq!(items.len(), 2);
+    click(&mut gui, items[1]);
+    assert_eq!(*log.borrow(), ["Save", "Export"]);
+    // Running one closes the menu.
+    assert!(gui.popups.is_empty());
+
+    // So does Escape, without running anything.
+    click(&mut gui, arrow);
+    send(&mut gui, key(Modifiers::NONE, Key::Escape));
+    assert!(gui.popups.is_empty());
+    assert_eq!(log.borrow().len(), 2);
+}
+
+#[test]
+fn menu_items_are_enabled_with_their_commands() {
+    let mut gui = test_gui();
+    let (split, [save, save_as, _], log) = split_gui(&mut gui);
+    save.set_enabled(&mut gui, false);
+    save_as.set_enabled(&mut gui, false);
+    // The button is disabled with its command, but the arrow isn't.
+    let arrow = arrow(&gui, split);
+    assert!(!gui.enabled(gui.children(split)[0]) && gui.enabled(arrow));
+    click(&mut gui, arrow);
+    let menu = gui.popups[0].node;
+    gui.layout();
+    let items = gui.children(menu).to_vec();
+    assert!(!gui.enabled(items[0]) && gui.enabled(items[1]));
+    // The focus starts on the first item that can be used.
+    assert_eq!(gui.focused(), Some(items[1]));
+    click(&mut gui, items[0]);
+    assert!(log.borrow().is_empty());
+}
+
+#[test]
+fn assistive_technology_hears_the_arrow_and_the_shortcuts() {
+    let mut gui = test_gui();
+    let (split, _, _) = split_gui(&mut gui);
+    let arrow = arrow(&gui, split);
+    click(&mut gui, arrow);
+    let menu = gui.popups[0].node;
+    gui.layout();
+    let items = gui.children(menu).to_vec();
+    let update = gui.accessibility_tree();
+    let node = |id: NodeId| &update.nodes.iter().find(|(node, _)| *node == access_id(id)).unwrap().1;
+    let arrow = node(arrow);
+    assert_eq!(
+        (arrow.role(), arrow.label(), arrow.is_expanded()),
+        (Role::Button, Some("More options for Save"), Some(true))
+    );
+    let save_as = node(items[0]);
+    assert_eq!((save_as.role(), save_as.label()), (Role::MenuItem, Some("Save As")));
+    assert_eq!(save_as.keyboard_shortcut(), Some(SAVE_AS.to_string().as_str()));
+    // The item shows its icon, name and shortcut; the one without a shortcut, its icon and name.
+    assert_eq!(gui.children(items[0]).len(), 3);
+    assert_eq!(gui.children(items[1]).len(), 2);
+}

@@ -7,22 +7,24 @@ mod form;
 mod group;
 mod label;
 mod list;
+mod menu;
 mod picture;
 mod progress;
 mod scroll;
 mod segmented;
 mod slider;
 mod spin;
+mod split;
 mod splitter;
 mod tabs;
 mod text;
 mod titlebar;
 
-pub(crate) use self::exclusive::*;
 pub use self::{
     action_bar::*, builder::*, button::*, dropdown::*, form::*, group::*, label::*, list::*, picture::*, progress::*,
-    scroll::*, segmented::*, slider::*, spin::*, splitter::*, tabs::*, text::*, titlebar::*,
+    scroll::*, segmented::*, slider::*, spin::*, split::*, splitter::*, tabs::*, text::*, titlebar::*,
 };
+pub(crate) use self::{exclusive::*, menu::*};
 use crate::*;
 
 /// Conversion to [`Any`], so that [`Gui`] can downcast widgets to their concrete type.

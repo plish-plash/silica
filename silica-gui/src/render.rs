@@ -431,6 +431,9 @@ pub struct GuiRenderer<'a> {
     /// Whether the node being drawn is disabled, itself or by an ancestor. Visuals are then drawn in their disabled
     /// state.
     pub(crate) disabled: bool,
+    /// Whether what is drawn is on a highlight, such as a hovered menu item, where dimmed text is drawn in the
+    /// foreground (see [`DrawContext::set_highlighted`](crate::DrawContext::set_highlighted)).
+    pub(crate) highlighted: bool,
     pub(crate) theme_texture: wgpu::BindGroup,
     pub(crate) gpu: Gpu<'a>,
     pub(crate) resources: &'a mut GuiResources,
@@ -458,6 +461,7 @@ impl<'a> GuiRenderer<'a> {
             theme,
             foreground,
             disabled: false,
+            highlighted: false,
             theme_texture,
             gpu,
             resources,
@@ -478,6 +482,16 @@ impl<'a> GuiRenderer<'a> {
     /// another (see [`DrawContext::set_foreground`](crate::DrawContext::set_foreground)).
     pub fn foreground(&self) -> Rgba {
         self.foreground
+    }
+    /// The color to draw text of the color role `role` in here: the theme's color, faded inside a disabled control as
+    /// the foreground is. On a highlight, [`ColorRole::FOREGROUND_DIM`] is the foreground instead, since dimmed text
+    /// may not be readable there.
+    pub fn text_color(&self, role: ColorRole) -> Rgba {
+        if self.highlighted && role == ColorRole::FOREGROUND_DIM {
+            self.foreground
+        } else {
+            self.faded_if_disabled(self.color(role))
+        }
     }
     /// Draws a solid color: `quad.uv` should be [`UV_WHITE`](Self::UV_WHITE). The theme's atlas holds templates, which
     /// are drawn with [`draw_template`](Self::draw_template).
@@ -549,7 +563,7 @@ impl<'a> GuiRenderer<'a> {
                 let PositionedLayoutItem::GlyphRun(glyph_run) = item else {
                     continue;
                 };
-                let color = glyph_run.style().brush.map_or(color, |role| self.color(role));
+                let color = glyph_run.style().brush.map_or(color, |role| self.text_color(role));
                 let run = glyph_run.run();
                 let font = run.font();
                 let synthesis = run.synthesis();

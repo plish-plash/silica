@@ -419,11 +419,7 @@ impl ButtonBuilder<CommandButton> {
     ///
     /// Panics if the command isn't in `gui`, because it was created in another one.
     pub fn build(mut self, gui: &mut Gui) -> WidgetId<Button> {
-        let command = self.command.expect("a command button's builder has its command");
-        let name = command
-            .name(gui)
-            .expect("a command button's command was created in the same `Gui`")
-            .to_string();
+        let (command, name) = self.command_and_name(gui);
         self.icon = command.icon(gui);
         if self.icon_only && self.icon.is_some() {
             self.name = Some(name);
@@ -434,6 +430,78 @@ impl ButtonBuilder<CommandButton> {
         let widget = self.finish(gui, Button::new(ButtonEvent::Command(command), false));
         command.add_control(gui, widget);
         widget
+    }
+    /// Joins the button to its neighbors on the `joined` sides, drawn as [`VisualRole::BUTTON_SEGMENT`] like a
+    /// segment of a segmented control: the main part of a split button.
+    pub(crate) fn segment(mut self, joined: Sides) -> Self {
+        self.kind = ButtonKind::Segment;
+        self.joined = joined;
+        self
+    }
+    /// Creates a menu item that runs the command when it is activated, after calling `on_clicked`, which can queue
+    /// events to run before it. It shows the
+    /// command's icon, its name and its shortcut (in [`ColorRole::FOREGROUND_DIM`]), and is enabled and disabled with
+    /// the command. With `reserve_icon`, an item whose command has no icon leaves its space.
+    pub(crate) fn build_menu_item<F>(
+        mut self,
+        gui: &mut Gui,
+        reserve_icon: bool,
+        on_clicked: F,
+    ) -> WidgetId<Button<MenuItem>>
+    where
+        F: Fn(&mut EventExecutor) + 'static,
+    {
+        let (command, name) = self.command_and_name(gui);
+        let icon = command.icon(gui);
+        let shortcut = command.shortcut(gui);
+        self.kind = ButtonKind::MenuItem;
+        self.name = Some(name.clone());
+        let item = self.build_push(gui, move |mut context| {
+            on_clicked(context.executor());
+            context.executor().queue_command(command);
+        });
+        // The icon, the name at the start and the shortcut at the end, all in the item's foreground.
+        let icon_size = MetricStyle::square(MetricRole::ICON_SIZE);
+        if let Some(role) = icon {
+            let icon = Icon::builder(role).metric_style(icon_size).build(gui);
+            gui.add_child(item, icon);
+        } else if reserve_icon {
+            let space = Gui::node_builder().metric_style(icon_size).build(gui);
+            gui.add_child(item, space);
+        }
+        let label = Button::label_builder(&name).build(gui);
+        hide_from_accessibility(gui, label);
+        gui.add_child(item, label);
+        if let Some(shortcut) = shortcut {
+            let label = Button::label_builder(&shortcut.to_string())
+                .color(ColorRole::FOREGROUND_DIM)
+                .modify_style(|style| style.grow = false)
+                .build(gui);
+            hide_from_accessibility(gui, label);
+            gui.add_child(item, label);
+        }
+        command.add_control(gui, item);
+        item
+    }
+    /// The command, and its name.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the command isn't in `gui`, because it was created in another one.
+    fn command_and_name(&self, gui: &Gui) -> (CommandId, String) {
+        let command = self.command.expect("a command button's builder has its command");
+        let name = command
+            .name(gui)
+            .expect("a command button's command was created in the same `Gui`")
+            .to_string();
+        (command, name)
+    }
+}
+
+/// Hides `label` from assistive technology, which reads what it shows from its control instead.
+fn hide_from_accessibility(gui: &mut Gui, label: WidgetId<Label>) {
+    if let Some(label) = gui.get_widget_mut(label) {
+        label.accessibility_hidden = true;
     }
 }
 impl ButtonBuilder<ContentButton> {
@@ -681,23 +749,9 @@ impl<K: 'static> Button<K> {
             }
         }
     }
-    /// The rectangle a segment over `rect` is drawn in. Each segment after the first is drawn over the edge it shares
-    /// with the one before it: the previous segment's right edge in a row, or its bottom edge in a column
-    /// ([`MetricRole::SEGMENT_OVERLAP`]).
-    fn segment_rect(&self, mut rect: PhysicalRect, theme: &Theme, scale: ScaleFactor) -> PhysicalRect {
-        let [_, right, bottom, _] = theme
-            .metric_sides(MetricRole::SEGMENT_OVERLAP)
-            .map(|metric| metric.sides.map(|side| (side.round() as i32).to_physical(scale)))
-            .unwrap_or_default();
-        if self.joined.left {
-            rect.origin.x -= right;
-            rect.size.width += right;
-        }
-        if self.joined.top {
-            rect.origin.y -= bottom;
-            rect.size.height += bottom;
-        }
-        rect
+    /// The rectangle the segment over `rect` is drawn in (see [`segment_rect`]).
+    fn segment_rect(&self, rect: PhysicalRect, theme: &Theme, scale: ScaleFactor) -> PhysicalRect {
+        segment_rect(rect, self.joined, theme, scale)
     }
     /// Where a check box draws its box in `area`: a [`MetricRole::CONTROL_HEIGHT`] square at the start of the content
     /// box, centered vertically, before the label.
@@ -803,6 +857,10 @@ impl<K: 'static> Widget for Button<K> {
         let foreground = context.draw_visual_joined(role, state, rect, self.joined);
         // The label is drawn in the button's foreground, which is dimmed when it is disabled. So is the check mark.
         context.set_foreground(foreground);
+        // A hovered or pressed menu item is highlighted, and its shortcut drawn like its name.
+        if self.kind == ButtonKind::MenuItem && self.state != ButtonState::Normal {
+            context.set_highlighted(true);
+        }
         if self.kind == ButtonKind::CheckBox && self.toggled {
             context.draw_visual(VisualRole::CHECKMARK, VisualState::default(), rect);
         }
@@ -895,4 +953,23 @@ impl WidgetId<Button<CheckBox>> {
     pub fn set_toggled(&self, gui: &mut Gui, toggled: bool) {
         self.set_on(gui, toggled);
     }
+}
+
+/// The rectangle a segment over `rect`, joined to its neighbors on the `joined` sides, is drawn in. Each segment after
+/// the first is drawn over the edge it shares with the one before it: the previous segment's right edge in a row, or
+/// its bottom edge in a column ([`MetricRole::SEGMENT_OVERLAP`]).
+pub(crate) fn segment_rect(mut rect: PhysicalRect, joined: Sides, theme: &Theme, scale: ScaleFactor) -> PhysicalRect {
+    let [_, right, bottom, _] = theme
+        .metric_sides(MetricRole::SEGMENT_OVERLAP)
+        .map(|metric| metric.sides.map(|side| (side.round() as i32).to_physical(scale)))
+        .unwrap_or_default();
+    if joined.left {
+        rect.origin.x -= right;
+        rect.size.width += right;
+    }
+    if joined.top {
+        rect.origin.y -= bottom;
+        rect.size.height += bottom;
+    }
+    rect
 }

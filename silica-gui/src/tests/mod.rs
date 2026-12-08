@@ -16,6 +16,7 @@ mod popup;
 mod progress;
 mod scroll;
 mod spin;
+mod split;
 mod splitter;
 mod text;
 mod titlebar;

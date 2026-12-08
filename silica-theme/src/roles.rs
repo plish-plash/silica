@@ -146,7 +146,10 @@ impl ColorRole {
     pub const ACCENT: ColorRole = ColorRole("accent");
     /// The background of selected text.
     pub const SELECTION: ColorRole = ColorRole("selection");
-    /// The color roles every theme must define.
+    /// Text that is less important than what is around it, such as the shortcuts in a menu. It should be readable on
+    /// the theme's backgrounds and surfaces; on a highlight, such as a hovered menu item or a selected row, the
+    /// foreground is drawn instead. Optional: a theme without it uses the foreground.
+    pub const FOREGROUND_DIM: ColorRole = ColorRole("foreground.dim");
     /// Separators: thin lines between groups of widgets.
     pub const SEPARATOR: ColorRole = ColorRole("separator");
     /// The color roles every theme must define.

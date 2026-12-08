@@ -155,7 +155,9 @@ impl Widget for Label {
     fn draw(&mut self, context: &mut DrawContext) {
         let area = context.area();
         let renderer = context.renderer();
-        let color = self.color.map_or(renderer.foreground(), |role| renderer.color(role));
+        let color = self
+            .color
+            .map_or(renderer.foreground(), |role| renderer.text_color(role));
         renderer.draw_text(&self.text, area.content_rect.origin, color);
     }
 }

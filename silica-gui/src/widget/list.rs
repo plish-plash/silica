@@ -617,6 +617,8 @@ impl Widget for ListRow {
         };
         let foreground = context.draw_visual(VisualRole::LIST_ROW, VisualState::new(interaction, selected), rect);
         context.set_foreground(foreground);
+        // A selected row has the selection color, on which dimmed text is drawn in the foreground.
+        context.set_highlighted(selected);
         // With multiple selection, the current item isn't always selected, so it is outlined while the list has the
         // focus.
         if state.multiple && state.focused && state.current == Some(self.index) {

@@ -608,6 +608,7 @@ impl Gui {
         let scroll_count = renderer.scroll.len();
         // The foreground set by a surface or a widget applies to the node's content only.
         let foreground = renderer.foreground;
+        let highlighted = renderer.highlighted;
         let parent_disabled = renderer.disabled;
         if !parent_disabled && disabled.contains_key(id) {
             // Everything inside is disabled: text and icons are faded once, here, and visuals drawn disabled.
@@ -632,6 +633,7 @@ impl Gui {
             renderer.pop_scroll_area();
         }
         renderer.foreground = foreground;
+        renderer.highlighted = highlighted;
         renderer.disabled = parent_disabled;
         if focus == Some(id) {
             let node = &nodes[id];
