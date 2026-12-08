@@ -456,7 +456,7 @@ Embedded hosts (a game) keep embedding `silica-gui` directly, as now.
   - Shadows and the resize border lie outside the window geometry (`xdg_surface.set_window_geometry`). Maximized and tiled windows drop them, and their rounded corners.
     The frame has no shadow or rounded corners. The resize border is transparent and outside the geometry when the surface can be transparent; when it can't (wgpu's GL backend, as in headless sway), half of it is a grab zone inside the frame's edge instead. Maximized, tiled and fullscreen windows have none.
   - Decide whether apps can put controls in the title bar, as GTK's header bars do. Start without.
-    They can't, for now.
+    Not arbitrary controls: Phase 7.6 adds the app action bar, a few commands in the title bar.
 - [x] `silica-winit` keeps winit's decorations.
 
 ### 5. The winit backend (`silica-winit`)
@@ -467,17 +467,20 @@ Embedded hosts (a game) keep embedding `silica-gui` directly, as now.
 These go through the app API, so both backends have them, each in its own way.
 - [ ] Multiple windows, which can be sized to fit their content (as dialogs and small tool windows usually are) rather than given a size. Only in `silica-wayland`. Sizing to content needs `Gui` to measure its root for a given limit.
   `silica-wayland` already opens several windows and sizes them to content (`Gui::measure_root`, task 3); what's left is the same in `AppContext` for every backend's dialogs.
-- [ ] Menu bar and context menus: `xdg_popup`s that can extend past the window in `silica-wayland`, popups inside the window in `silica-winit`.
+- [ ] Commands (ARCHITECTURE.md, Commands and action bars): an action defined once with its name, icon, shortcut, enabled state and handler, from which buttons and menu items are built. A command's shortcut works while it is enabled, replacing buttons' own shortcuts.
+- [ ] Action bars, instead of a menu bar (DESIGN.md, principle 12): a selection action bar along the top of a list view while something is selected, and the app action bar, a few app-wide commands (mostly icons) in the title bar (`TitleBar`, with client-side decorations), or along the top of the window where silica draws no title bar (server-side decorations, `silica-winit`).
+- [ ] Split buttons, for variations of one action: the button runs the main command, and an arrow beside it lists the others.
+- [ ] Context menus of commands, one level deep: `xdg_popup`s that can extend past the window in `silica-wayland`, popups inside the window in `silica-winit`. Opened with the secondary button, the Menu key or Shift+F10.
 - [ ] Modal dialogs: message box, confirmation (with the destructive action styled as `Delete`). Enter triggers the default button (the dialog property from Phase 6.5). Silica orders a dialog's buttons by the platform's convention (the confirming button last on GNOME and macOS, first on Windows), so apps don't. In `silica-wayland`, a window of its own marked modal with `xdg-dialog-v1`; in `silica-winit`, a modal popup inside the window.
 - [ ] Native file open and save dialogs: the FileChooser portal in `silica-wayland`, with the window exported through `xdg-foreign` as the dialog's parent; `rfd` in `silica-winit`.
 - [ ] Timers that widgets can ask for, through the host: the text field's caret blinks, and a spin box's buttons repeat while they are held. Calloop timers in `silica-wayland`, `ControlFlow::WaitUntil` in `silica-winit`.
 
 ### 7. Drag and drop
-- [ ] Drag and drop in `silica-gui`, designed before either backend: what a widget offers when a drag starts from it and what it accepts (text, files, the app's own data), how a drop target shows that it accepts, how a drag is cancelled, and a keyboard alternative for every drag (cut and paste, or a menu command), so that a drag is never the only way to do something. Add that rule to DESIGN.md's principles.
+- [ ] Drag and drop in `silica-gui`, designed before either backend: what a widget offers when a drag starts from it and what it accepts (text, files, the app's own data), how a drop target shows that it accepts, how a drag is cancelled, and a keyboard alternative for every drag (cut and paste, or a command), so that a drag is never the only way to do something. Add that rule to DESIGN.md's principles.
 - [ ] `silica-wayland`, as source and target, through `wl_data_device`, so a file manager can drag files out to other apps.
 - [ ] `silica-winit`: dropping files onto the window (winit can't start drags), and drags inside the window.
 
-**Done when:** an example with a menu bar, a context menu, a dropdown list that extends past the window, a confirmation dialog and a file dialog runs on `silica-wayland` in headless sway, with client-side and with server-side decorations, and the same app runs on `silica-winit` with everything inside its window. Quartz then uses `silica-wayland` and has no host of its own.
+**Done when:** an example with an app action bar, a list with a selection action bar and a context menu, a split button, a dropdown list that extends past the window, a confirmation dialog and a file dialog runs on `silica-wayland` in headless sway, with client-side and with server-side decorations, and the same app runs on `silica-winit` with everything inside its window. Quartz then uses `silica-wayland` and has no host of its own.
 
 ---
 
@@ -527,7 +530,8 @@ Not scheduled into a phase; to be decided when it would help.
   The field's text, its undo and redo snapshots, the builder's starting text and the cleaned copy of each insertion are `Zeroizing<String>`s (the `zeroize` crate). An edit builds a new string of the right capacity rather than editing in place, which could reallocate and leave the old buffer uncleared. `TextField<K>` is generic over its kind, like `Button<K>`: a `TextField<Password>`'s handlers and `text` give the app a `Zeroizing<String>` (re-exported by `silica-gui`), cleared when the app drops it, and a plain field keeps `String`. What silica can't clear: the strings of the host's text and preedit events, a value set by assistive technology, and what the app copies out of the `Zeroizing`.
 - [ ] State synchronization. Each handler updates the app's state and then every widget that shows it, by hand: in the `settings` example, every control's handler also sets the status label. That is the model of GTK and Qt, and it works, but it is the largest ergonomic cost compared with reactive Rust toolkits (iced, Xilem, Slint, Floem). Consider something small that fits the retained tree, such as a value in the app's state that several widgets observe, or record in the decision log why silica doesn't.
 - [ ] Single-line labels that end in an ellipsis when they don't fit, rather than wrapping, for text whose width comes from outside: list rows, tabs, a dropdown button's text, file names. The title bar's title does this already (the private `TitleText` in `silica-gui/src/widget/titlebar.rs`, a binary search over character boundaries, done again only when the width changes); move that into `TextLayout` or a shared helper and add an option to `LabelBuilder`. The full text should stay the accessible name, and should show in a tooltip once there are tooltips.
-- [ ] Keyboard mnemonics: Alt and an underlined letter activates a button, a menu or the control a label belongs to, as on Windows and Linux desktops. It needs the label association from Phase 6.5 and the menus from Phase 7, and the underline shown only while Alt is held.
+- [ ] Keyboard mnemonics: Alt and an underlined letter activates a button, a command in an action bar or the control a label belongs to, as on Windows and Linux desktops. It needs the label association from Phase 6.5 and the commands from Phase 7.6, and the underline shown only while Alt is held.
+- [ ] A command palette: a search field over every command in the window, with their shortcuts, for apps with more commands than their action bars and context menus show. The first apps built with silica likely won't have enough commands to need one; it would list the commands from Phase 7.6.
 
 ## Non-goals
 

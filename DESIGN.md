@@ -88,7 +88,19 @@ All sizes that apps and themes write are in units independent of the display: st
 
 *Why:* silica can be embedded in a host that owns the window, such as a game engine. This also keeps the core crates usable on the web.
 
-### 12. Small scope, done properly
+### 12. Actions where their objects are
+An action is offered next to what it acts on, not collected somewhere else. There is **no menu bar**.
+
+- **Actions on items** go on the items (a row's own buttons) or, for whatever is selected, in a **selection action bar** that appears with the selection, along the top of the view it belongs to, as a text editor's formatting tools sit above the text.
+- **App-wide actions** (New, Open, Save) go in the **app action bar** in the title bar, which holds only a few: the most common actions, not every one. Space there is scarce, so its buttons may be icons alone; users can learn a few icons, though not a long toolbar of them. The command's name is still its accessible name (and its tooltip, once there are tooltips).
+- **Variations of one action** (Save, Save As, Export) share a **split button**: the button does the common one, and its arrow lists the rest. A split button isn't a container for a category of unrelated actions.
+- **Context menus** are a shortcut for the pointer and the keyboard's Menu key, never the only way to an action: what they offer is also on the item or in an action bar. Menus are one level deep, without submenus.
+- **Settings aren't actions.** Something that is on or off, or a choice, is a control where it can be seen (a check box in the preferences, or in a panel beside the content), not an item to toggle in a menu.
+- **Every action is a command,** defined once with its name, icon, shortcut and whether it is enabled, and every control that offers it (a button, a split button's list, a context menu) shows that one definition.
+
+*Why:* a menu bar costs nothing to add to, so it collects every action that wasn't given a place, in categories that mean little past File and Edit, where users rarely look. Without one, each action needs a deliberate place, and the place shows what it acts on. Long toolbars of unfamiliar icons are no answer either, which is why the app action bar is short.
+
+### 13. Small scope, done properly
 It's better to have fewer widgets that are complete (keyboard, accessibility, display scaling, theming, tests) than many that are partial.
 
 ---
