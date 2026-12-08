@@ -4,8 +4,8 @@ use std::sync::{Arc, Mutex};
 
 use silica_app::{App, AppContext, Backend, Capabilities, MessageSender, WindowId, WindowOptions};
 use silica_gui::{
-    CursorIcon, EventExecutor, Gui, InputEvent, InputPurpose, KeyInput, KeyboardEvent as _, NodeId, PhysicalPoint,
-    PhysicalRect, TextInput, Themes, Variant, render::GuiResources,
+    CursorIcon, EventExecutor, Gui, InputEvent, InputPurpose, KeyInput, KeyboardEvent as _, Limit, NodeId,
+    PhysicalPoint, PhysicalRect, PhysicalSizeLimit, TextInput, Themes, Variant, render::GuiResources,
 };
 use silica_wgpu::TargetSize;
 use winit::{
@@ -60,6 +60,46 @@ fn window_attributes(options: &WindowOptions) -> WindowAttributes {
     attributes
 }
 
+/// The size, in physical pixels, that `gui`'s tree takes at its scale when nothing limits it: the size of a window
+/// fitted to its content. Rounded to whole logical pixels, which is what windows are sized in.
+fn fitted_size(gui: &mut Gui, scale: f64) -> PhysicalSize<u32> {
+    let measured = gui.measure_root(PhysicalSizeLimit::new(Limit::Unbounded, Limit::Unbounded));
+    let logical = |physical: i32| (physical as f64 / scale).ceil().max(1.0);
+    LogicalSize::new(logical(measured.width), logical(measured.height)).to_physical(scale)
+}
+
+/// The activation token the program was started with (the desktop's launcher, or another app, gives one so that the
+/// window may take the focus), removed from the environment so that programs this one starts don't use it.
+#[cfg(any(
+    target_os = "linux",
+    target_os = "dragonfly",
+    target_os = "freebsd",
+    target_os = "netbsd",
+    target_os = "openbsd"
+))]
+fn with_activation_token(event_loop: &ActiveEventLoop, attributes: WindowAttributes) -> WindowAttributes {
+    use winit::platform::startup_notify::{
+        EventLoopExtStartupNotify, WindowAttributesExtStartupNotify, reset_activation_token_env,
+    };
+    match event_loop.read_token_from_env() {
+        Some(token) => {
+            reset_activation_token_env();
+            attributes.with_activation_token(token)
+        }
+        None => attributes,
+    }
+}
+#[cfg(not(any(
+    target_os = "linux",
+    target_os = "dragonfly",
+    target_os = "freebsd",
+    target_os = "netbsd",
+    target_os = "openbsd"
+)))]
+fn with_activation_token(_: &ActiveEventLoop, attributes: WindowAttributes) -> WindowAttributes {
+    attributes
+}
+
 /// What the event loop's user events carry: AccessKit's events, and the app's messages.
 pub(crate) enum UserEvent<M> {
     AccessKit(accesskit_winit::Event),
@@ -85,6 +125,9 @@ struct AppWindow {
     cursor: CursorIcon,
     /// The text input last given to the platform's input method, while it is enabled.
     ime: Option<TextInput>,
+    /// The size the window was last fitted to its content, if it was opened without a size. While the window still
+    /// has that size, it is fitted again when the scale changes, since text doesn't scale exactly.
+    fitted: Option<PhysicalSize<u32>>,
 }
 
 impl AppWindow {
@@ -97,16 +140,12 @@ impl AppWindow {
         id: WindowId,
         build: Box<dyn FnOnce(&mut Gui) -> NodeId + '_>,
     ) -> Self {
-        // AccessKit must be connected to the window before it is first shown.
-        let attributes = window_attributes(options).with_visible(false);
+        // AccessKit must be connected to the window before it is first shown, and a window without a size is fitted
+        // to its GUI before then too.
+        let attributes = with_activation_token(event_loop, window_attributes(options).with_visible(false));
         let window = Arc::new(event_loop.create_window(attributes).unwrap());
         let accessibility = accesskit_winit::Adapter::with_event_loop_proxy(event_loop, &window, proxy);
-        window.set_visible(true);
-        let size = window.inner_size();
-        let size = TargetSize::new(size.width, size.height);
-        let surface = Surface::new(Box::new(event_loop.owned_display_handle()), window.clone(), size);
 
-        let resources = GuiResources::new(surface.gpu(), surface.surface_format());
         let mut gui = Gui::new(themes.get(system_variant(&window)).clone());
         gui.set_roles(themes.roles())
             .expect("`Themes::with_roles` checked that every theme has the roles");
@@ -114,6 +153,18 @@ impl AppWindow {
         gui.set_clipboard(Box::new(SystemClipboard::new()));
         let root = build(&mut gui);
         gui.set_root(root);
+        // A window that can't be resized keeps the size it is fitted to: winit makes it the minimum and maximum.
+        let fitted = options
+            .size
+            .is_none()
+            .then(|| fitted_size(&mut gui, window.scale_factor()));
+        let requested = fitted.and_then(|fitted| window.request_inner_size(fitted));
+        window.set_visible(true);
+        // Some platforms resize the window later, and say so with `Resized`.
+        let size = requested.unwrap_or_else(|| window.inner_size());
+        let size = TargetSize::new(size.width, size.height);
+        let surface = Surface::new(Box::new(event_loop.owned_display_handle()), window.clone(), size);
+        let resources = GuiResources::new(surface.gpu(), surface.surface_format());
         let mut app_window = AppWindow {
             id,
             gui,
@@ -123,6 +174,7 @@ impl AppWindow {
             window,
             cursor: CursorIcon::Default,
             ime: None,
+            fitted,
         };
         // Some platforms never send an initial `Resized` (X11 without a window manager, for example), so the initial
         // size is applied here.
@@ -384,8 +436,18 @@ impl<A: App> ApplicationHandler<UserEvent<A::Message>> for Runner<A> {
                 window.resize(TargetSize::new(size.width, size.height));
                 window.window.request_redraw();
             }
-            WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
+            WindowEvent::ScaleFactorChanged {
+                scale_factor,
+                inner_size_writer,
+            } => {
                 window.gui.set_scale_factor(*scale_factor as f32);
+                // A window still at the size it was fitted to is fitted again; winit keeps the logical size of others.
+                if window.fitted.is_some_and(|fitted| fitted == window.window.inner_size()) {
+                    let fitted = fitted_size(&mut window.gui, *scale_factor);
+                    if inner_size_writer.clone().request_inner_size(fitted).is_ok() {
+                        window.fitted = Some(fitted);
+                    }
+                }
                 window.window.request_redraw();
             }
             WindowEvent::ThemeChanged(theme) => {

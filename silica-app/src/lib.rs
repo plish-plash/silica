@@ -224,7 +224,8 @@ impl WindowId {
 pub struct WindowOptions {
     /// The title, which the window manager shows.
     pub title: String,
-    /// The size of the window's content, in logical pixels, or `None` for the backend's default.
+    /// The size of the window's content, in logical pixels, or `None` to fit the window to its GUI: the size the tree
+    /// takes when nothing limits it, measured again when the scale changes while the window still has that size.
     pub size: Option<LogicalSize>,
     /// The smallest size the user can resize the window's content to, in logical pixels, or `None` for no minimum.
     pub min_size: Option<LogicalSize>,
@@ -247,7 +248,7 @@ pub struct WindowOptions {
 }
 
 impl WindowOptions {
-    /// A resizable window titled `title`, of the backend's default size.
+    /// A resizable window titled `title`, fitted to its GUI.
     pub fn new(title: impl Into<String>) -> Self {
         WindowOptions {
             title: title.into(),

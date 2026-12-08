@@ -460,7 +460,8 @@ Embedded hosts (a game) keep embedding `silica-gui` directly, as now.
 - [x] `silica-winit` keeps winit's decorations.
 
 ### 5. The winit backend (`silica-winit`)
-- [ ] One window, on every platform winit supports, with no platform-specific code. Popups (menus, dropdown lists) and dialogs stay inside the window. Its winit event conversions stay public, and the `embed` example stays with it.
+- [x] One window, on every platform winit supports, with no platform-specific code. Popups (menus, dropdown lists) and dialogs stay inside the window. Its winit event conversions stay public, and the `embed` example stays with it.
+  Most of this came with task 2. From `silica-wayland`, it gained what was simple to share: a window opened without a size is fitted to its GUI before it is shown, and fitted again when the scale changes while it still has that size (`WindowOptions::size` now says `None` fits, on both backends); on Linux and the BSDs, `SystemClipboard` has the primary selection (arboard's, which under Wayland needs the compositor's data control protocol to have it), and the window takes the activation token the program was started with. The only platform-specific code is those last two and the app ID, behind `cfg`s for what winit and arboard expose on Linux. The `list` and `text` examples, whose content scrolls, now give their window a size.
 
 ### 6. Application features
 These go through the app API, so both backends have them, each in its own way.

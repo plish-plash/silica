@@ -110,6 +110,6 @@ fn build_gui(gui: &mut Gui) -> NodeId {
 }
 
 fn main() {
-    let options = WindowOptions::new("List Example");
+    let options = WindowOptions::new("List Example").size(LogicalSize::new(640, 480));
     run(options, Themes::built_in(), App::default(), build_gui);
 }

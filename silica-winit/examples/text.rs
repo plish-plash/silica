@@ -44,7 +44,7 @@ fn build_gui(gui: &mut Gui) -> NodeId {
 }
 
 fn main() {
-    let options = WindowOptions::new("Text Example");
+    let options = WindowOptions::new("Text Example").size(LogicalSize::new(640, 480));
     // With the `system` feature, the app connects to the system's fonts, and the built-in themes use them for the
     // characters their own fonts lack. Without it, those characters are drawn as boxes.
     #[cfg(feature = "system")]
