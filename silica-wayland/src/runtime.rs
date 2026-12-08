@@ -11,7 +11,7 @@ use calloop::{
 use silica_app::{App, AppContext, Backend, Capabilities, MessageSender, WindowId, WindowOptions};
 use silica_gui::{
     EventExecutor, Gui, Image, InputPurpose, KeyInput, Limit, NodeId, PhysicalSizeLimit, PopupEvent, PopupPlacement,
-    PopupSide, Themes, Variant,
+    PopupSide, Themes, Variant, WindowRequest,
 };
 use smithay_client_toolkit::{
     activation::{ActivationState, RequestData},
@@ -21,7 +21,10 @@ use smithay_client_toolkit::{
     primary_selection::PrimarySelectionManagerState,
     reexports::calloop_wayland_source::WaylandSource,
     registry::RegistryState,
-    seat::{SeatState, pointer::ThemedPointer},
+    seat::{
+        SeatState,
+        pointer::{self, ThemedPointer},
+    },
     session_lock::{SessionLock, SessionLockState},
     shell::{
         WaylandSurface,
@@ -37,14 +40,17 @@ use wayland_client::{
 };
 use wayland_protocols::{
     wp::text_input::zv3::client::zwp_text_input_v3::{self, ContentHint, ContentPurpose, ZwpTextInputV3},
-    xdg::shell::client::xdg_positioner::{Anchor as PopupAnchorEdge, ConstraintAdjustment, Gravity},
+    xdg::shell::client::{
+        xdg_positioner::{Anchor as PopupAnchorEdge, ConstraintAdjustment, Gravity},
+        xdg_toplevel::ResizeEdge,
+    },
 };
 
 use crate::{
     ExclusiveZone, LayerOptions, LockState,
     clipboard::{Selections, SharedSelections, WaylandClipboard},
     gpu::GpuContext,
-    input::{self, InputEvent},
+    input::{self, InputEvent, MouseButtonEvent},
     protocols::{ExportData, NoEvents, Protocols, SurfaceScale},
     window::{AppWindow, PopupSurface, Role},
 };
@@ -141,7 +147,9 @@ pub struct Wayland<A: App> {
     /// The window the pointer is over, and the popup if it is over one of the window's popups.
     pub(crate) pointer_focus: Option<(WindowId, Option<NodeId>)>,
     /// The cursor last set, while the pointer is over a window.
-    pub(crate) cursor: Option<silica_gui::CursorIcon>,
+    pub(crate) cursor: Option<pointer::CursorIcon>,
+    /// The window whose resize border the pointer is on, and the edge it grabs there.
+    pub(crate) pointer_edge: Option<(WindowId, ResizeEdge)>,
     pub(crate) modifiers: silica_gui::Modifiers,
     /// The token the app was started with (`XDG_ACTIVATION_TOKEN`), which its first window is activated with.
     activation_token: Option<String>,
@@ -237,6 +245,7 @@ pub(crate) fn run<A: App>(themes: Themes, app: A, hooks: Hooks<A>) {
         keyboard_focus: None,
         pointer_focus: None,
         cursor: None,
+        pointer_edge: None,
         modifiers: silica_gui::Modifiers::NONE,
         activation_token,
         token_callbacks: HashMap::new(),
@@ -323,6 +332,7 @@ impl<A: App> Runtime<A> {
     /// After the app or the GUIs may have changed: gives popups their surfaces, applies the cursor and the input
     /// method, and decides whether the app exits.
     pub(crate) fn update(&mut self) {
+        self.handle_window_requests();
         for index in 0..self.state.windows.len() {
             self.state.handle_popup_events(index);
         }
@@ -333,6 +343,37 @@ impl<A: App> Runtime<A> {
         }
         if self.started && self.hooks.exit_without_windows && self.state.windows.is_empty() {
             self.state.exit = true;
+        }
+    }
+
+    /// Does what the windows' GUIs asked of their windows, such as a title bar's close button.
+    fn handle_window_requests(&mut self) {
+        let mut requests = Vec::new();
+        for window in &mut self.state.windows {
+            let id = window.id;
+            requests.extend(
+                window
+                    .gui
+                    .take_window_requests()
+                    .into_iter()
+                    .map(|request| (id, request)),
+            );
+        }
+        for (id, request) in requests {
+            match request {
+                WindowRequest::Close => self.call(|app, context| app.close_requested(context, id)),
+                request => {
+                    if self.state.window_request(id, request) {
+                        // The compositor takes the press that started the move, and its release, so the GUI is told
+                        // the press ended.
+                        let release = MouseButtonEvent {
+                            button: input::BTN_LEFT,
+                            pressed: false,
+                        };
+                        self.input(id, None, vec![InputEvent::MouseButton(release)]);
+                    }
+                }
+            }
         }
     }
 
@@ -519,7 +560,7 @@ impl<A: App> Wayland<A> {
     pub(crate) fn window_mut(&mut self, id: WindowId) -> Option<&mut AppWindow> {
         self.windows.iter_mut().find(|window| window.id == id)
     }
-    fn window(&self, id: WindowId) -> Option<&AppWindow> {
+    pub(crate) fn window(&self, id: WindowId) -> Option<&AppWindow> {
         self.windows.iter().find(|window| window.id == id)
     }
     /// The window `wl_surface` belongs to, and the popup if it is a popup's.
@@ -631,7 +672,7 @@ impl<A: App> Wayland<A> {
                     let window = &self.windows[index];
                     if let Some(surface) = window.popups.iter().find(|surface| surface.node == popup)
                         && surface.popup.xdg_popup().version() >= 3
-                        && let Some(positioner) = self.positioner(&placement, window.scale)
+                        && let Some(positioner) = self.positioner(&placement, window)
                     {
                         self.next_reposition = self.next_reposition.wrapping_add(1);
                         surface.popup.reposition(&positioner, self.next_reposition);
@@ -641,12 +682,17 @@ impl<A: App> Wayland<A> {
             }
         }
     }
-    /// An `xdg_positioner` for `placement`, at the window's scale `factor`.
-    fn positioner(&self, placement: &PopupPlacement, factor: f64) -> Option<XdgPositioner> {
+    /// An `xdg_positioner` for `placement`, in `window`.
+    fn positioner(&self, placement: &PopupPlacement, window: &AppWindow) -> Option<XdgPositioner> {
+        let factor = window.scale;
         let positioner = XdgPositioner::new(&self.xdg_shell).ok()?;
         let floor = |physical: i32| (physical as f64 / factor).floor() as i32;
         let ceil = |physical: i32| ((physical as f64 / factor).ceil() as i32).max(1);
-        let rect = placement.anchor_rect;
+        let mut rect = placement.anchor_rect;
+        // The anchor of a popup of the window is relative to its geometry, inside the resize border.
+        if placement.parent.is_none() {
+            rect.origin -= window.geometry_offset();
+        }
         positioner.set_size(ceil(placement.size.width), ceil(placement.size.height));
         positioner.set_anchor_rect(
             floor(rect.min_x()),
@@ -691,7 +737,7 @@ impl<A: App> Wayland<A> {
                 Role::Lock(_) => return None,
             },
         };
-        let positioner = self.positioner(&placement, window.scale)?;
+        let positioner = self.positioner(&placement, window)?;
         let wl_surface = self.compositor.create_surface(&self.qh);
         let popup = Popup::from_surface(parent.as_ref(), &positioner, &self.qh, wl_surface, &self.xdg_shell).ok()?;
         if parent.is_none()
@@ -704,7 +750,10 @@ impl<A: App> Wayland<A> {
         }
         let scale = SurfaceScale::new(&self.protocols, &self.qh, popup.wl_surface(), false);
         popup.wl_surface().commit();
-        self.windows[index].popups.push(PopupSurface::new(node, popup, scale));
+        let of_window = placement.parent.is_none();
+        self.windows[index]
+            .popups
+            .push(PopupSurface::new(node, popup, scale, of_window));
         Some(())
     }
 
@@ -716,14 +765,55 @@ impl<A: App> Wayland<A> {
         let Some(cursor) = self.window(id).map(|window| window.gui.cursor()) else {
             return;
         };
+        let cursor = match self.pointer_edge {
+            Some((window, edge)) if window == id => input::resize_cursor(edge),
+            _ => input::cursor_icon(cursor),
+        };
         if self.cursor != Some(cursor)
             && let Some(pointer) = &self.pointer
         {
-            if let Err(error) = pointer.set_cursor(&self.conn, input::cursor_icon(cursor)) {
+            if let Err(error) = pointer.set_cursor(&self.conn, cursor) {
                 log::debug!("can't set the cursor: {error}");
             }
             self.cursor = Some(cursor);
         }
+    }
+    /// Does what a window's GUI asked of it, except closing it, which the app is asked about. Returns whether the
+    /// compositor took the press in progress, to move the window.
+    fn window_request(&mut self, id: WindowId, request: WindowRequest) -> bool {
+        let Some(window) = self.window(id) else {
+            return false;
+        };
+        let Role::Toplevel(toplevel) = &window.role else {
+            return false;
+        };
+        let press = self.seat.as_ref().zip(self.last_serial);
+        match request {
+            WindowRequest::Move => {
+                if let Some((seat, serial)) = press {
+                    toplevel.move_(seat, serial);
+                    return true;
+                }
+            }
+            WindowRequest::ToggleMaximized if window.resizable => {
+                if window.toplevel_state.maximized {
+                    toplevel.unset_maximized();
+                } else {
+                    toplevel.set_maximized();
+                }
+            }
+            WindowRequest::Minimize => toplevel.set_minimized(),
+            WindowRequest::ShowMenu(point) => {
+                if let Some((seat, serial)) = press {
+                    // The menu's position is relative to the window's geometry, in logical pixels.
+                    let point = point - window.geometry_offset();
+                    let logical = |physical: i32| (physical as f64 / window.scale).round() as i32;
+                    toplevel.show_window_menu(seat, serial, (logical(point.x), logical(point.y)));
+                }
+            }
+            _ => {}
+        }
+        false
     }
     /// Enables the input method while a text field has the focus in the window with text input focus, and tells it
     /// where the caret is and whether a password is typed.
@@ -1065,9 +1155,14 @@ impl<A: App> Backend<A> for Wayland<A> {
         let id = self.next_window_id();
         let mut gui = self.new_gui(build, true);
         let wl_surface = self.compositor.create_surface(&self.qh);
-        let toplevel = self
-            .xdg_shell
-            .create_window(wl_surface, WindowDecorations::RequestServer, &self.qh);
+        // Server-side decorations, unless the compositor has none or prefers the window's own, or the user asks for
+        // silica's.
+        let decorations = if std::env::var_os("SILICA_DECORATIONS").is_some_and(|value| value == "client") {
+            WindowDecorations::ClientOnly
+        } else {
+            WindowDecorations::RequestServer
+        };
+        let toplevel = self.xdg_shell.create_window(wl_surface, decorations, &self.qh);
         toplevel.set_title(options.title.clone());
         if let Some(app_id) = &options.app_id {
             toplevel.set_app_id(app_id.clone());
@@ -1078,13 +1173,6 @@ impl<A: App> Backend<A> for Wayland<A> {
             let content = gui.measure_root(PhysicalSizeLimit::new(Limit::Unbounded, Limit::Unbounded));
             (content.width.max(1) as u32, content.height.max(1) as u32)
         });
-        if let Some(min_size) = options.min_size {
-            toplevel.set_min_size(Some(logical(min_size)));
-        }
-        if !options.resizable {
-            toplevel.set_min_size(Some(size));
-            toplevel.set_max_size(Some(size));
-        }
         if options.maximized {
             toplevel.set_maximized();
         }
@@ -1106,7 +1194,11 @@ impl<A: App> Backend<A> for Wayland<A> {
         let token = self.activation_token.take();
         let window = self.insert(id, Role::Toplevel(toplevel.clone()), gui, size, 1.0);
         window.fit_content = (options.size.is_none(), options.size.is_none());
+        window.content_size = options.size.map(logical);
+        window.min_size = options.min_size.map(logical);
+        window.title = options.title.clone();
         window.resizable = options.resizable;
+        window.update_default_size();
         window.parent = parent.is_some().then_some(options.parent).flatten();
         window.modal = window.parent.is_some() && options.modal;
         window.dialog = dialog;
@@ -1127,8 +1219,8 @@ impl<A: App> Backend<A> for Wayland<A> {
         self.window_mut(window).map(|window| &mut window.gui)
     }
     fn set_title(&mut self, window: WindowId, title: &str) {
-        if let Some(Role::Toplevel(toplevel)) = self.window(window).map(|window| &window.role) {
-            toplevel.set_title(title);
+        if let Some(window) = self.window_mut(window) {
+            window.set_title(title);
         }
     }
     fn set_maximized(&mut self, window: WindowId, maximized: bool) {

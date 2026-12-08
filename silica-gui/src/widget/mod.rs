@@ -15,11 +15,12 @@ mod spin;
 mod splitter;
 mod tabs;
 mod text;
+mod titlebar;
 
 pub(crate) use self::exclusive::*;
 pub use self::{
     builder::*, button::*, dropdown::*, form::*, group::*, label::*, list::*, picture::*, progress::*, scroll::*,
-    segmented::*, slider::*, spin::*, splitter::*, tabs::*, text::*,
+    segmented::*, slider::*, spin::*, splitter::*, tabs::*, text::*, titlebar::*,
 };
 use crate::*;
 

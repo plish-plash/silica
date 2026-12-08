@@ -1,0 +1,332 @@
+use crate::*;
+
+/// How far the pointer must move while pressed on a title bar before the window starts moving, in logical pixels, so
+/// that a click (or the first click of a double click) doesn't move it.
+const DRAG_THRESHOLD: f32 = 4.0;
+
+/// Which buttons a [`TitleBar`] shows: what the desktop lets the window do. A compositor that can't minimize windows
+/// (such as a tiling one) gets no minimize button.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WindowControls {
+    /// The minimize button.
+    pub minimize: bool,
+    /// The maximize button, which restores a maximized window.
+    pub maximize: bool,
+    /// The close button.
+    pub close: bool,
+}
+
+impl WindowControls {
+    /// Every button.
+    pub const ALL: WindowControls = WindowControls {
+        minimize: true,
+        maximize: true,
+        close: true,
+    };
+}
+
+impl Default for WindowControls {
+    fn default() -> Self {
+        WindowControls::ALL
+    }
+}
+
+/// The title bar that a backend draws for a window when the desktop doesn't draw one (client-side decorations): the
+/// window's title, then buttons to minimize, maximize and close it.
+///
+/// It is drawn as a [`SurfaceRole::TITLEBAR`], with the title in [`FontRole::HEADING`] and the buttons as
+/// [`VisualRole::BUTTON_TITLEBAR`], so it follows the theme, and assistive technology sees a title bar named by the
+/// title. What the window does is the host's: the title bar asks for it with [`WindowRequest`]s. Dragging it moves the
+/// window, a double click maximizes or restores it, and a click with the secondary button shows the desktop's window
+/// menu.
+///
+/// A title that doesn't fit ends in an ellipsis: the title bar's measured width doesn't include it, so a window sized
+/// to its content isn't widened by its title.
+///
+/// Create one with [`TitleBar::builder`]. Apps don't: the backend puts it above the app's content, and apps can't add
+/// controls to it.
+pub struct TitleBar {
+    title: WidgetId<TitleText>,
+    minimize: WidgetId<Button<WindowControl>>,
+    maximize: WidgetId<Button<WindowControl>>,
+    close: WidgetId<Button<WindowControl>>,
+    maximize_icon: WidgetId<Icon>,
+    /// Where the primary button was pressed, until it is released or the window starts moving.
+    press: Option<PhysicalPoint>,
+}
+
+impl TitleBar {
+    /// A builder for a title bar showing `title`, with every button.
+    pub fn builder(title: &str) -> TitleBarBuilder {
+        TitleBarBuilder {
+            node: Gui::node_builder()
+                .name(title)
+                .surface(SurfaceRole::TITLEBAR)
+                .modify_style(|style| style.cross_align = Align::Center)
+                .metric_style(MetricStyle {
+                    padding: Some(MetricRole::TITLEBAR_PADDING),
+                    ..Default::default()
+                }),
+            title: title.to_string(),
+            controls: WindowControls::ALL,
+        }
+    }
+}
+
+impl Widget for TitleBar {
+    fn input(&mut self, input: &GuiInput, context: &mut InputContext) -> InputAction {
+        let area = context.area();
+        let over = !input.blocked && input.pointer_over(area.border_rect());
+        match input.event {
+            InputKind::PointerDown {
+                button: PointerButton::Primary,
+                clicks,
+            } if over => {
+                // Every second click is a double click, so that clicking on quickly maximizes and restores in turn.
+                if clicks % 2 == 0 {
+                    self.press = None;
+                    context.request_window(WindowRequest::ToggleMaximized);
+                } else {
+                    self.press = Some(input.pointer);
+                }
+                InputAction::Block
+            }
+            InputKind::PointerDown {
+                button: PointerButton::Secondary,
+                ..
+            } if over => {
+                context.request_window(WindowRequest::ShowMenu(input.pointer));
+                InputAction::Block
+            }
+            InputKind::PointerMove if input.captured => {
+                if let Some(press) = self.press
+                    && (input.pointer - press).to_f32().length() >= DRAG_THRESHOLD * area.scale.get()
+                {
+                    self.press = None;
+                    context.request_window(WindowRequest::Move);
+                }
+                InputAction::Block
+            }
+            InputKind::PointerUp { .. } if input.captured => {
+                self.press = None;
+                InputAction::Block
+            }
+            _ => InputAction::Pass,
+        }
+    }
+    fn draw(&mut self, _context: &mut DrawContext) {}
+    fn accessibility(
+        &self,
+        node: &mut accessibility::accesskit::Node,
+        _context: &mut accessibility::AccessibilityContext,
+    ) {
+        node.set_role(accessibility::accesskit::Role::TitleBar);
+    }
+}
+
+impl WidgetId<TitleBar> {
+    /// Changes the title. Does nothing if the title bar has been deleted.
+    pub fn set_title(&self, gui: &mut Gui, title: &str) {
+        let Some(bar) = gui.get_widget(*self) else {
+            return;
+        };
+        let text = bar.title;
+        gui.set_name(*self, title);
+        if let Some(text) = gui.get_widget_mut(text) {
+            text.set_text(title);
+            gui.request_layout(*self);
+        }
+    }
+    /// Shows whether the window is maximized: the maximize button becomes a restore button. Does nothing if the title
+    /// bar has been deleted.
+    pub fn set_maximized(&self, gui: &mut Gui, maximized: bool) {
+        let Some(bar) = gui.get_widget(*self) else {
+            return;
+        };
+        let (button, icon) = (bar.maximize, bar.maximize_icon);
+        let (name, role) = if maximized {
+            ("Restore", IconRole::WINDOW_RESTORE)
+        } else {
+            ("Maximize", IconRole::WINDOW_MAXIMIZE)
+        };
+        gui.set_name(button, name);
+        icon.set_icon(gui, role);
+    }
+    /// Shows only the buttons in `controls`. Does nothing if the title bar has been deleted.
+    pub fn set_controls(&self, gui: &mut Gui, controls: WindowControls) {
+        let Some(bar) = gui.get_widget(*self) else {
+            return;
+        };
+        let buttons = [
+            (bar.minimize, controls.minimize),
+            (bar.maximize, controls.maximize),
+            (bar.close, controls.close),
+        ];
+        for (button, shown) in buttons {
+            let visibility = if shown {
+                Visibility::Visible
+            } else {
+                Visibility::Collapsed
+            };
+            if gui
+                .get_style(button)
+                .is_some_and(|style| style.visibility != visibility)
+            {
+                gui.modify_style(button, |style| style.visibility = visibility);
+            }
+        }
+    }
+}
+
+/// Builds a [`TitleBar`]. Create one with [`TitleBar::builder`].
+#[must_use]
+pub struct TitleBarBuilder {
+    node: NodeBuilder,
+    title: String,
+    controls: WindowControls,
+}
+
+impl TitleBarBuilder {
+    /// Shows only the buttons in `controls`. The default is [`WindowControls::ALL`].
+    pub fn controls(mut self, controls: WindowControls) -> Self {
+        self.controls = controls;
+        self
+    }
+    /// Creates the title bar.
+    pub fn build(self, gui: &mut Gui) -> WidgetId<TitleBar> {
+        let title = Gui::node_builder()
+            .modify_style(|style| style.grow = true)
+            .build_widget(gui, TitleText::new(gui.font_system(), &self.title));
+        let control = |gui: &mut Gui, name: &str, icon: IconRole, request: WindowRequest| {
+            let button = Button::window_control_builder(name)
+                .build(gui, move |mut context| context.gui().request_window(request));
+            let icon = Icon::builder(icon).build(gui);
+            gui.add_child(button, icon);
+            (button, icon)
+        };
+        let (minimize, _) = control(gui, "Minimize", IconRole::WINDOW_MINIMIZE, WindowRequest::Minimize);
+        let (maximize, maximize_icon) = control(
+            gui,
+            "Maximize",
+            IconRole::WINDOW_MAXIMIZE,
+            WindowRequest::ToggleMaximized,
+        );
+        let (close, _) = control(gui, "Close", IconRole::WINDOW_CLOSE, WindowRequest::Close);
+        let bar = self.node.build_widget(
+            gui,
+            TitleBar {
+                title,
+                minimize,
+                maximize,
+                close,
+                maximize_icon,
+                press: None,
+            },
+        );
+        for child in [NodeId::from(title), minimize.into(), maximize.into(), close.into()] {
+            gui.add_child(bar, child);
+        }
+        bar.set_controls(gui, self.controls);
+        bar
+    }
+}
+impl Builder for TitleBarBuilder {
+    fn node_builder(&mut self) -> &mut NodeBuilder {
+        &mut self.node
+    }
+}
+
+/// A title bar's title: one line, ending in an ellipsis if it doesn't fit, and measured as zero wide so that it never
+/// widens the title bar. Hidden from assistive technology, since the title bar is named by it.
+struct TitleText {
+    font_system: FontSystem,
+    /// The whole title.
+    text: TextLayout,
+    /// The font and scale the title was last measured in.
+    shaped: Option<(Font, ScaleFactor)>,
+    /// What is shown when the whole title doesn't fit: as much of it as fits with an ellipsis, and the width it was
+    /// shortened for.
+    shortened: Option<(i32, TextLayout)>,
+}
+
+impl TitleText {
+    fn new(font_system: &FontSystem, title: &str) -> Self {
+        TitleText {
+            font_system: font_system.clone(),
+            text: TextLayout::new(title),
+            shaped: None,
+            shortened: None,
+        }
+    }
+    /// Shows the title, `title`, in place of the one shown.
+    fn set_text(&mut self, title: &str) {
+        self.text.set_text(title);
+        self.shortened = None;
+    }
+    /// The longest start of the title that fits in `width` with an ellipsis after it, laid out.
+    fn shorten(&self, width: i32, font: Font, scale: ScaleFactor) -> TextLayout {
+        let title = self.text.text();
+        let ends: Vec<usize> = title.char_indices().map(|(index, _)| index).collect();
+        let layout = |count: usize| {
+            let mut text = TextLayout::new(&format!("{}…", title[..ends[count]].trim_end()));
+            let size = text.layout(&self.font_system, font, scale, None);
+            (text, size.width <= width)
+        };
+        // The most characters that fit: at least none, so that the ellipsis shows something was cut.
+        let (mut fits, mut too_many) = (0, ends.len());
+        while too_many - fits > 1 {
+            let middle = (fits + too_many) / 2;
+            if layout(middle).1 {
+                fits = middle;
+            } else {
+                too_many = middle;
+            }
+        }
+        layout(fits).0
+    }
+}
+
+impl Widget for TitleText {
+    fn theme_changed(&mut self, theme: &Theme) {
+        self.font_system = theme.font_system().clone();
+        self.text.invalidate();
+        self.shortened = None;
+    }
+    fn measure(&mut self, _available_space: PhysicalSizeLimit, context: &mut MeasureContext) -> PhysicalSize {
+        let font = crate::theme::font(context.theme(), FontRole::HEADING);
+        let size = self.text.layout(&self.font_system, font, context.scale(), None);
+        if self.shaped != Some((font, context.scale())) {
+            self.shaped = Some((font, context.scale()));
+            self.shortened = None;
+        }
+        PhysicalSize::new(0, size.height)
+    }
+    fn layout(&mut self, area: &Area) {
+        let width = area.content_rect.width();
+        if self.text.size().width <= width {
+            self.shortened = None;
+        } else if self.shortened.as_ref().is_none_or(|(shortened, _)| *shortened != width)
+            && let Some((font, scale)) = self.shaped
+        {
+            self.shortened = Some((width, self.shorten(width, font, scale)));
+        }
+    }
+    fn draw(&mut self, context: &mut DrawContext) {
+        let rect = context.area().content_rect;
+        let text = self.shortened.as_ref().map_or(&self.text, |(_, shortened)| shortened);
+        let origin = PhysicalPoint::new(rect.min_x(), rect.min_y() + (rect.height() - text.size().height) / 2);
+        let renderer = context.renderer();
+        let color = renderer.foreground();
+        // Even the ellipsis alone may not fit.
+        renderer.push_scroll_area(rect, PhysicalVector::zero());
+        renderer.draw_text(text, origin, color);
+        renderer.pop_scroll_area();
+    }
+    fn accessibility(
+        &self,
+        node: &mut accessibility::accesskit::Node,
+        _context: &mut accessibility::AccessibilityContext,
+    ) {
+        node.set_hidden();
+    }
+}

@@ -141,6 +141,7 @@ mod text_layout;
 mod theme;
 mod tree;
 mod widget;
+mod window;
 
 use std::{any::Any, marker::PhantomData, rc::Rc};
 
@@ -165,6 +166,7 @@ pub use zeroize::Zeroizing;
 pub(crate) use crate::events::CurrentWidget;
 pub use crate::{
     clipboard::*, context::*, events::*, input::*, metric_style::*, popup::*, shortcut::*, text_layout::*, widget::*,
+    window::*,
 };
 use crate::{
     popup::{Popup, PopupState},
@@ -297,6 +299,8 @@ pub struct Gui {
     frame: Option<render::Frame>,
     theme_texture: Option<Texture>,
     exit_requested: bool,
+    /// What the GUI asked of its window, until the host takes it.
+    window_requests: Vec<WindowRequest>,
 }
 
 impl Gui {
@@ -343,6 +347,7 @@ impl Gui {
             frame: None,
             theme_texture: None,
             exit_requested: false,
+            window_requests: Vec::new(),
         }
     }
 

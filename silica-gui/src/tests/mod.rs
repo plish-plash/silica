@@ -16,6 +16,7 @@ mod scroll;
 mod spin;
 mod splitter;
 mod text;
+mod titlebar;
 mod tree;
 
 use std::{cell::RefCell, rc::Rc};

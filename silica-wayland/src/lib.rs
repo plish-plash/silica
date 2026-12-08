@@ -27,8 +27,11 @@
 //! technology the accessibility tree (AccessKit's Unix adapter), and follows the desktop's light or dark preference
 //! (from the XDG desktop portal).
 //!
-//! Not done yet (ROADMAP Phase 7.3 and 7.4): drag and drop; client-side decorations, so a window on a compositor that
-//! doesn't draw them (GNOME) has none; and input from more than one seat.
+//! Windows have server-side decorations when the compositor offers them, and draw their own otherwise (GNOME): a frame
+//! and a [`TitleBar`](silica_gui::TitleBar) from the theme, which move, maximize and resize the window. Set
+//! `SILICA_DECORATIONS=client` to ask for client-side decorations on a compositor that has server-side ones.
+//!
+//! Not done yet (ROADMAP Phase 7.3 and 7.7): drag and drop, and input from more than one seat.
 //!
 //! On platforms without Wayland, the crate is empty.
 //!

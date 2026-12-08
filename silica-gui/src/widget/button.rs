@@ -20,6 +20,9 @@ pub(crate) enum ButtonKind {
     /// One of a spin box's up and down buttons, drawn as [`VisualRole::BUTTON_FLAT`]. It isn't focusable, and it is
     /// hidden from assistive technology: the spin box handles the keys and actions that step its value.
     Stepper,
+    /// A button on a window's title bar, drawn as [`VisualRole::BUTTON_TITLEBAR`]. It isn't focusable: the desktop's
+    /// own keys close and maximize windows.
+    WindowControl,
 }
 
 impl ButtonKind {
@@ -31,6 +34,7 @@ impl ButtonKind {
             ButtonKind::Tab => VisualRole::BUTTON_TAB,
             ButtonKind::MenuItem | ButtonKind::Stepper => VisualRole::BUTTON_FLAT,
             ButtonKind::Segment => VisualRole::BUTTON_SEGMENT,
+            ButtonKind::WindowControl => VisualRole::BUTTON_TITLEBAR,
         }
     }
 }
@@ -249,6 +253,8 @@ pub(crate) struct MenuItem;
 pub(crate) struct Segment;
 /// A [`ButtonBuilder`] for a spin box's up or down button, which only a spin box creates.
 pub(crate) struct Stepper;
+/// A [`ButtonBuilder`] for a button on a window's title bar, which only a title bar creates.
+pub(crate) struct WindowControl;
 
 impl<K> ButtonBuilder<K> {
     fn new(kind: ButtonKind, label: Option<&str>, name: Option<&str>) -> Self {
@@ -262,6 +268,7 @@ impl<K> ButtonBuilder<K> {
                 min_width: Some(MetricRole::SPIN_BUTTON_WIDTH),
                 ..Default::default()
             },
+            ButtonKind::WindowControl => MetricStyle::square(MetricRole::TITLEBAR_BUTTON_SIZE),
             _ => Button::METRIC_STYLE,
         };
         ButtonBuilder {
@@ -451,6 +458,15 @@ impl ButtonBuilder<Stepper> {
         self.build_push(gui, on_clicked)
     }
 }
+impl ButtonBuilder<WindowControl> {
+    /// Creates the button, which calls `on_clicked` each time it is activated.
+    pub(crate) fn build<F>(self, gui: &mut Gui, on_clicked: F) -> WidgetId<Button<WindowControl>>
+    where
+        F: Fn(EventContext<Button<WindowControl>>) + 'static,
+    {
+        self.build_push(gui, on_clicked)
+    }
+}
 impl ButtonBuilder<MenuItem> {
     /// Creates the menu item, which calls `on_clicked` when it is activated.
     pub(crate) fn build<F>(self, gui: &mut Gui, on_clicked: F) -> WidgetId<Button<MenuItem>>
@@ -571,6 +587,12 @@ impl Button {
         let mut builder = ButtonBuilder::new(ButtonKind::Stepper, None, None).modify_style(|style| style.grow = true);
         builder.node = builder.node.child(arrow);
         builder
+    }
+    /// A builder for a button on a window's title bar named `name`, a [`MetricRole::TITLEBAR_BUTTON_SIZE`] square. Its
+    /// content, an icon, is added by the title bar.
+    pub(crate) fn window_control_builder(name: &str) -> ButtonBuilder<WindowControl> {
+        ButtonBuilder::new(ButtonKind::WindowControl, None, Some(name))
+            .modify_style(|style| style.main_align = Align::Center)
     }
     /// A builder for a menu item with a text `label`, for a menu.
     pub(crate) fn menu_item_builder(label: &str) -> ButtonBuilder<MenuItem> {
@@ -766,7 +788,9 @@ impl<K: 'static> Widget for Button<K> {
             (_, ButtonKind::MenuItem) => Role::MenuItem,
             (ButtonEvent::Exclusive(..), ButtonKind::Segment) => Role::RadioButton,
             (_, ButtonKind::Button) if self.is_default => Role::DefaultButton,
-            (_, ButtonKind::Button | ButtonKind::Segment | ButtonKind::Stepper) => Role::Button,
+            (_, ButtonKind::Button | ButtonKind::Segment | ButtonKind::Stepper | ButtonKind::WindowControl) => {
+                Role::Button
+            }
         };
         node.set_role(role);
         match &self.on_clicked {
@@ -801,7 +825,8 @@ impl<K: 'static> Widget for Button<K> {
         // An exclusive group is a single stop for Tab: only the button that is on is focusable, or every button if none
         // is. The arrow keys move between the buttons.
         // A spin box's buttons aren't Tab stops: its text field takes the keys that step the value.
-        self.kind != ButtonKind::Stepper
+        // Nor are a title bar's: the desktop's own keys close and maximize windows.
+        !matches!(self.kind, ButtonKind::Stepper | ButtonKind::WindowControl)
             && match &self.on_clicked {
                 ButtonEvent::Exclusive(group, _) => self.toggled || group.on_count.get() == 0,
                 _ => true,

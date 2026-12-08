@@ -5,6 +5,7 @@ use smithay_client_toolkit::seat::{
     keyboard::{self, Keysym},
     pointer,
 };
+use wayland_protocols::xdg::shell::client::xdg_toplevel::ResizeEdge;
 
 /// A Wayland key event, as silica sees it.
 pub(crate) struct KeyboardEvent {
@@ -36,7 +37,7 @@ pub(crate) struct MouseButtonEvent {
 }
 
 // From linux/input-event-codes.h.
-const BTN_LEFT: u32 = 0x110;
+pub(crate) const BTN_LEFT: u32 = 0x110;
 const BTN_RIGHT: u32 = 0x111;
 const BTN_MIDDLE: u32 = 0x112;
 
@@ -133,6 +134,22 @@ fn physical_key(code: u32) -> Option<Key> {
         53 => Key::Slash,
         _ => return None,
     })
+}
+
+/// The cursor for resizing a window from `edge`.
+pub(crate) fn resize_cursor(edge: ResizeEdge) -> pointer::CursorIcon {
+    use pointer::CursorIcon as C;
+    match edge {
+        ResizeEdge::Top => C::NResize,
+        ResizeEdge::Bottom => C::SResize,
+        ResizeEdge::Left => C::WResize,
+        ResizeEdge::Right => C::EResize,
+        ResizeEdge::TopLeft => C::NwResize,
+        ResizeEdge::TopRight => C::NeResize,
+        ResizeEdge::BottomLeft => C::SwResize,
+        ResizeEdge::BottomRight => C::SeResize,
+        _ => C::Default,
+    }
 }
 
 /// The cursor-shape name for a silica cursor.

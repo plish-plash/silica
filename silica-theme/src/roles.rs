@@ -97,6 +97,12 @@ impl IconRole {
     pub const VIEW_REFRESH: IconRole = IconRole("view-refresh");
     /// Closes a window, tab or panel.
     pub const WINDOW_CLOSE: IconRole = IconRole("window-close");
+    /// Minimizes a window, on the title bar silica draws when the desktop doesn't.
+    pub const WINDOW_MINIMIZE: IconRole = IconRole("window-minimize");
+    /// Maximizes a window, on the title bar silica draws when the desktop doesn't.
+    pub const WINDOW_MAXIMIZE: IconRole = IconRole("window-maximize");
+    /// Returns a maximized window to its size before, on the title bar silica draws when the desktop doesn't.
+    pub const WINDOW_RESTORE: IconRole = IconRole("window-restore");
     /// The icon roles every theme must define.
     pub const BUILT_IN: &[IconRole] = &[
         Self::LIST_ADD,
@@ -111,6 +117,9 @@ impl IconRole {
         Self::GO_UP,
         Self::VIEW_REFRESH,
         Self::WINDOW_CLOSE,
+        Self::WINDOW_MINIMIZE,
+        Self::WINDOW_MAXIMIZE,
+        Self::WINDOW_RESTORE,
     ];
 
     /// An icon role named `name`, as in the freedesktop icon naming specification, such as an app's own.
@@ -230,6 +239,13 @@ impl MetricRole {
     /// that segment's right value in a row, or its bottom value in a column, so that the edges they share are drawn
     /// once. A pressed look must keep its border where the normal look's is, so that it lines up with its neighbors.
     pub const SEGMENT_OVERLAP: MetricRole = MetricRole("segment.overlap");
+    /// The space between a window's title bar, when silica draws it, and its title and buttons, as side offsets.
+    pub const TITLEBAR_PADDING: MetricRole = MetricRole("titlebar.padding");
+    /// The width and height of the buttons on a window's title bar, when silica draws it.
+    pub const TITLEBAR_BUTTON_SIZE: MetricRole = MetricRole("titlebar.button_size");
+    /// How far outside a window's frame, when silica draws it, the pointer can grab its edge to resize it. The border
+    /// is invisible, and floating windows have it; maximized and tiled ones don't.
+    pub const WINDOW_RESIZE_BORDER: MetricRole = MetricRole("window.resize_border");
     /// The metric roles every theme must define.
     pub const BUILT_IN: &[MetricRole] = &[
         Self::GRID,
@@ -254,6 +270,9 @@ impl MetricRole {
         Self::LIST_ROW_PADDING,
         Self::SPLITTER_WIDTH,
         Self::ICON_SIZE,
+        Self::TITLEBAR_PADDING,
+        Self::TITLEBAR_BUTTON_SIZE,
+        Self::WINDOW_RESIZE_BORDER,
     ];
     /// The built-in roles whose metric is side offsets rather than one number.
     pub const BUILT_IN_SIDES: &[MetricRole] = &[
@@ -261,6 +280,7 @@ impl MetricRole {
         Self::FIELD_PADDING,
         Self::SEGMENT_OVERLAP,
         Self::LIST_ROW_PADDING,
+        Self::TITLEBAR_PADDING,
     ];
 }
 
@@ -287,8 +307,14 @@ impl SurfaceRole {
     pub const POPUP: SurfaceRole = SurfaceRole("popup");
     /// Where the user enters a value, such as a text field.
     pub const FIELD: SurfaceRole = SurfaceRole("field");
+    /// The frame of a window, when silica draws its decorations because the desktop doesn't: around the title bar and
+    /// the window's content. Its nine-slice's insets are the frame's border.
+    pub const WINDOW: SurfaceRole = SurfaceRole("window");
+    /// A window's title bar, when silica draws it, inside the [`WINDOW`](Self::WINDOW) frame. Its nine-slice's insets are
+    /// the title bar's border, such as a groove along the bottom that separates it from the content.
+    pub const TITLEBAR: SurfaceRole = SurfaceRole("titlebar");
     /// The surface roles every theme must define.
-    pub const BUILT_IN: &[SurfaceRole] = &[Self::PANEL, Self::POPUP, Self::FIELD];
+    pub const BUILT_IN: &[SurfaceRole] = &[Self::PANEL, Self::POPUP, Self::FIELD, Self::WINDOW, Self::TITLEBAR];
 }
 
 impl VisualRole {
@@ -315,6 +341,9 @@ impl VisualRole {
     /// the segment is joined to its neighbors, and each segment after the first is drawn over the one before it by
     /// [`MetricRole::SEGMENT_OVERLAP`]. Toggled on, the segment is selected.
     pub const BUTTON_SEGMENT: VisualRole = VisualRole("button.segment");
+    /// The buttons on a window's title bar (minimize, maximize, close), when silica draws it because the desktop
+    /// doesn't. They show icons in the title bar's foreground.
+    pub const BUTTON_TITLEBAR: VisualRole = VisualRole("button.titlebar");
     /// The check mark of a check box that is on.
     pub const CHECKMARK: VisualRole = VisualRole("checkmark");
     /// An arrow pointing down, as on a dropdown button.
@@ -378,9 +407,9 @@ impl VisualRole {
 /// [`CONFIRM`](Self::CONFIRM), [`DELETE`](Self::DELETE) or an app's own `button.publish`.
 ///
 /// A button without a role is drawn as [`VisualRole::BUTTON`]. The roles of the other kinds of button (`button.tab`,
-/// `button.checkbox`, `button.segment`, `button.dropdown`, `button.handle`, `button.flat`) come from the widget that
-/// creates the button, and `button.default` from being a window's default button rather than from a role, so none of
-/// them, nor the roles named after them, can be a button role.
+/// `button.checkbox`, `button.segment`, `button.dropdown`, `button.handle`, `button.flat`, `button.titlebar`) come from
+/// the widget that creates the button, and `button.default` from being a window's default button rather than from a
+/// role, so none of them, nor the roles named after them, can be a button role.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ButtonRole(VisualRole);
 
@@ -399,6 +428,7 @@ impl ButtonRole {
         "button.dropdown",
         "button.handle",
         "button.segment",
+        "button.titlebar",
     ];
 
     /// A button role named `name`, such as an app's own `button.publish`, which falls back along its name to

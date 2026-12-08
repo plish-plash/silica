@@ -45,9 +45,15 @@ pub enum Presented {
 ///
 /// The format is an sRGB format if the surface supports one, so that the GPU encodes silica's linear colors and blends
 /// linearly. Otherwise silica encodes its colors itself, and blending happens in gamma space.
+///
+/// The surface is opaque unless it is made transparent with [`set_transparent`](Self::set_transparent).
 pub struct SurfaceTarget {
     surface: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
+    /// The opaque alpha mode the surface was configured with first.
+    opaque_mode: wgpu::CompositeAlphaMode,
+    /// Whether the surface supports premultiplied alpha, which silica's blending produces.
+    premultiplied: bool,
 }
 
 impl SurfaceTarget {
@@ -65,8 +71,8 @@ impl SurfaceTarget {
         let mut config = surface
             .get_default_config(adapter, size.width.max(1), size.height.max(1))
             .expect("the adapter can't present to the surface");
-        if let Some(format) = surface
-            .get_capabilities(adapter)
+        let capabilities = surface.get_capabilities(adapter);
+        if let Some(format) = capabilities
             .formats
             .iter()
             .copied()
@@ -75,7 +81,14 @@ impl SurfaceTarget {
             config.format = format;
         }
         surface.configure(device, &config);
-        SurfaceTarget { surface, config }
+        SurfaceTarget {
+            surface,
+            opaque_mode: config.alpha_mode,
+            premultiplied: capabilities
+                .alpha_modes
+                .contains(&wgpu::CompositeAlphaMode::PreMultiplied),
+            config,
+        }
     }
     /// The surface's format. Whatever draws to it, such as `silica-gui`'s `GuiResources`, must use this format.
     pub fn format(&self) -> wgpu::TextureFormat {
@@ -94,6 +107,26 @@ impl SurfaceTarget {
             self.config.height = height;
             self.surface.configure(device, &self.config);
         }
+    }
+    /// Whether the surface can be [made transparent](Self::set_transparent).
+    pub fn can_be_transparent(&self) -> bool {
+        self.premultiplied
+    }
+    /// Makes the surface transparent, so that the windowing system shows what is behind it wherever the frame isn't
+    /// opaque (such as the invisible resize border around a window that draws its own decorations), or opaque again.
+    /// The frame's colors are taken as premultiplied by their alpha, which is what silica's drawing produces. Returns
+    /// whether the surface is now transparent: never if it [can't be](Self::can_be_transparent).
+    pub fn set_transparent(&mut self, device: &wgpu::Device, transparent: bool) -> bool {
+        let mode = if transparent && self.premultiplied {
+            wgpu::CompositeAlphaMode::PreMultiplied
+        } else {
+            self.opaque_mode
+        };
+        if mode != self.config.alpha_mode {
+            self.config.alpha_mode = mode;
+            self.surface.configure(device, &self.config);
+        }
+        mode == wgpu::CompositeAlphaMode::PreMultiplied
     }
     /// Replaces a lost surface (see [`Presented::Lost`]) with a new one for the same window, configured as the old one
     /// was.

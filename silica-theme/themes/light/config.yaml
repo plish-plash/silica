@@ -33,6 +33,9 @@ metrics:
   spin.button_width: 16
   segment.overlap: [1, 1, 2, 1]
   separator.width: 1
+  titlebar.padding: [4, 4, 4, 12]
+  titlebar.button_size: 28
+  window.resize_border: 8
 fonts:
   font.small: { size: 12, line_height: 16 }
   font.body: { size: 14, line_height: 20 }
@@ -40,15 +43,23 @@ fonts:
   font.title: { size: 20, line_height: 28, weight: 600 }
 surfaces:
   panel:
-    rect: { min: [34, 238], max: [46, 250] }
+    rect: { min: [34, 272], max: [46, 284] }
     insets: [4, 2]
     colors: { fill: "#eeeeee", border: "#7a7a7a", highlight: "#ffffff", shadow: "#424242" }
   popup:
-    rect: { min: [34, 238], max: [46, 250] }
+    rect: { min: [34, 272], max: [46, 284] }
     insets: [4, 2]
     colors: { fill: "#eeeeee", border: "#7a7a7a", highlight: "#ffffff", shadow: "#424242" }
+  window:
+    rect: { min: [34, 272], max: [46, 284] }
+    insets: [4, 2]
+    colors: { fill: "#eeeeee", border: "#7a7a7a", highlight: "#ffffff", shadow: "#424242" }
+  titlebar:
+    rect: { min: [34, 356], max: [42, 364] }
+    insets: [0, 0, 4, 0]
+    colors: { fill: "#eeeeee", border: "#7a7a7a", highlight: "#ffffff" }
   field:
-    rect: { min: [48, 238], max: [60, 250] }
+    rect: { min: [48, 272], max: [60, 284] }
     insets: [4, 2]
     colors: { fill: "#dedede", border: "#7a7a7a", highlight: "#ffffff", shadow: "#a4a4a4" }
 states:
@@ -112,29 +123,33 @@ visuals:
     normal: { color: "#00000000" }
     hover: { color: "#96d3fb" }
     press: { color: "#96d3fb" }
+  button.titlebar:
+    normal: { color: "#00000000" }
+    hover: { color: "#d7d7d7" }
+    press: { color: "#bebebe" }
   button.tab:
     normal:
-      rect: { min: [50, 288], max: [82, 320] }
+      rect: { min: [50, 322], max: [82, 354] }
       insets: [18, 14, 10, 14]
       colors: { fill: "#d7d7d7", border: "#7a7a7a", highlight: "#ffffff", shadow: "#424242" }
     hover:
-      rect: { min: [50, 288], max: [82, 320] }
+      rect: { min: [50, 322], max: [82, 354] }
       insets: [18, 14, 10, 14]
       colors: { fill: "#e4e4e4", border: "#7a7a7a", highlight: "#ffffff", shadow: "#424242" }
     press:
-      rect: { min: [0, 322], max: [32, 354] }
+      rect: { min: [0, 356], max: [32, 388] }
       insets: [18, 14, 10, 14]
       colors: { fill: "#d7d7d7", border: "#7a7a7a", highlight: "#ffffff", shadow: "#a4a4a4" }
     toggled:
-      rect: { min: [84, 288], max: [116, 320] }
+      rect: { min: [84, 322], max: [116, 354] }
       insets: [18, 14, 10, 14]
       colors: { fill: "#eeeeee", border: "#7a7a7a", highlight: "#ffffff" }
     toggled_hover:
-      rect: { min: [84, 288], max: [116, 320] }
+      rect: { min: [84, 322], max: [116, 354] }
       insets: [18, 14, 10, 14]
       colors: { fill: "#eeeeee", border: "#7a7a7a", highlight: "#ffffff" }
     toggled_press:
-      rect: { min: [84, 288], max: [116, 320] }
+      rect: { min: [84, 322], max: [116, 354] }
       insets: [18, 14, 10, 14]
       colors: { fill: "#eeeeee", border: "#7a7a7a", highlight: "#ffffff" }
   group.title:
@@ -170,27 +185,27 @@ visuals:
       colors: { fill: "#96d3fb", border: "#7a7a7a", highlight: "#ffffff", shadow: "#a4a4a4" }
   track:
     normal:
-      rect: { min: [34, 322], max: [66, 354] }
+      rect: { min: [44, 356], max: [76, 388] }
       insets: 14
       colors: { fill: "#e4e4e4" }
   progress:
     normal:
-      rect: { min: [62, 238], max: [94, 270] }
+      rect: { min: [62, 272], max: [94, 304] }
       insets: 14
       colors: { fill: "#a0e1ff", border: "#598099" }
   splitter.handle:
     normal:
-      rect: { min: [96, 238], max: [110, 286] }
+      rect: { min: [96, 272], max: [110, 320] }
       colors: { fill: "#d7d7d7", border: "#7a7a7a", highlight: "#ffffff", shadow: "#424242" }
     hover:
-      rect: { min: [96, 238], max: [110, 286] }
+      rect: { min: [96, 272], max: [110, 320] }
       colors: { fill: "#e4e4e4", border: "#7a7a7a", highlight: "#ffffff", shadow: "#424242" }
   splitter.handle.column:
     normal:
-      rect: { min: [0, 288], max: [48, 300] }
+      rect: { min: [0, 322], max: [48, 334] }
       colors: { fill: "#d7d7d7", border: "#7a7a7a", highlight: "#ffffff", shadow: "#424242" }
     hover:
-      rect: { min: [0, 288], max: [48, 300] }
+      rect: { min: [0, 322], max: [48, 334] }
       colors: { fill: "#e4e4e4", border: "#7a7a7a", highlight: "#ffffff", shadow: "#424242" }
   list.row:
     normal: { color: "#00000000" }
@@ -256,3 +271,9 @@ icons:
     rect: { min: [68, 204], max: [100, 236] }
   window-close:
     rect: { min: [0, 238], max: [32, 270] }
+  window-minimize:
+    rect: { min: [68, 238], max: [100, 270] }
+  window-maximize:
+    rect: { min: [34, 238], max: [66, 270] }
+  window-restore:
+    rect: { min: [0, 272], max: [32, 304] }

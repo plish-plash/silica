@@ -1,0 +1,5 @@
+<svg width="16" height="16" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg">
+  <!-- The window-maximize icon: a square. Strokes 1.5 units wide on a 16-unit canvas, a single shape drawn in the
+       foreground color. -->
+  <rect x="4" y="4" width="8" height="8" fill="none" stroke="#000" stroke-width="1.5" stroke-linejoin="round"/>
+</svg>

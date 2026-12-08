@@ -26,6 +26,8 @@ atlas:
     # Raised panels, and the inset frame of text fields. The insets are their border in layout.
     panel: { svg: panel.svg, insets: [2, 1, 2, 1] }
     panel_inset: { svg: panel_inset.svg, insets: [2, 1, 2, 1] }
+    # A window's title bar, when silica draws it: flat, with a groove at the bottom. The insets are its border.
+    titlebar: { svg: titlebar.svg, insets: [0, 0, 2, 0] }
     # The square inner image of segments, where they join their neighbors, and pressed.
     button_inner: { svg: button_inner.svg, insets: 7 }
     button_inner_inset: { svg: button_inner_inset.svg, insets: 7 }
@@ -47,6 +49,9 @@ atlas:
     icon-go-up: { svg: icons/go-up.svg }
     icon-view-refresh: { svg: icons/view-refresh.svg }
     icon-window-close: { svg: icons/window-close.svg }
+    icon-window-minimize: { svg: icons/window-minimize.svg }
+    icon-window-maximize: { svg: icons/window-maximize.svg }
+    icon-window-restore: { svg: icons/window-restore.svg }
     splitter_handle_column: { svg: splitter_handle_column.svg }
     focus: { svg: focus.svg, insets: 7 }
     focus_square: { svg: focus_square.svg, insets: 2 }
@@ -120,6 +125,11 @@ themes:
         # drawn over the one before it by that segment's right edge in a row, or its bottom edge in a column.
         segment.overlap: [1, 1, 2, 1]
         separator.width: 1
+        # The title bar silica draws when the desktop doesn't: 28-pixel buttons, 4 from its edges, and the title 12 from
+        # its start. With its groove, it is 38 tall.
+        titlebar.padding: [4, 4, 4, 12]
+        titlebar.button_size: 28
+        window.resize_border: 8
       # The type scale: size and line height in logical pixels, and weight.
       fonts: &fonts
         font.small: { size: 12, line_height: 16 }
@@ -133,6 +143,11 @@ themes:
           image: panel
           colors: { fill: gray 0.95, border: gray 0.58, highlight: gray 1.0, shadow: gray 0.38 }
         popup: *light_panel
+        # The frame of a window that silica decorates: a panel around the title bar and the content.
+        window: *light_panel
+        titlebar:
+          image: titlebar
+          colors: { fill: gray 0.95, border: gray 0.58, highlight: gray 1.0 }
         field:
           image: panel_inset
           colors: { fill: gray 0.9, border: gray 0.58, highlight: gray 1.0, shadow: gray 0.72 }
@@ -187,6 +202,12 @@ themes:
           normal: { color: "#00000000" }
           hover: { color: blue 0.84 }
           press: { color: blue 0.84 }
+        # The minimize, maximize and close buttons on a title bar: flat, and gray rather than the selection color when
+        # hovered, since they aren't a choice in a menu.
+        button.titlebar:
+          normal: { color: "#00000000" }
+          hover: { color: gray 0.88 }
+          press: { color: gray 0.8 }
         button.tab:
           normal:
             image: tab
@@ -289,6 +310,9 @@ themes:
         go-up: { image: icon-go-up }
         view-refresh: { image: icon-view-refresh }
         window-close: { image: icon-window-close }
+        window-minimize: { image: icon-window-minimize }
+        window-maximize: { image: icon-window-maximize }
+        window-restore: { image: icon-window-restore }
 
   dark:
     output: ../dark/config.yaml
@@ -311,6 +335,10 @@ themes:
           image: panel
           colors: { fill: gray 0.25, border: gray 0.57, highlight: gray 0.45, shadow: gray 0.12 }
         popup: *dark_panel
+        window: *dark_panel
+        titlebar:
+          image: titlebar
+          colors: { fill: gray 0.25, border: gray 0.57, highlight: gray 0.45 }
         field:
           image: panel_inset
           colors: { fill: gray 0.21, border: gray 0.57, highlight: gray 0.45, shadow: gray 0.12 }
@@ -365,6 +393,10 @@ themes:
           normal: { color: "#00000000" }
           hover: { color: blue 0.3 }
           press: { color: blue 0.3 }
+        button.titlebar:
+          normal: { color: "#00000000" }
+          hover: { color: gray 0.33 }
+          press: { color: gray 0.4 }
         button.tab:
           normal:
             image: tab

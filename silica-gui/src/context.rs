@@ -83,6 +83,11 @@ impl<'a> InputContext<'a> {
     pub fn request_reveal(&mut self) {
         self.executor.request_reveal();
     }
+    /// Asks the host to do something with the window the GUI is in, such as to start moving it while a title bar is
+    /// dragged. See [`WindowRequest`].
+    pub fn request_window(&mut self, request: WindowRequest) {
+        self.executor.request_window(request);
+    }
 }
 
 /// What [`Widget::draw`] gets: the renderer to draw with, the widget's area, and the foreground color for text and

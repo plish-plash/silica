@@ -84,14 +84,19 @@ A theme must define these roles, or roles they fall back to. Apps can use roles 
 | `splitter.width` | The thickness of a splitter's divider, which can be grabbed anywhere along it. Its line is a `separator.width` thick, in the `separator` color. |
 | `icon.size` | The size of an icon's square. Icons are drawn at their size in the atlas, in the middle of it. |
 | `separator.width` | The thickness of a separator. |
+| `titlebar.padding` | Side offsets: the space between a window's title bar, when silica draws it, and its title and buttons. |
+| `titlebar.button_size` | The width and height of the buttons on a title bar silica draws. |
+| `window.resize_border` | How far outside the frame of a window that silica decorates the pointer can grab its edge to resize it. The border is invisible, and only floating windows have it. |
 
-All metrics except `button.padding`, `field.padding`, `segment.overlap` and `list.row_padding` must be one number. Minimum sizes are a floor: an app can make a widget larger, but not smaller.
+All metrics except `button.padding`, `field.padding`, `segment.overlap`, `list.row_padding` and `titlebar.padding` must be one number. Minimum sizes are a floor: an app can make a widget larger, but not smaller.
 
 | Surface role | Used for |
 |---|---|
 | `panel` | A group of related controls: the page of a tab view, the frame of a scroll area. |
 | `popup` | Something shown above the rest of the window: a dropdown's menu. |
 | `field` | Where the user enters a value: text fields. |
+| `window` | The frame of a window, around its title bar and content, when silica draws the window's decorations because the desktop doesn't. |
+| `titlebar` | A window's title bar, when silica draws it, inside the `window` frame. Its border separates it from the content, such as a groove along the bottom. |
 
 | Visual role | Used for |
 |---|---|
@@ -104,6 +109,7 @@ All metrics except `button.padding`, `field.padding`, `segment.overlap` and `lis
 | `button.checkbox` | The box of a check box, which shows `checkmark` when on rather than a toggled look. |
 | `button.dropdown` | Dropdown buttons. |
 | `button.handle` | The handles of sliders and scrollbars. |
+| `button.titlebar` | The minimize, maximize and close buttons on a title bar silica draws. They show icons, in the foreground color of their look. |
 | `button.segment` | The segments of a segmented control. Their looks need an `inner` image, which is drawn along the sides where a segment is joined to its neighbors, so those edges are square; each segment after the first is drawn over the one before it by `segment.overlap`. Toggled on is a selected segment, which should have the `selection` color and must not look pressed. |
 | `checkmark` | The check mark drawn on a check box that is on, at its size in the atlas, centered. |
 | `arrow.down` | The arrow at the right of a dropdown button, at its size in the atlas, centered. |
@@ -219,7 +225,7 @@ icons:
 |---|---|---|
 | `rect` | [rectangle](#rectangle) | The image, a [template](#templates) in the atlas. The built-in themes draw icons on a 16-unit canvas with 1.5-unit strokes. |
 
-Every theme must have these icons, or icons they fall back to: `list-add`, `list-remove`, `edit-delete`, `edit-find`, `edit-clear`, `document-open`, `document-save`, `go-previous`, `go-next`, `go-up`, `view-refresh` and `window-close`.
+Every theme must have these icons, or icons they fall back to: `list-add`, `list-remove`, `edit-delete`, `edit-find`, `edit-clear`, `document-open`, `document-save`, `go-previous`, `go-next`, `go-up`, `view-refresh`, `window-close`, `window-minimize`, `window-maximize` and `window-restore`.
 
 ## State rules
 

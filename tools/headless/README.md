@@ -34,6 +34,20 @@ echo "extent 533 400" > "$POINTER"          # the output's new logical size, for
 tools/headless/stop.sh
 ```
 
+## Client-side decorations
+
+Sway draws server-side decorations, so to see `silica-wayland`'s own frame and title bar, ask for client-side ones and
+float the window, so that sway doesn't tile it:
+
+```sh
+SILICA_DECORATIONS=client target/debug/examples/windows &
+sleep 2
+swaymsg floating enable
+```
+
+Sway offers no maximize or minimize, so only the close button shows. Headless sway renders with wgpu's GL backend,
+whose surfaces can't be transparent, so the resize border is a grab zone inside the frame's edge rather than outside it.
+
 ## Accessibility
 
 `atspi.sh` runs an example with a private AT-SPI accessibility bus, and prints the tree that screen readers see: each

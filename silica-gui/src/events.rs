@@ -123,6 +123,7 @@ pub struct EventExecutor {
     redraw: bool,
     layout: bool,
     reveal: Option<NodeId>,
+    window_requests: Vec<WindowRequest>,
 }
 
 impl EventExecutor {
@@ -225,8 +226,17 @@ impl EventExecutor {
             self.reveal = Some(current.node);
         }
     }
-    /// Passes the requests made so far on to `gui`, which keeps them until it is laid out or rendered.
+    /// Asks the host to do something with the window. Widgets call this through [`InputContext::request_window`], and
+    /// handlers call [`Gui::request_window`].
+    pub(crate) fn request_window(&mut self, request: WindowRequest) {
+        self.window_requests.push(request);
+    }
+    /// Passes the requests made so far on to `gui`, which keeps them until it is laid out or rendered, or for those
+    /// asked of the window, until the host takes them.
     pub(crate) fn apply_requests(&mut self, gui: &mut Gui) {
+        for request in self.window_requests.drain(..) {
+            gui.request_window(request);
+        }
         if std::mem::take(&mut self.layout) {
             gui.needs_layout = true;
         }

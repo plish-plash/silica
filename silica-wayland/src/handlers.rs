@@ -1,6 +1,6 @@
 //! What the runtime does with each kind of Wayland event, as smithay-client-toolkit's handlers.
 
-use silica_app::App;
+use silica_app::{App, WindowId};
 use silica_gui::{PhysicalPoint, WheelDelta};
 use smithay_client_toolkit::{
     activation::{ActivationHandler, RequestData},
@@ -48,6 +48,7 @@ use crate::{
     LockState,
     input::{self, InputEvent, KeyboardEvent, MouseButtonEvent},
     runtime::Runtime,
+    window::Role,
 };
 
 impl<A: App> Runtime<A> {
@@ -105,6 +106,56 @@ impl<A: App> Runtime<A> {
             events.extend(silica_gui::typed_text(event.utf8.as_deref(), modifiers).map(InputEvent::Text));
         }
         self.input(id, None, events);
+    }
+    /// Handles a pointer event on the resize border around a window's frame: shows the cursor for the edge it grabs,
+    /// and starts resizing on a press. Returns whether the event was the border's, which the GUI doesn't see.
+    fn resize_border_event(&mut self, id: WindowId, event: &PointerEvent) -> bool {
+        let Some(window) = self.state.window(id) else {
+            return false;
+        };
+        let edge = window.resize_edge(event.position);
+        let current = self
+            .state
+            .pointer_edge
+            .filter(|(window, _)| *window == id)
+            .map(|(_, edge)| edge);
+        match event.kind {
+            PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => {
+                let Some(edge) = edge else {
+                    if current.is_some() {
+                        self.state.pointer_edge = None;
+                    }
+                    return false;
+                };
+                self.state.pointer_edge = Some((id, edge));
+                self.state.pointer_focus = Some((id, None));
+                if current.is_none() {
+                    // The pointer left the GUI's area, which is inside the border.
+                    self.input(id, None, vec![InputEvent::MouseOut]);
+                }
+                self.state.update_cursor();
+                true
+            }
+            PointerEventKind::Press { serial, .. } if current.is_some() => {
+                self.pressed(serial);
+                if let (Some(seat), Some(edge), Some(Role::Toplevel(toplevel))) = (
+                    &self.state.seat,
+                    current,
+                    self.state.window(id).map(|window| &window.role),
+                ) {
+                    toplevel.resize(seat, serial, edge);
+                }
+                true
+            }
+            PointerEventKind::Release { .. } | PointerEventKind::Axis { .. } => current.is_some(),
+            PointerEventKind::Leave { .. } => {
+                if current.is_some() {
+                    self.state.pointer_edge = None;
+                }
+                false
+            }
+            _ => false,
+        }
     }
     /// The latest key or button press, which popup grabs, selections and activation tokens cite.
     fn pressed(&mut self, serial: u32) {
@@ -183,6 +234,7 @@ impl<A: App> WindowHandler for Runtime<A> {
             return;
         };
         window.sized_by_compositor = width.is_some() && height.is_some();
+        window.apply_toplevel_state(&configure, &self.state.gpu);
         let default = window.default_size;
         let size = (
             width.map_or(default.0, |width| width.get()),
@@ -197,12 +249,16 @@ impl<A: App> PopupHandler for Runtime<A> {
         let state = &mut self.state;
         for window in &mut state.windows {
             let factor = window.scale;
+            let offset = window.geometry_offset();
             if let Some(surface) = window
                 .popups
                 .iter_mut()
                 .find(|surface| surface.popup.wl_surface() == popup.wl_surface())
             {
-                let rect = surface.configure(&mut state.gpu, factor, config.position, (config.width, config.height));
+                // A popup of the window is placed relative to its geometry, inside the resize border.
+                let offset = if surface.of_window { offset } else { Default::default() };
+                let size = (config.width, config.height);
+                let rect = surface.configure(&mut state.gpu, factor, config.position, size, offset);
                 let node = surface.node;
                 window.gui.place_popup(node, rect);
                 return;
@@ -366,6 +422,13 @@ impl<A: App> PointerHandler for Runtime<A> {
             let Some((id, popup)) = self.state.find(&event.surface) else {
                 continue;
             };
+            if let PointerEventKind::Enter { .. } = event.kind {
+                // The cursor is set again on every surface the pointer enters, even onto the resize border.
+                self.state.cursor = None;
+            }
+            if popup.is_none() && self.resize_border_event(id, event) {
+                continue;
+            }
             let Some(scale) = self.state.window_mut(id).map(|window| window.scale) else {
                 continue;
             };
@@ -376,8 +439,6 @@ impl<A: App> PointerHandler for Runtime<A> {
             let input = match event.kind {
                 PointerEventKind::Enter { .. } => {
                     self.state.pointer_focus = Some((id, popup));
-                    // The cursor is set again on every surface the pointer enters.
-                    self.state.cursor = None;
                     InputEvent::MouseMotion(position)
                 }
                 PointerEventKind::Leave { .. } => {

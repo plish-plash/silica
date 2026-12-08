@@ -1,14 +1,22 @@
 //! A surface with a GUI: a window, a layer surface or a lock surface, with the surfaces of its popups.
 
 use silica_app::WindowId;
-use silica_gui::{Gui, NodeId, PhysicalPoint, PhysicalRect, PhysicalSize, TextInput, render::GuiResources};
+use silica_gui::{
+    Builder, ContainerBuilder, Gui, MetricRole, NodeId, PhysicalPoint, PhysicalRect, PhysicalSize, PhysicalVector,
+    Rgba, SurfaceRole, TextInput, TitleBar, WidgetId, WindowControls, render::GuiResources,
+};
 use silica_wgpu::{Presented, SurfaceTarget, TargetSize};
 use smithay_client_toolkit::{
+    reexports::csd_frame::WindowManagerCapabilities,
     session_lock::SessionLockSurface,
     shell::{
         WaylandSurface,
         wlr_layer::LayerSurface,
-        xdg::{popup::Popup, window::Window},
+        xdg::{
+            XdgSurface,
+            popup::Popup,
+            window::{DecorationMode, Window, WindowConfigure},
+        },
     },
     shm::slot::Buffer,
 };
@@ -16,9 +24,13 @@ use wayland_client::protocol::wl_surface::WlSurface;
 use wayland_protocols::xdg::{
     dialog::v1::client::xdg_dialog_v1::XdgDialogV1,
     foreign::zv2::client::{zxdg_exported_v2::ZxdgExportedV2, zxdg_imported_v2::ZxdgImportedV2},
+    shell::client::xdg_toplevel::ResizeEdge,
 };
 
 use crate::{LayerOptions, gpu::GpuContext, protocols::SurfaceScale};
+
+/// How far along the resize border from a corner the pointer grabs the corner, in logical pixels.
+const CORNER: f64 = 16.0;
 
 /// What kind of surface a window is.
 pub(crate) enum Role {
@@ -69,26 +81,32 @@ pub(crate) struct PopupSurface {
     pub popup: Popup,
     /// Whether the popup is placed, and so drawn.
     placed: bool,
+    /// Whether the popup's parent is the window, rather than another popup: its position is then relative to the
+    /// window's geometry, which a window that draws its own frame offsets by its resize border.
+    pub of_window: bool,
 }
 
 impl PopupSurface {
-    pub fn new(node: NodeId, popup: Popup, scale: SurfaceScale) -> Self {
+    pub fn new(node: NodeId, popup: Popup, scale: SurfaceScale, of_window: bool) -> Self {
         PopupSurface {
             node,
             target: None,
             scale,
             popup,
             placed: false,
+            of_window,
         }
     }
-    /// Applies the compositor's placement, `position` and `size` in logical pixels in the parent surface's coordinates,
-    /// at the window's scale `factor`. Returns the popup's rectangle in physical pixels, for [`Gui::place_popup`].
+    /// Applies the compositor's placement, `position` and `size` in logical pixels relative to the parent's geometry,
+    /// at the window's scale `factor`. `offset` is where the parent's geometry is on its surface, in physical pixels.
+    /// Returns the popup's rectangle in physical pixels, for [`Gui::place_popup`].
     pub fn configure(
         &mut self,
         gpu: &mut GpuContext,
         factor: f64,
         position: (i32, i32),
         size: (i32, i32),
+        offset: PhysicalVector,
     ) -> PhysicalRect {
         let logical = (size.0.max(1) as u32, size.1.max(1) as u32);
         let physical = apply_scale(self.popup.wl_surface(), &self.scale, factor, logical);
@@ -101,7 +119,39 @@ impl PopupSurface {
             (position.0 as f64 * factor).round() as i32,
             (position.1 as f64 * factor).round() as i32,
         );
-        PhysicalRect::new(origin, physical.to_i32().cast_unit())
+        PhysicalRect::new(origin + offset, physical.to_i32().cast_unit())
+    }
+}
+
+/// The frame silica draws around an ordinary window when the compositor doesn't (client-side decorations): a
+/// [`SurfaceRole::WINDOW`] around a [`TitleBar`] and the app's content.
+pub(crate) struct Frame {
+    /// The frame's node, which is the GUI's root while the frame is shown.
+    node: NodeId,
+    pub titlebar: WidgetId<TitleBar>,
+    /// The app's root, inside the frame, and whether it grew before it was put there.
+    content: NodeId,
+    content_grew: bool,
+}
+
+/// The toplevel state from the last configure that decorations depend on.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct ToplevelState {
+    /// Whether the compositor asked for client-side decorations.
+    pub client_side: bool,
+    pub maximized: bool,
+    pub fullscreen: bool,
+    pub tiled: bool,
+}
+
+impl ToplevelState {
+    pub fn new(configure: &WindowConfigure) -> Self {
+        ToplevelState {
+            client_side: configure.decoration_mode == DecorationMode::Client,
+            maximized: configure.is_maximized(),
+            fullscreen: configure.is_fullscreen(),
+            tiled: configure.is_tiled(),
+        }
     }
 }
 
@@ -119,10 +169,29 @@ pub(crate) struct AppWindow {
     /// The window this one belongs to, and whether it blocks it.
     pub parent: Option<WindowId>,
     pub modal: bool,
-    /// The size in logical pixels: from the last configure, or what the window asks for until then.
+    /// The size in logical pixels: from the last configure, or what the window asks for until then. For an ordinary
+    /// window, the size of its geometry, without the resize border around a frame silica draws.
     pub logical_size: (u32, u32),
     /// The size an ordinary window takes when the compositor leaves it to the window.
     pub default_size: (u32, u32),
+    /// The size of an ordinary window's content that the app asked for, without a frame. `None` if it fits its GUI.
+    pub content_size: Option<(u32, u32)>,
+    /// The minimum size of an ordinary window's content that the app asked for, without a frame.
+    pub min_size: Option<(u32, u32)>,
+    /// An ordinary window's title.
+    pub title: String,
+    /// The frame silica draws around an ordinary window, while it does.
+    pub frame: Option<Frame>,
+    /// How much a frame adds to the content's size, in logical pixels.
+    frame_size: (u32, u32),
+    /// The invisible border around a frame where the pointer resizes the window, in logical pixels: zero unless the
+    /// window has a frame, floats, and its surface can be transparent.
+    pub resize_border: u32,
+    /// Where the pointer resizes a floating window with a frame whose surface can't be transparent, so that it has no
+    /// border around it: this far inside the frame's edge, in logical pixels.
+    grab_inside: u32,
+    /// An ordinary window's state from its last configure.
+    pub toplevel_state: ToplevelState,
     /// Along which axes the window is sized to fit its GUI: a layer surface's axes of size 0 that aren't stretched,
     /// and both axes of an ordinary window opened without a size.
     pub fit_content: (bool, bool),
@@ -176,6 +245,14 @@ impl AppWindow {
             modal: false,
             logical_size,
             default_size: logical_size,
+            content_size: None,
+            min_size: None,
+            title: String::new(),
+            frame: None,
+            frame_size: (0, 0),
+            resize_border: 0,
+            grab_inside: 0,
+            toplevel_state: ToplevelState::default(),
             fit_content: (false, false),
             layer_options: None,
             resizable: true,
@@ -210,39 +287,154 @@ impl AppWindow {
     pub fn has_viewport(&self) -> bool {
         self.scale_objects.viewport.is_some()
     }
-    /// Applies a new logical size or scale: configures the surface and tells the GUI its area.
+    /// Where the window's geometry is on its surface, in physical pixels: inside the resize border.
+    pub fn geometry_offset(&self) -> PhysicalVector {
+        let border = (self.resize_border as f64 * self.scale).round() as i32;
+        PhysicalVector::new(border, border)
+    }
+    /// Applies a new logical size or scale: configures the surface and tells the GUI its area, which is the window's
+    /// geometry, inside the resize border.
     pub fn reconfigure(&mut self, gpu: &GpuContext) {
-        let size = apply_scale(
-            self.role.wl_surface(),
-            &self.scale_objects,
-            self.scale,
-            self.logical_size,
-        );
+        let border = self.resize_border;
+        let surface = (self.logical_size.0 + 2 * border, self.logical_size.1 + 2 * border);
+        let size = apply_scale(self.role.wl_surface(), &self.scale_objects, self.scale, surface);
         self.target.resize(gpu.device(), size);
         self.gui.set_scale_factor(self.scale as f32);
-        self.gui
-            .set_area(PhysicalRect::new(PhysicalPoint::origin(), size.to_i32().cast_unit()));
+        let offset = self.geometry_offset();
+        let area = PhysicalSize::new(size.width as i32 - 2 * offset.x, size.height as i32 - 2 * offset.y);
+        self.gui.set_area(PhysicalRect::new(
+            PhysicalPoint::origin() + offset,
+            area.max(PhysicalSize::new(1, 1)),
+        ));
+        if let Role::Toplevel(toplevel) = &self.role {
+            let (width, height) = self.logical_size;
+            toplevel.set_window_geometry(border, border, width, height);
+        }
         self.resources.resize(size);
         self.gui.request_redraw();
     }
-    /// Applies a new scale factor. An ordinary window that fits its GUI is measured again, since text doesn't scale
-    /// exactly, and takes the new size if the compositor leaves its size to it.
+    /// Applies an ordinary window's state from a configure: shows or hides the frame, and the resize border. Call
+    /// before taking the configure's size, since the frame changes the size the window asks for.
+    pub fn apply_toplevel_state(&mut self, configure: &WindowConfigure, gpu: &GpuContext) {
+        let state = ToplevelState::new(configure);
+        self.toplevel_state = state;
+        let framed = state.client_side && !state.fullscreen;
+        let changed = framed != self.frame.is_some();
+        if framed && self.frame.is_none() {
+            self.add_frame();
+        } else if !framed && let Some(frame) = self.frame.take() {
+            self.remove_frame(frame);
+        }
+        if let Some(frame) = &self.frame {
+            let titlebar = frame.titlebar;
+            let capabilities = configure.capabilities;
+            titlebar.set_maximized(&mut self.gui, state.maximized);
+            titlebar.set_controls(
+                &mut self.gui,
+                WindowControls {
+                    minimize: capabilities.contains(WindowManagerCapabilities::MINIMIZE),
+                    maximize: self.resizable && capabilities.contains(WindowManagerCapabilities::MAXIMIZE),
+                    close: true,
+                },
+            );
+        }
+        let floating = !(state.maximized || state.fullscreen || state.tiled);
+        let border = match self.gui.theme().metric(MetricRole::WINDOW_RESIZE_BORDER) {
+            Some(border) if framed && floating => border.round().max(0.0) as u32,
+            _ => 0,
+        };
+        let transparent = self.target.set_transparent(gpu.device(), border > 0);
+        (self.resize_border, self.grab_inside) = if transparent { (border, 0) } else { (0, border / 2) };
+        if changed {
+            self.update_default_size();
+        }
+    }
+    /// Puts the app's content in a frame with a title bar.
+    fn add_frame(&mut self) {
+        let gui = &mut self.gui;
+        let content = gui.root();
+        let content_grew = gui.get_style(content).is_some_and(|style| style.grow);
+        gui.modify_style(content, |style| style.grow = true);
+        let titlebar = TitleBar::builder(&self.title).build(gui);
+        let node = Gui::node_builder()
+            .surface(SurfaceRole::WINDOW)
+            .modify_style(|style| style.direction = silica_gui::Direction::Column)
+            .child(titlebar)
+            .child(content)
+            .build(gui);
+        gui.set_root(node);
+        self.frame = Some(Frame {
+            node,
+            titlebar,
+            content,
+            content_grew,
+        });
+        self.frame_size = self.measure_frame();
+    }
+    /// Takes the app's content out of its frame.
+    fn remove_frame(&mut self, frame: Frame) {
+        let gui = &mut self.gui;
+        gui.remove_child(frame.node, frame.content);
+        gui.modify_style(frame.content, |style| style.grow = frame.content_grew);
+        gui.set_root(frame.content);
+        gui.delete(frame.node);
+        self.frame_size = (0, 0);
+    }
+    /// How much the frame adds to the content's size, in logical pixels: the title bar and the frame's border.
+    fn measure_frame(&mut self) -> (u32, u32) {
+        let Some(frame) = &self.frame else {
+            return (0, 0);
+        };
+        let (node, content) = (frame.node, frame.content);
+        let scale = self.scale;
+        // Laid out at its preferred size, where nothing overflows. The window's own size is set again before it is
+        // drawn.
+        let size = self.gui.measure_root(silica_gui::PhysicalSizeLimit::new(
+            silica_gui::Limit::Unbounded,
+            silica_gui::Limit::Unbounded,
+        ));
+        self.gui.set_area(PhysicalRect::new(PhysicalPoint::origin(), size));
+        self.gui.layout();
+        let outer = self.gui.get_area(node).map(|area| area.border_rect().size);
+        let inner = self.gui.get_area(content).map(|area| area.border_rect().size);
+        let (Some(outer), Some(inner)) = (outer, inner) else {
+            return (0, 0);
+        };
+        let logical = |physical: i32| (physical.max(0) as f64 / scale).ceil() as u32;
+        (logical(outer.width - inner.width), logical(outer.height - inner.height))
+    }
+    /// Works out the size an ordinary window asks for, with its frame if it has one, and its size limits.
+    pub fn update_default_size(&mut self) {
+        let Role::Toplevel(toplevel) = &self.role else {
+            return;
+        };
+        let toplevel = toplevel.clone();
+        let (extra_width, extra_height) = self.frame_size;
+        self.default_size = match self.content_size {
+            Some((width, height)) => (width + extra_width, height + extra_height),
+            None => self.fitted_size(),
+        };
+        if self.resizable {
+            toplevel.set_min_size(
+                self.min_size
+                    .map(|(width, height)| (width + extra_width, height + extra_height)),
+            );
+        } else {
+            toplevel.set_min_size(Some(self.default_size));
+            toplevel.set_max_size(Some(self.default_size));
+        }
+        if !self.sized_by_compositor {
+            self.logical_size = self.default_size;
+        }
+    }
+    /// Applies a new scale factor. An ordinary window's frame and a GUI it fits are measured again, since text doesn't
+    /// scale exactly, and the window takes the new size if the compositor leaves its size to it.
     pub fn set_scale(&mut self, scale: f64, gpu: &GpuContext) {
         self.scale = scale;
         self.gui.set_scale_factor(scale as f32);
-        if let Role::Toplevel(toplevel) = &self.role
-            && self.fit_content == (true, true)
-        {
-            let toplevel = toplevel.clone();
-            let size = self.fitted_size();
-            self.default_size = size;
-            if !self.resizable {
-                toplevel.set_min_size(Some(size));
-                toplevel.set_max_size(Some(size));
-            }
-            if !self.sized_by_compositor {
-                self.logical_size = size;
-            }
+        if let Role::Toplevel(_) = &self.role {
+            self.frame_size = self.measure_frame();
+            self.update_default_size();
         }
         if self.configured {
             self.reconfigure(gpu);
@@ -283,9 +475,11 @@ impl AppWindow {
         self.gui.prepare(gpu.gpu(), &mut self.resources);
         let (gui, resources) = (&self.gui, &self.resources);
         let background = gui.background_color();
+        // The resize border is transparent; the frame inside it draws the window's background.
+        let clear = if self.resize_border > 0 { Rgba::NONE } else { background };
         let presented = self
             .target
-            .present(gpu.gpu(), background, |pass| gui.render(resources, pass), || {});
+            .present(gpu.gpu(), clear, |pass| gui.render(resources, pass), || {});
         if presented == Presented::Lost {
             gpu.replace_surface(&mut self.target, self.role.wl_surface());
         }
@@ -309,6 +503,46 @@ impl AppWindow {
             self.gui.request_redraw();
         }
         presented == Presented::Yes
+    }
+    /// Changes an ordinary window's title, on the compositor's decorations and on its frame.
+    pub fn set_title(&mut self, title: &str) {
+        self.title = title.to_string();
+        if let Role::Toplevel(toplevel) = &self.role {
+            toplevel.set_title(title);
+        }
+        if let Some(frame) = &self.frame {
+            frame.titlebar.set_title(&mut self.gui, title);
+        }
+    }
+    /// Which edge of the window the pointer at `position` (logical pixels on the surface) grabs, if it is on the resize
+    /// border (or close inside the frame's edge, without one). Near a corner, it grabs the corner.
+    pub fn resize_edge(&self, position: (f64, f64)) -> Option<ResizeEdge> {
+        let grab = (self.resize_border + self.grab_inside) as f64;
+        if grab == 0.0 {
+            return None;
+        }
+        let border = self.resize_border as f64;
+        let (width, height) = (
+            self.logical_size.0 as f64 + 2.0 * border,
+            self.logical_size.1 as f64 + 2.0 * border,
+        );
+        let (x, y) = position;
+        if x >= grab && x < width - grab && y >= grab && y < height - grab {
+            return None;
+        }
+        // Along an edge, the part within this distance of a corner grabs the corner.
+        let corner = grab + CORNER;
+        let (left, right, top, bottom) = (x < corner, x >= width - corner, y < corner, y >= height - corner);
+        Some(match (top, bottom, left, right) {
+            (true, _, true, _) => ResizeEdge::TopLeft,
+            (true, _, _, true) => ResizeEdge::TopRight,
+            (_, true, true, _) => ResizeEdge::BottomLeft,
+            (_, true, _, true) => ResizeEdge::BottomRight,
+            (true, ..) => ResizeEdge::Top,
+            (_, true, ..) => ResizeEdge::Bottom,
+            (_, _, true, _) => ResizeEdge::Left,
+            _ => ResizeEdge::Right,
+        })
     }
     /// Gives assistive technology the whole tree, if it asks for one.
     pub fn update_accessibility(&mut self) {
