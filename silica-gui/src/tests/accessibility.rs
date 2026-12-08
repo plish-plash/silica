@@ -136,7 +136,8 @@ fn tree_follows_focus_visibility_and_popups() {
     gui.modify_style(hidden, |style| style.visibility = Visibility::Collapsed);
     let popup = Label::builder("Popup").build(&mut gui);
     column(&mut gui, &[a.into(), hidden.into()]);
-    gui.add_popup(popup, PhysicalPoint::new(100, 100), false);
+    let anchor = anchor_at(&mut gui, 100, 100);
+    gui.add_popup(popup, anchor, false);
     gui.set_focus(a);
     let update = gui.accessibility_tree();
     let nodes = nodes(&update);

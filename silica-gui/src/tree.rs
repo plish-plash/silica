@@ -1,8 +1,6 @@
-//! Building and changing the tree: nodes, widgets, children, popups and styles.
+//! Building and changing the tree: nodes, widgets, children and styles.
 
 use std::marker::PhantomData;
-
-use silica_layout::measure;
 
 use crate::*;
 
@@ -27,31 +25,12 @@ impl Gui {
     /// Drops the references `Gui` keeps to nodes that were deleted or are no longer shown: popups, the pointer
     /// capture and the focus.
     pub(crate) fn forget_hidden_nodes(&mut self) {
-        let (kept, deleted) = std::mem::take(&mut self.popups)
-            .into_iter()
-            .partition(|popup| self.nodes.contains_key(popup.node));
-        self.popups = kept;
-        for popup in deleted {
-            self.give_back_focus(&popup);
-        }
+        self.forget_deleted_popups();
         if self.captured.is_some_and(|node| !self.is_shown(node)) {
             self.captured = None;
         }
         if self.focused.is_some_and(|node| !self.is_shown(node)) {
             self.set_focus_state(None, self.focus_visible);
-        }
-    }
-    /// After `popup` stops being shown, gives the focus back to the widget that had it before, if the focus was in the
-    /// popup (or nowhere).
-    pub(crate) fn give_back_focus(&mut self, popup: &Popup) {
-        let focus_in_popup = self
-            .focused
-            .is_none_or(|id| !self.nodes.contains_key(id) || self.is_inside(id, popup.node));
-        if focus_in_popup {
-            let prev = popup
-                .prev_focus
-                .filter(|id| self.is_shown(*id) && self.is_focusable(*id));
-            self.set_focus_state(prev, self.focus_visible);
         }
     }
 
@@ -221,66 +200,6 @@ impl Gui {
     /// The parent of `child`, or `None` if it is detached or is the root.
     pub fn get_parent(&self, child: impl Into<NodeId>) -> Option<NodeId> {
         self.parents.get(child.into()).copied()
-    }
-
-    /// Shows `popup` above the rest of the GUI, at its measured size, with its top-left corner at `point` or as close
-    /// to it as fits inside the area set by [`set_area`](Self::set_area).
-    ///
-    /// Popups are drawn after the root, in the order they were added, and receive input before it, the most recent
-    /// first. They are laid out again whenever the tree is, so they stay inside the area when it changes.
-    ///
-    /// A `modal` popup, such as a menu, receives every event first while it is shown, and everything below it sees the
-    /// events blocked, so nothing below reacts. The popup decides when to close, for example when the user clicks
-    /// outside it or presses Escape. The focus moves to the first focusable widget in it, and stays inside it, and when
-    /// the popup is removed, the widget that had the focus before gets it back.
-    ///
-    /// Does nothing if the node has been deleted.
-    pub fn add_popup(&mut self, popup: impl Into<NodeId>, point: PhysicalPoint, modal: bool) {
-        let node = popup.into();
-        if !self.nodes.contains_key(node) {
-            return;
-        }
-        self.popups.push(Popup {
-            node,
-            point,
-            modal,
-            prev_focus: self.focused,
-        });
-        self.layout_popup(self.popups.len() - 1);
-        if modal && let Some(first) = self.focus_order().first() {
-            self.set_focus_state(Some(*first), self.focus_visible);
-        }
-        self.needs_redraw = true;
-    }
-    pub(crate) fn layout_popup(&mut self, index: usize) {
-        let Popup { node, point, .. } = self.popups[index];
-        let bounds = self.layout_area;
-        let mut context = MeasureContext::new(self.scale, self.theme.clone());
-        let units = self.units();
-        let size = measure(
-            &mut self.nodes,
-            &self.children,
-            node,
-            bounds.size.into(),
-            units,
-            &mut context,
-        )
-        .min(bounds.size);
-        let origin = PhysicalPoint::new(
-            point.x.min(bounds.max_x() - size.width).max(bounds.min_x()),
-            point.y.min(bounds.max_y() - size.height).max(bounds.min_y()),
-        );
-        silica_layout::layout(&mut self.nodes, &self.children, node, PhysicalRect::new(origin, size));
-    }
-    /// Stops showing `popup`. The node is not deleted.
-    pub fn remove_popup(&mut self, popup: impl Into<NodeId>) {
-        let popup = popup.into();
-        if let Some(index) = self.popups.iter().position(|p| p.node == popup) {
-            let removed = self.popups.remove(index);
-            self.give_back_focus(&removed);
-            self.needs_redraw = true;
-            self.forget_hidden_nodes();
-        }
     }
 
     /// The style of `node`, or `None` if it has been deleted.

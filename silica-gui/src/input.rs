@@ -6,7 +6,7 @@ use euclid::Vector2D;
 use slotmap::{SecondaryMap, SlotMap};
 use web_time::Instant;
 
-use crate::{render::ScrollRegion, *};
+use crate::{popup::PopupState, render::ScrollRegion, *};
 
 /// A host keyboard event, as seen by silica: a key going down, repeating while held, or going up. The text a key
 /// types is a separate event, [`InputEvent::Text`].
@@ -60,7 +60,8 @@ pub enum InputPurpose {
 /// Where and what the focused widget takes as text input. See [`Gui::text_input`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TextInput {
-    /// The caret, in the coordinates of [`Gui::set_area`], with scrolling applied.
+    /// The caret, in the coordinates of [`Gui::set_area`], with scrolling applied. For a widget in a popup on a
+    /// surface of its own, they are still the root surface's: the popup's position is added.
     pub area: PhysicalRect,
     /// What kind of text it is.
     pub purpose: InputPurpose,
@@ -92,9 +93,11 @@ pub enum InputEvent<Keyboard, MouseButton> {
         /// The input method's cursor, as a byte range in `text`.
         cursor: Option<(usize, usize)>,
     },
-    /// The pointer moved to this position, in the same coordinates as [`Gui::set_area`].
+    /// The pointer moved to this position, in the same coordinates as [`Gui::set_area`], or in a popup surface's own
+    /// coordinates when passed to [`Gui::handle_popup_input`].
     MouseMotion(PhysicalPoint),
-    /// The pointer left the window. Until the next `MouseMotion`, it is over no widget.
+    /// The pointer left the window, or the popup surface when passed to [`Gui::handle_popup_input`]. Until the next
+    /// `MouseMotion`, it is over no widget.
     MouseOut,
     /// A mouse button was pressed or released.
     MouseButton(MouseButton),
@@ -428,9 +431,14 @@ impl Dispatch<'_> {
 }
 
 impl Gui {
-    /// Turns a host event into what widgets see, and updates the persistent input state it changes. `None` for an
-    /// event widgets don't see: a key silica doesn't know.
-    fn input_kind<K: KeyboardEvent, M: MouseButtonEvent>(&mut self, event: &InputEvent<K, M>) -> Option<InputKind> {
+    /// Turns a host event on `surface` (the root's, or a popup's own) into what widgets see, and updates the persistent
+    /// input state it changes. `None` for an event widgets don't see: a key silica doesn't know, or the pointer leaving
+    /// a surface it had already left for another.
+    fn input_kind<K: KeyboardEvent, M: MouseButtonEvent>(
+        &mut self,
+        surface: Option<NodeId>,
+        event: &InputEvent<K, M>,
+    ) -> Option<InputKind> {
         Some(match event {
             InputEvent::Keyboard(keyboard) => InputKind::Key(KeyInput {
                 key: {
@@ -448,11 +456,15 @@ impl Gui {
                 cursor: *cursor,
             },
             InputEvent::MouseMotion(point) => {
-                self.pointer = *point;
+                self.pointer = *point + self.surface_origin(surface);
+                self.pointer_surface = surface;
                 self.pointer_inside = true;
                 InputKind::PointerMove
             }
             InputEvent::MouseOut => {
+                if self.pointer_surface != surface {
+                    return None;
+                }
                 self.pointer_inside = false;
                 InputKind::PointerLeave
             }
@@ -528,15 +540,63 @@ impl Gui {
     /// The returned [`EventExecutor`] must be run with [`EventExecutor::execute`]. An unconsumed event can be used by
     /// the host, for example a game reacting to clicks that missed the GUI. Events are always consumed while a modal
     /// popup is open, and pointer events while the pointer is captured.
+    ///
+    /// Pass pointer events on a popup's own surface to [`handle_popup_input`](Self::handle_popup_input) instead.
     pub fn handle_input<K: KeyboardEvent, M: MouseButtonEvent>(
         &mut self,
         event: InputEvent<K, M>,
     ) -> (EventExecutor, Option<InputEvent<K, M>>) {
-        let Some(kind) = self.input_kind(&event) else {
+        self.handle_input_on(None, event)
+    }
+    /// Routes one input event on `popup`'s own surface, which the host gave it (see
+    /// [`set_popup_surfaces`](Self::set_popup_surfaces)), as [`handle_input`](Self::handle_input) does on the root's.
+    /// Pointer positions are in the popup surface's coordinates. Key and text events don't belong to a surface, and are
+    /// routed the same way whichever of the two gets them.
+    ///
+    /// Pointer events are returned unconsumed if `popup` isn't on a surface of its own.
+    pub fn handle_popup_input<K: KeyboardEvent, M: MouseButtonEvent>(
+        &mut self,
+        popup: impl Into<NodeId>,
+        event: InputEvent<K, M>,
+    ) -> (EventExecutor, Option<InputEvent<K, M>>) {
+        let popup = popup.into();
+        let placed = self
+            .popup_index(popup)
+            .is_some_and(|index| matches!(self.popups[index].state, PopupState::Placed(_)));
+        let pointer_event = matches!(
+            event,
+            InputEvent::MouseMotion(_) | InputEvent::MouseOut | InputEvent::MouseButton(_) | InputEvent::MouseWheel(_)
+        );
+        if pointer_event && !placed {
+            return (EventExecutor::new(), Some(event));
+        }
+        self.handle_input_on(Some(popup), event)
+    }
+    /// Routes one input event on `surface`, the root's or a popup's own. See [`handle_input`](Self::handle_input).
+    fn handle_input_on<K: KeyboardEvent, M: MouseButtonEvent>(
+        &mut self,
+        surface: Option<NodeId>,
+        event: InputEvent<K, M>,
+    ) -> (EventExecutor, Option<InputEvent<K, M>>) {
+        let Some(kind) = self.input_kind(surface, &event) else {
             return (EventExecutor::new(), Some(event));
         };
-        let base_region = self.base_region();
+        let base_region = self.base_region(self.root);
         let modal = self.popups.iter().rposition(|popup| popup.modal);
+        // The popups, topmost first, each with the region it is seen through, whether it is waiting for a surface (and
+        // so isn't routed to), and whether it is the topmost modal one.
+        let popups: Vec<_> = (0..self.popups.len())
+            .rev()
+            .map(|index| {
+                let popup = &self.popups[index];
+                (
+                    popup.node,
+                    self.base_region(popup.node),
+                    popup.state == PopupState::Pending,
+                    Some(index) == modal,
+                )
+            })
+            .collect();
         let captured = self.captured.filter(|_| kind.is_pointer());
         let captured_region = captured.map(|id| self.region_of(id));
         // The focused node and its ancestors, for key and text events. While a modal popup is open, only if the focus
@@ -609,9 +669,11 @@ impl Gui {
         let typing = matches!(&kind, InputKind::Key(key) if !key.modifiers.ctrl && !key.modifiers.alt && !key.modifiers.logo && key.key != Key::Enter)
             && focus_takes_text;
         if !kind.is_text() && !typing {
-            for (index, popup) in self.popups.iter().enumerate().rev() {
-                dispatch.tree(popup.node, base_region, false);
-                if Some(index) == modal {
+            for (node, region, pending, is_modal) in popups {
+                if !pending {
+                    dispatch.tree(node, region, false);
+                }
+                if is_modal {
                     dispatch.input.blocked = true;
                 }
             }

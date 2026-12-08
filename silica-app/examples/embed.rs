@@ -238,7 +238,7 @@ impl Host {
         // Silica borrows the host's device, and renders into the surface's format.
         let gpu = Gpu::new(&device, &queue);
         let mut resources = GuiResources::new(gpu, config.format);
-        resources.resize(gpu, TargetSize::new(config.width, config.height));
+        resources.resize(TargetSize::new(config.width, config.height));
         let mut gui = Gui::new(std::rc::Rc::new(Theme::dark()));
         gui.set_scale_factor(window.scale_factor() as f32);
         gui.set_area(PhysicalRect::new(
@@ -272,9 +272,8 @@ impl Host {
         self.config.width = width.max(1);
         self.config.height = height.max(1);
         self.surface.configure(&self.device, &self.config);
-        let gpu = Gpu::new(&self.device, &self.queue);
         self.resources
-            .resize(gpu, TargetSize::new(self.config.width, self.config.height));
+            .resize(TargetSize::new(self.config.width, self.config.height));
         self.gui.set_area(PhysicalRect::new(
             PhysicalPoint::origin(),
             PhysicalSize::new(self.config.width as i32, self.config.height as i32),

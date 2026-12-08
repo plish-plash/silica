@@ -102,7 +102,7 @@ fn stores_gamma(format: wgpu::TextureFormat) -> bool {
 }
 
 #[repr(C)]
-#[derive(Clone, Copy, Pod, Zeroable)]
+#[derive(Clone, Copy, PartialEq, Pod, Zeroable)]
 struct Params {
     screen_resolution: TargetSize,
     /// Non-zero when the target stores gamma-encoded values (see `stores_gamma`), so the shader encodes its linear
@@ -113,9 +113,10 @@ struct Params {
 
 struct QuadPipeline {
     pipeline: wgpu::RenderPipeline,
-    params: Params,
-    params_buffer: wgpu::Buffer,
-    params_bind_group: wgpu::BindGroup,
+    /// The layout of each frame's [`Params`], which hold the size of the target the frame is drawn into.
+    uniforms_layout: wgpu::BindGroupLayout,
+    /// Whether the target stores gamma-encoded values (see `stores_gamma`).
+    encode_srgb: bool,
 }
 
 impl QuadPipeline {
@@ -188,43 +189,15 @@ impl QuadPipeline {
             multiview_mask: None,
             cache: None,
         });
-        let params = Params {
-            screen_resolution: TargetSize::zero(),
-            encode_srgb: stores_gamma(format) as u32,
-            _pad: 0,
-        };
-        let params_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("silica uniforms"),
-            size: std::mem::size_of::<Params>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        gpu.queue.write_buffer(&params_buffer, 0, bytemuck::bytes_of(&params));
-        let params_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("silica uniforms bind group"),
-            layout: &uniforms_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: params_buffer.as_entire_binding(),
-            }],
-        });
         QuadPipeline {
             pipeline,
-            params,
-            params_buffer,
-            params_bind_group,
+            uniforms_layout,
+            encode_srgb: stores_gamma(format),
         }
     }
-    fn resize(&mut self, gpu: Gpu, size: TargetSize) {
-        if self.params.screen_resolution != size {
-            self.params.screen_resolution = size;
-            gpu.queue
-                .write_buffer(&self.params_buffer, 0, bytemuck::bytes_of(&self.params));
-        }
-    }
-    fn bind(&self, pass: &mut wgpu::RenderPass, buffer: &wgpu::Buffer) {
+    fn bind(&self, pass: &mut wgpu::RenderPass, params: &wgpu::BindGroup, buffer: &wgpu::Buffer) {
         pass.set_pipeline(&self.pipeline);
-        pass.set_bind_group(0, &self.params_bind_group, &[]);
+        pass.set_bind_group(0, params, &[]);
         pass.set_vertex_buffer(0, buffer.slice(..));
     }
 }
@@ -233,7 +206,8 @@ impl QuadPipeline {
 /// configuration and the glyph atlas.
 ///
 /// Create one with the format of the target you render the GUI into, and call [`resize`](Self::resize) whenever the
-/// target's size changes, including once before the first frame.
+/// target's size changes, including once before the first frame. The same resources draw the popups that have surfaces
+/// of their own, at their own sizes.
 ///
 /// Any color format works, and colors come out the same. On an sRGB format, which desktop apps use, blending is
 /// linear. On a format that isn't sRGB, which games often use, silica encodes its colors as sRGB itself, and blending
@@ -293,9 +267,13 @@ impl GuiResources {
         )
     }
     /// Updates the resources for a new render target size, in physical pixels.
-    pub fn resize(&mut self, gpu: Gpu, size: TargetSize) {
+    pub fn resize(&mut self, size: TargetSize) {
         self.size = size;
-        self.quad_pipeline.resize(gpu, size);
+    }
+    /// Starts a frame of the glyph atlas: glyphs drawn before this can be evicted. Called once for every surface the
+    /// GUI draws, before any of them.
+    pub(crate) fn begin_frame(&mut self) {
+        self.glyph_atlas.begin_frame();
     }
 }
 
@@ -310,12 +288,22 @@ enum Command {
     },
 }
 
-/// What [`Gui::prepare`](crate::Gui::prepare) records and [`Gui::render`](crate::Gui::render) draws: the quads in one
-/// buffer, and the commands that draw them in order.
+/// The uniforms a frame is drawn with, created with the layout of the resources that drew it.
+struct FrameParams {
+    layout: wgpu::BindGroupLayout,
+    buffer: wgpu::Buffer,
+    bind_group: wgpu::BindGroup,
+    value: Params,
+}
+
+/// What [`Gui::prepare`](crate::Gui::prepare) records and [`Gui::render`](crate::Gui::render) draws, for one surface:
+/// the quads in one buffer, the commands that draw them in order, and the size of the target they are drawn into.
 pub(crate) struct Frame {
     quads: Vec<QuadInstance>,
     buffer: ResizableBuffer<QuadInstance>,
     commands: Vec<Command>,
+    size: TargetSize,
+    params: Option<FrameParams>,
 }
 
 impl Frame {
@@ -324,33 +312,80 @@ impl Frame {
             quads: Vec::new(),
             buffer: ResizableBuffer::new(gpu),
             commands: Vec::new(),
+            size: TargetSize::zero(),
+            params: None,
         }
     }
-    fn clear(&mut self) {
+    /// Starts recording a frame for a target of `size`.
+    fn begin(&mut self, size: TargetSize) {
         self.quads.clear();
         self.commands.clear();
+        self.size = size;
     }
-    /// Uploads the quads. Called at the end of preparing.
-    pub fn upload(&mut self, gpu: Gpu) {
+    /// Uploads the quads and the target's size. Called at the end of preparing.
+    pub fn upload(&mut self, gpu: Gpu, resources: &GuiResources) {
         self.buffer.set_data(gpu, &self.quads);
-    }
-    /// Draws the frame into `pass`.
-    pub fn render(&self, resources: &GuiResources, pass: &mut wgpu::RenderPass) {
-        let size = resources.size;
-        pass.set_scissor_rect(0, 0, size.width, size.height);
-        if self.quads.is_empty() {
-            return;
+        let pipeline = &resources.quad_pipeline;
+        let value = Params {
+            screen_resolution: self.size,
+            encode_srgb: pipeline.encode_srgb as u32,
+            _pad: 0,
+        };
+        match &mut self.params {
+            Some(params) if params.layout == pipeline.uniforms_layout => {
+                if params.value != value {
+                    params.value = value;
+                    gpu.queue.write_buffer(&params.buffer, 0, bytemuck::bytes_of(&value));
+                }
+            }
+            params => {
+                let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("silica uniforms"),
+                    size: std::mem::size_of::<Params>() as u64,
+                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+                gpu.queue.write_buffer(&buffer, 0, bytemuck::bytes_of(&value));
+                let bind_group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("silica uniforms bind group"),
+                    layout: &pipeline.uniforms_layout,
+                    entries: &[wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: buffer.as_entire_binding(),
+                    }],
+                });
+                *params = Some(FrameParams {
+                    layout: pipeline.uniforms_layout.clone(),
+                    buffer,
+                    bind_group,
+                    value,
+                });
+            }
         }
-        resources.quad_pipeline.bind(pass, self.buffer.buffer());
-        for command in &self.commands {
-            match command {
-                Command::Scissor(rect) => pass.set_scissor_rect(rect.min.x, rect.min.y, rect.width(), rect.height()),
-                Command::Quads { texture, range } => {
-                    pass.set_bind_group(1, texture, &[]);
-                    pass.draw(0..4, range.clone());
+    }
+    /// Draws the frame into `pass`, and leaves the scissor rectangle covering the whole target.
+    pub fn render(&self, resources: &GuiResources, pass: &mut wgpu::RenderPass) {
+        let size = self.size;
+        if let Some(params) = &self.params
+            && !self.quads.is_empty()
+        {
+            resources
+                .quad_pipeline
+                .bind(pass, &params.bind_group, self.buffer.buffer());
+            pass.set_scissor_rect(0, 0, size.width, size.height);
+            for command in &self.commands {
+                match command {
+                    Command::Scissor(rect) => {
+                        pass.set_scissor_rect(rect.min.x, rect.min.y, rect.width(), rect.height())
+                    }
+                    Command::Quads { texture, range } => {
+                        pass.set_bind_group(1, texture, &[]);
+                        pass.draw(0..4, range.clone());
+                    }
                 }
             }
         }
+        pass.set_scissor_rect(0, 0, size.width, size.height);
     }
 }
 
@@ -415,9 +450,9 @@ impl<'a> GuiRenderer<'a> {
         resources: &'a mut GuiResources,
         frame: &'a mut Frame,
         scale: ScaleFactor,
+        target_size: TargetSize,
     ) -> Self {
-        frame.clear();
-        resources.glyph_atlas.begin_frame();
+        frame.begin(target_size);
         let foreground = crate::theme::role_color(&theme, ColorRole::FOREGROUND);
         GuiRenderer {
             theme,
@@ -601,7 +636,7 @@ impl<'a> GuiRenderer<'a> {
         self.region().offset
     }
     fn set_scissor_rect(&mut self) {
-        let size = self.resources.size;
+        let size = self.frame.size;
         let target = PhysicalRect::new(point2(0, 0), size2(size.width as i32, size.height as i32));
         // Clamp to the render target, which wgpu requires, so the rectangle is never negative.
         let rect = match self.region().clip {

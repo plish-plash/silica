@@ -148,8 +148,8 @@ impl<'r, 'a> DrawContext<'r, 'a> {
     }
 }
 
-/// What [`Widget::focus_changed`] gets: a way to queue events, such as a field committing its text when it loses the
-/// focus.
+/// What [`Widget::focus_changed`] and [`Widget::dismissed`] get: a way to queue events, such as a field committing its
+/// text when it loses the focus.
 ///
 /// Focus can change during input, in an event handler or from app code, so the events are kept by the [`Gui`] and run
 /// with the next events the host runs with [`EventExecutor::execute`]: in the same `execute` if the focus changed

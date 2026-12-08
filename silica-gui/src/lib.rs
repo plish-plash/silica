@@ -94,6 +94,22 @@
 //! **On each frame**, the host calls [`Gui::prepare`] before beginning its render pass (it lays out the GUI and
 //! uploads what it draws), draws its scene, then calls [`Gui::render`] in the same pass, so the GUI is drawn on top.
 //!
+//! **Popup surfaces** are optional. Popups, such as a dropdown's menu, are drawn inside the GUI's area unless the
+//! host gives them surfaces of their own, so that they can extend past it, as a Wayland host does with `xdg_popup`s.
+//! Such a host:
+//!
+//! 1. turns them on with [`Gui::set_popup_surfaces`];
+//! 2. after [`Gui::handle_input`], [`EventExecutor::execute`] and [`Gui::prepare`], takes the [`PopupEvent`]s
+//!    ([`Gui::take_popup_events`]): it creates a surface for each opened popup, placed by its [`PopupPlacement`], and
+//!    calls [`Gui::place_popup`] once it knows where the surface went (or [`Gui::refuse_popup`], to have the popup
+//!    drawn inside the GUI's area after all); it moves the surface when the popup moves, and destroys it when the popup
+//!    closes;
+//! 3. calls [`Gui::dismiss_popup`] when its windowing system dismisses a popup, such as when the user clicks outside a
+//!    menu, and runs the executor it returns;
+//! 4. passes pointer events on a popup's surface to [`Gui::handle_popup_input`], in that surface's coordinates;
+//! 5. after [`Gui::prepare`], which prepares every surface, renders each popup's surface with [`Gui::render_popup`],
+//!    with the same resources as the root, so with the same format.
+//!
 //! **Optionally**, the host applies [`Gui::cursor`], enables its input method while [`Gui::text_input`] is `Some`
 //! (telling it the caret's area and whether a password is typed), installs a system clipboard ([`Gui::set_clipboard`];
 //! the default is private to the GUI), and gives [`Gui::accessibility_tree`] to AccessKit.
@@ -113,6 +129,7 @@ mod glyph;
 mod glyph_atlas;
 mod input;
 mod metric_style;
+mod popup;
 /// Drawing: the renderer passed to [`Widget::draw`], and the GPU resources it uses.
 pub mod render;
 mod shortcut;
@@ -144,9 +161,12 @@ use slotmap::{SecondaryMap, SlotMap, new_key_type};
 pub use zeroize::Zeroizing;
 
 pub(crate) use crate::events::CurrentWidget;
-use crate::render::{GuiRenderer, ScrollRegion};
 pub use crate::{
-    clipboard::*, context::*, events::*, input::*, metric_style::*, shortcut::*, text_layout::*, widget::*,
+    clipboard::*, context::*, events::*, input::*, metric_style::*, popup::*, shortcut::*, text_layout::*, widget::*,
+};
+use crate::{
+    popup::{Popup, PopupState},
+    render::{GuiRenderer, ScrollRegion},
 };
 
 new_key_type! {
@@ -193,15 +213,6 @@ impl<T> From<WidgetId<T>> for NodeId {
 
 /// A node in a [`Gui`]'s tree, holding a boxed [`Widget`].
 pub type Node = silica_layout::Node<NodeId, Box<dyn Widget>>;
-
-/// A node shown above the tree, the point it was shown at, and whether it is modal.
-struct Popup {
-    node: NodeId,
-    point: PhysicalPoint,
-    modal: bool,
-    /// The focus before the popup was shown, given back when it is removed.
-    prev_focus: Option<NodeId>,
-}
 
 /// The widget tree, plus the state needed to lay it out, route input to it and draw it.
 ///
@@ -253,8 +264,14 @@ pub struct Gui {
     labelled_by: SecondaryMap<NodeId, NodeId>,
     root: NodeId,
     popups: Vec<Popup>,
-    /// The last known pointer position.
+    /// Whether the host gives popups surfaces of their own.
+    popup_surfaces: bool,
+    /// What the host should do about popup surfaces, until it takes them.
+    popup_events: Vec<PopupEvent>,
+    /// The last known pointer position, in the root surface's coordinates.
     pointer: PhysicalPoint,
+    /// The surface the pointer is on: the root's, or a popup's own.
+    pointer_surface: Option<NodeId>,
     /// Whether the pointer is in the window: it has moved, and hasn't left since.
     pointer_inside: bool,
     /// The node that captured the pointer, until the primary button is released.
@@ -302,7 +319,10 @@ impl Gui {
             labelled_by: SecondaryMap::new(),
             root,
             popups: Vec::new(),
+            popup_surfaces: false,
+            popup_events: Vec::new(),
             pointer: PhysicalPoint::origin(),
+            pointer_surface: None,
             pointer_inside: false,
             captured: None,
             focused: None,
@@ -413,7 +433,7 @@ impl Gui {
         self.disabled.clear();
         self.default_button = None;
         self.labelled_by.clear();
-        self.popups.clear();
+        self.close_all_popups();
         self.captured = None;
         self.focused = None;
         self.root = self.nodes.insert(Node::default());
@@ -612,11 +632,13 @@ impl Gui {
         Some(frame.unwrap_or(focused))
     }
     /// Prepares a frame, outside any render pass: lays out the tree if needed, then records the drawing of the root
-    /// and the popups and uploads it, for [`render`](Self::render) to draw.
+    /// and the popups and uploads it, for [`render`](Self::render) to draw. It also prepares the frame of each popup on
+    /// a surface of its own, for [`render_popup`](Self::render_popup).
     ///
     /// `resources` must be for the render target the frame is drawn into, and kept up to date with its size (see
-    /// [`GuiResources::resize`](render::GuiResources::resize)). The first call uploads the theme's atlas with `gpu`, so
-    /// always use a `Gui` with the same device.
+    /// [`GuiResources::resize`](render::GuiResources::resize)). Popup surfaces are drawn with the same resources, so
+    /// they must have the same format. The first call uploads the theme's atlas with `gpu`, so always use a `Gui` with
+    /// the same device.
     pub fn prepare(&mut self, gpu: Gpu, resources: &mut render::GuiResources) {
         self.layout();
         let theme_texture = self
@@ -625,29 +647,55 @@ impl Gui {
             .bind_group()
             .clone();
         let focus = self.focus_indicator();
-        let frame = self.frame.get_or_insert_with(|| render::Frame::new(gpu));
-        let mut renderer = GuiRenderer::new(self.theme.clone(), theme_texture, gpu, resources, frame, self.scale);
-        Self::render_node(
-            self.root,
-            &mut self.nodes,
-            &self.children,
-            &self.surfaces,
-            &self.disabled,
-            &mut renderer,
-            focus,
-        );
-        for popup in self.popups.iter() {
-            Self::render_node(
-                popup.node,
-                &mut self.nodes,
-                &self.children,
-                &self.surfaces,
-                &self.disabled,
-                &mut renderer,
-                focus,
-            );
+        // Every surface is drawn in the same frame of the glyph atlas, so that drawing one doesn't evict the glyphs of
+        // another.
+        resources.begin_frame();
+        let mut targets = vec![(None, resources.size())];
+        for (index, popup) in self.popups.iter().enumerate() {
+            if let PopupState::Placed(rect) = popup.state {
+                let size = rect.size.max(PhysicalSize::zero()).cast::<u32>().cast_unit();
+                targets.push((Some(index), size));
+            }
         }
-        frame.upload(gpu);
+        for (target, size) in targets {
+            let surface = target.map(|index| self.popups[index].node);
+            let mut tops = Vec::new();
+            if surface.is_none() {
+                tops.push(self.root);
+            }
+            for (index, popup) in self.popups.iter().enumerate() {
+                if popup.state != PopupState::Pending && self.popup_surface(index) == surface {
+                    tops.push(popup.node);
+                }
+            }
+            let frame = match target {
+                None => &mut self.frame,
+                Some(index) => &mut self.popups[index].frame,
+            }
+            .get_or_insert_with(|| render::Frame::new(gpu));
+            let mut renderer = GuiRenderer::new(
+                self.theme.clone(),
+                theme_texture.clone(),
+                gpu,
+                resources,
+                frame,
+                self.scale,
+                size,
+            );
+            for top in tops {
+                Self::render_node(
+                    top,
+                    &mut self.nodes,
+                    &self.children,
+                    &self.surfaces,
+                    &self.disabled,
+                    &mut renderer,
+                    focus,
+                );
+            }
+            drop(renderer);
+            frame.upload(gpu, resources);
+        }
         self.needs_redraw = false;
     }
     /// Draws the frame that [`prepare`](Self::prepare) prepared into `pass`, which the host has begun on the render
@@ -658,8 +706,24 @@ impl Gui {
     pub fn render(&self, resources: &render::GuiResources, pass: &mut wgpu::RenderPass) {
         if let Some(frame) = &self.frame {
             frame.render(resources, pass);
-            let size = resources.size();
-            pass.set_scissor_rect(0, 0, size.width, size.height);
+        }
+    }
+    /// Draws `popup`'s frame, which [`prepare`](Self::prepare) prepared, into `pass`, which the host has begun on the
+    /// popup's own surface, as [`render`](Self::render) does for the root. Draws nothing unless the popup is on a
+    /// surface of its own ([`place_popup`](Self::place_popup)) and has been prepared since.
+    pub fn render_popup(
+        &self,
+        popup: impl Into<NodeId>,
+        resources: &render::GuiResources,
+        pass: &mut wgpu::RenderPass,
+    ) {
+        let frame = self
+            .popup_index(popup.into())
+            .map(|index| &self.popups[index])
+            .filter(|popup| matches!(popup.state, PopupState::Placed(_)))
+            .and_then(|popup| popup.frame.as_ref());
+        if let Some(frame) = frame {
+            frame.render(resources, pass);
         }
     }
 
@@ -676,23 +740,30 @@ impl Gui {
             None => region,
         }
     }
-    /// The region the root and popups are seen through. When the pointer is outside the window, it clips everything, so
-    /// the pointer is over no widget.
-    fn base_region(&self) -> ScrollRegion {
+    /// The region that `top`, the root or a popup, is seen through: offset by where its surface is, since input is
+    /// routed in the root surface's coordinates. When the pointer is outside every surface, it clips everything, so the
+    /// pointer is over no widget.
+    fn base_region(&self, top: NodeId) -> ScrollRegion {
         ScrollRegion {
             clip: (!self.pointer_inside).then(PhysicalRect::zero),
-            offset: PhysicalVector::zero(),
+            offset: self.surface_origin(self.top_surface(top)),
         }
     }
-    /// The region `id` is seen through: the combination of the scroll areas among its ancestors.
+    /// The region `id` is seen through: the combination of its surface's offset and the scroll areas among its
+    /// ancestors.
     fn region_of(&self, id: NodeId) -> ScrollRegion {
+        self.region_from(id, self.base_region(self.top_of(id)))
+    }
+    /// The region `id` is seen through, starting from `base` for its top: the combination of the scroll areas among
+    /// its ancestors.
+    fn region_from(&self, id: NodeId, base: ScrollRegion) -> ScrollRegion {
         let mut ancestors = Vec::new();
         let mut node = id;
         while let Some(parent) = self.parents.get(node) {
             ancestors.push(*parent);
             node = *parent;
         }
-        ancestors.iter().rev().fold(self.base_region(), |region, ancestor| {
+        ancestors.iter().rev().fold(base, |region, ancestor| {
             Self::child_region(&self.nodes[*ancestor], region)
         })
     }

@@ -145,6 +145,11 @@ pub trait Widget: Upcast + 'static {
     /// `context`, such as a field committing its text when it loses the focus, run with the next events the host runs
     /// (see [`FocusContext`]). The default does nothing.
     fn focus_changed(&mut self, focused: bool, context: &mut FocusContext) {}
+    /// Called on the widget of a popup's node when the popup stopped being shown without being removed by
+    /// [`Gui::remove_popup`]: the host dismissed it ([`Gui::dismiss_popup`]), or the popup it was opened from closed. The
+    /// popup is already removed; queue an event on `context` so that what opened it can clean up, as a dropdown's menu
+    /// does. The events run with the next events the host runs. The default does nothing.
+    fn dismissed(&mut self, context: &mut FocusContext) {}
     /// The part of the widget to scroll into view when it is focused from the keyboard or asks for it with
     /// [`InputContext::request_reveal`], in the same coordinates as `area`. The default is the content box.
     fn reveal_rect(&self, area: &Area) -> PhysicalRect {

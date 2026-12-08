@@ -2,8 +2,8 @@ use std::rc::Rc;
 
 use crate::*;
 
-/// The container of a dropdown's menu, shown as a modal popup. It closes the menu on a click outside it or Escape, and
-/// moves the focus between the items with the arrow keys.
+/// The container of a dropdown's menu, shown as a modal popup. It closes the menu on a click outside it, Escape or the
+/// host dismissing it, and moves the focus between the items with the arrow keys.
 struct PopupMenu {
     close: EventFn<(), PopupMenu>,
     move_focus: EventFn<bool, PopupMenu>,
@@ -35,6 +35,9 @@ impl Widget for PopupMenu {
         }
     }
     fn draw(&mut self, _context: &mut DrawContext) {}
+    fn dismissed(&mut self, context: &mut FocusContext) {
+        context.queue(&self.close, ());
+    }
     fn accessibility(
         &self,
         node: &mut accessibility::accesskit::Node,
@@ -50,8 +53,8 @@ impl Widget for PopupMenu {
 /// [`DropdownButton::builder`].
 pub struct DropdownButton<T> {
     state: ButtonState,
-    /// Opens the menu below the dropdown, whose content box is the parameter.
-    show: EventFn<PhysicalRect, Self>,
+    /// Opens the menu below the dropdown.
+    show: EventFn<(), Self>,
     value: T,
     on_selected: EventFn<T, Self>,
     options: Vec<T>,
@@ -184,25 +187,23 @@ impl<T: Clone + 'static> DropdownButtonBuilder<T> {
             "dropdown selected index {selected_index} is out of range for {} options",
             options.len()
         );
-        let show_fn = EventFn::new(
-            move |mut context: EventContext<DropdownButton<T>>, rect: PhysicalRect| {
-                let dropdown = context.widget();
-                let gui = context.gui();
-                // An earlier handler may have deleted the dropdown.
-                let Some(menu) = DropdownButton::create_menu(gui, dropdown) else {
-                    return;
-                };
-                gui.add_popup(menu, PhysicalPoint::new(rect.min_x(), rect.max_y()), true);
-                if let Some(dropdown) = gui.get_widget_mut(dropdown) {
-                    dropdown.menu = Some(menu.into());
-                    // The menu has the focus; start at the selected option.
-                    let selected = dropdown.selected_index;
-                    if let Some(item) = gui.children(menu).get(selected).copied() {
-                        gui.set_focus(item);
-                    }
+        let show_fn = EventFn::new(move |mut context: EventContext<DropdownButton<T>>, ()| {
+            let dropdown = context.widget();
+            let gui = context.gui();
+            // An earlier handler may have deleted the dropdown.
+            let Some(menu) = DropdownButton::create_menu(gui, dropdown) else {
+                return;
+            };
+            gui.add_popup(menu, PopupAnchor::Below(dropdown.into()), true);
+            if let Some(dropdown) = gui.get_widget_mut(dropdown) {
+                dropdown.menu = Some(menu.into());
+                // The menu has the focus; start at the selected option.
+                let selected = dropdown.selected_index;
+                if let Some(item) = gui.children(menu).get(selected).copied() {
+                    gui.set_focus(item);
                 }
-            },
-        );
+            }
+        });
 
         let label = DropdownButton::<T>::create_label(gui, &labels[selected_index]);
         let arrow = Gui::node_builder()
@@ -238,7 +239,7 @@ impl<T: 'static> Widget for DropdownButton<T> {
             context.request_redraw();
         }
         if state_input.clicked {
-            context.queue(&self.show, area.content_rect);
+            context.queue(&self.show, ());
         }
         state_input.action
     }
@@ -271,10 +272,9 @@ impl<T: 'static> Widget for DropdownButton<T> {
         context: &mut InputContext,
     ) -> bool {
         use accessibility::accesskit::Action;
-        let area = context.area();
         let opens = matches!(request.action, Action::Click | Action::Expand);
         if opens && self.menu.is_none() {
-            context.queue(&self.show, area.content_rect);
+            context.queue(&self.show, ());
             true
         } else {
             false

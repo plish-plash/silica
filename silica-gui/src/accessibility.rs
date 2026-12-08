@@ -22,7 +22,7 @@ pub use accesskit;
 use accesskit::{Action, ActionRequest, Node as AccessNode, NodeId as AccessId, Rect as AccessRect, Role, TreeId};
 use slotmap::{Key, KeyData};
 
-use crate::{render::ScrollRegion, *};
+use crate::{popup::PopupState, render::ScrollRegion, *};
 
 /// The AccessKit id of the node for the window, which holds the root and the popups. Ids of widget nodes are never
 /// zero, since slotmap versions of occupied slots are odd.
@@ -131,15 +131,22 @@ impl Gui {
     /// The whole accessibility tree, for the host to give to AccessKit: after each frame, and when AccessKit asks for
     /// the initial tree.
     ///
-    /// Bounds are in physical pixels, in the coordinates of [`set_area`](Self::set_area), with scrolling applied. The
+    /// Bounds are in physical pixels, in the coordinates of [`set_area`](Self::set_area), with scrolling applied, and
+    /// the position of a popup on a surface of its own added. The
     /// whole tree is built each time; sending only what changed is a later optimization.
     pub fn accessibility_tree(&self) -> accesskit::TreeUpdate {
         let mut nodes = Vec::new();
         let mut window = AccessNode::new(Role::Window);
         window.set_bounds(access_rect(self.layout_area));
-        let base = ScrollRegion::default();
-        let tops = std::iter::once(self.root).chain(self.popups.iter().map(|popup| popup.node));
+        // Popups waiting for a surface of their own aren't shown yet.
+        let popups = self.popups.iter().filter(|popup| popup.state != PopupState::Pending);
+        let tops = std::iter::once(self.root).chain(popups.map(|popup| popup.node));
         for top in tops {
+            // A popup on a surface of its own is placed relative to the root's.
+            let base = ScrollRegion {
+                clip: None,
+                offset: self.surface_origin(self.top_surface(top)),
+            };
             if let Some((child, _)) = self.access_node(top, base, &mut nodes) {
                 window.push_child(child);
             }

@@ -110,7 +110,7 @@ impl<A: 'static> App<A> {
         self.surface.resize(size);
         self.gui
             .set_area(PhysicalRect::new(PhysicalPoint::origin(), size.to_i32().cast_unit()));
-        self.resources.resize(self.surface.gpu(), size);
+        self.resources.resize(size);
     }
     /// Runs the events raised by input or an accessibility action, applies the cursor and the input method, and says
     /// what to do next.

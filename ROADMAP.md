@@ -408,17 +408,18 @@ The items are roughly in priority order. The glyphon types that were in the publ
 Embedded hosts (a game) keep embedding `silica-gui` directly, as now.
 
 ### 1. Popups in surfaces of their own
-- [ ] Let `Gui` draw a popup on a surface of its own, without knowing what the surface is. Popups are nodes drawn above the root inside the GUI's area now. This needs:
+- [x] Let `Gui` draw a popup on a surface of its own, without knowing what the surface is. Popups are nodes drawn above the root inside the GUI's area now. This needs:
   - a draw target per surface (the root, and each popup the host gave a surface), each prepared and rendered on its own;
   - input routed by surface, with positions relative to it;
   - a placement request: when a popup opens, `Gui` asks the host to place it against an anchor rectangle, with the same constraints as `xdg_positioner` (flip, slide, resize). The host either gives it a surface and reports where it ended up and its size, or refuses, and then the popup is kept inside the GUI's area as now. `Gui::add_popup` then takes the anchor instead of the absolute physical point it takes now, which is the one place apps can position something by coordinates (DESIGN.md, principle 4);
   - modal popups' grab handed to the host (an `xdg_popup` grab), and closing a popup when the host dismisses it (the compositor's `popup_done`).
-- [ ] Update the embedding contract (the `silica_gui` crate docs and ARCHITECTURE.md, Embedding). A host that never gives popups a surface, as embedded hosts and `silica-winit` don't, needs no changes.
+- [x] Update the embedding contract (the `silica_gui` crate docs and ARCHITECTURE.md, Embedding). A host that never gives popups a surface, as embedded hosts and `silica-winit` don't, needs no changes.
 
 ### 2. The app API (`silica-app`)
 - [ ] Split today's `silica-app`: the winit host becomes `silica-winit`, and `silica-app` keeps the API apps use. Update ARCHITECTURE.md's crate table, and replace the decision-log entry that says the app layer's features "all need winit anyway" with this one and its reasons (the paragraph above).
 - [ ] An `App` trait with messages from other threads: `type Message: Send`, a `message(&mut self, gui, message)` callback, and a `MessageSender` that both backends implement (a calloop channel in `silica-wayland`, winit's `EventLoopProxy` in `silica-winit`, whose user event also carries AccessKit's). Apps without messages keep a simple `run`.
 - [ ] Unhandled input returned to the app (keys no widget used, at least), as ARCHITECTURE.md already promises.
+- [ ] Logging as a standard feature of apps: `run` installs a logger unless the app installs its own, so silica's `log` messages (layout overflow warnings, the surface format it picked, clipboard errors) and the app's own appear without setup. By default it shows warnings and errors on stderr, and `RUST_LOG` filters it. No example installs a logger now, so none of these messages are printed. Embedded hosts keep installing their own, and `silica-gui` only ever calls `log`.
 - [ ] Windows and what the backend offers: opening and closing windows, popups with surfaces of their own, modal dialogs, and a way to ask whether the backend supports more than one window.
 
 ### 3. The Wayland backend (`silica-wayland`)

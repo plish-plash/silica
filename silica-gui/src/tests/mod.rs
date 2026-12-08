@@ -10,6 +10,7 @@ mod group;
 mod input;
 mod list;
 mod picture;
+mod popup;
 mod progress;
 mod scroll;
 mod spin;
@@ -151,6 +152,12 @@ pub(crate) fn column_gui(gui: &mut Gui, children: &[NodeId]) {
         .build(gui);
     gui.set_root(root);
     gui.layout();
+}
+/// An anchor that places a popup with its top left corner at `(x, y)`, if it fits there: the pointer, just above that
+/// point. The pointer is only moved, without an event.
+pub(crate) fn anchor_at(gui: &mut Gui, x: i32, y: i32) -> PopupAnchor {
+    gui.pointer = PhysicalPoint::new(x, y - 1);
+    PopupAnchor::Pointer
 }
 /// Moves the pointer to the center of `node`, presses the primary button and releases it.
 pub(crate) fn click(gui: &mut Gui, node: impl Into<NodeId>) {

@@ -457,7 +457,8 @@ fn popups_request_redraw() {
     let mut gui = test_gui();
     let popup = Label::builder("Popup").build(&mut gui);
     draw(&mut gui);
-    gui.add_popup(popup, PhysicalPoint::origin(), false);
+    let anchor = anchor_at(&mut gui, 0, 0);
+    gui.add_popup(popup, anchor, false);
     assert!(gui.needs_redraw());
     draw(&mut gui);
     gui.remove_popup(popup);
