@@ -99,10 +99,12 @@ impl PopupSurface {
     }
     /// Applies the compositor's placement, `position` and `size` in logical pixels relative to the parent's geometry,
     /// at the window's scale `factor`. `offset` is where the parent's geometry is on its surface, in physical pixels.
-    /// Returns the popup's rectangle in physical pixels, for [`Gui::place_popup`].
+    /// The popup is drawn with the window's resources, so its surface has the window's `format`. Returns the popup's
+    /// rectangle in physical pixels, for [`Gui::place_popup`].
     pub fn configure(
         &mut self,
         gpu: &mut GpuContext,
+        format: silica_wgpu::wgpu::TextureFormat,
         factor: f64,
         position: (i32, i32),
         size: (i32, i32),
@@ -112,7 +114,7 @@ impl PopupSurface {
         let physical = apply_scale(self.popup.wl_surface(), &self.scale, factor, logical);
         match &mut self.target {
             Some(target) => target.resize(gpu.device(), physical),
-            None => self.target = Some(gpu.create_target(self.popup.wl_surface(), physical)),
+            None => self.target = Some(gpu.create_target(self.popup.wl_surface(), physical, Some(format))),
         }
         self.placed = true;
         let origin = PhysicalPoint::new(
@@ -210,6 +212,10 @@ pub(crate) struct AppWindow {
 }
 
 impl AppWindow {
+    /// The format of the window's surface, which its resources draw in.
+    pub fn format(&self) -> silica_wgpu::wgpu::TextureFormat {
+        self.target.format()
+    }
     /// A window with `gui` on the surface of `role`, at `logical_size` until it is configured.
     #[allow(clippy::too_many_arguments)]
     pub fn new(
@@ -222,7 +228,7 @@ impl AppWindow {
         logical_size: (u32, u32),
         scale: f64,
     ) -> Self {
-        let target = gpu.create_target(role.wl_surface(), TargetSize::new(1, 1));
+        let target = gpu.create_target(role.wl_surface(), TargetSize::new(1, 1), None);
         let resources = GuiResources::new(gpu.gpu(), target.format());
         AppWindow {
             id,

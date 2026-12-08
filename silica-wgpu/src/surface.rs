@@ -68,16 +68,47 @@ impl SurfaceTarget {
         device: &wgpu::Device,
         size: TargetSize,
     ) -> Self {
+        Self::configure(surface, adapter, device, size, None)
+    }
+    /// Configures `surface` at `size`, in physical pixels (zero sizes are raised to 1), with `format`, the format of
+    /// another target. A surface drawn with the resources of another, such as a popup's with its window's, must have
+    /// its format: two surfaces of the same app may list their formats in different orders (on Wayland, the order can
+    /// come from the compositor's feedback for each surface, which changes over time), so [`new`](Self::new) may pick
+    /// different ones.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `adapter` can't present to `surface`, or not in `format`.
+    pub fn with_format(
+        surface: wgpu::Surface<'static>,
+        adapter: &wgpu::Adapter,
+        device: &wgpu::Device,
+        size: TargetSize,
+        format: wgpu::TextureFormat,
+    ) -> Self {
+        Self::configure(surface, adapter, device, size, Some(format))
+    }
+    fn configure(
+        surface: wgpu::Surface<'static>,
+        adapter: &wgpu::Adapter,
+        device: &wgpu::Device,
+        size: TargetSize,
+        format: Option<wgpu::TextureFormat>,
+    ) -> Self {
         let mut config = surface
             .get_default_config(adapter, size.width.max(1), size.height.max(1))
             .expect("the adapter can't present to the surface");
         let capabilities = surface.get_capabilities(adapter);
-        if let Some(format) = capabilities
-            .formats
-            .iter()
-            .copied()
-            .find(|format| format.has_srgb_suffix())
-        {
+        let mut formats = capabilities.formats.iter().copied();
+        let chosen = match format {
+            Some(format) => Some(
+                formats
+                    .find(|&supported| supported == format)
+                    .unwrap_or_else(|| panic!("the surface can't present in {format:?}")),
+            ),
+            None => formats.find(|format| format.has_srgb_suffix()),
+        };
+        if let Some(format) = chosen {
             config.format = format;
         }
         surface.configure(device, &config);

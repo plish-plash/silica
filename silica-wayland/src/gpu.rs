@@ -77,11 +77,22 @@ impl GpuContext {
 
     /// A surface target for `wl_surface`, at `size` in physical pixels. It must be dropped before `wl_surface` is
     /// destroyed.
-    pub fn create_target(&mut self, wl_surface: &WlSurface, size: TargetSize) -> SurfaceTarget {
+    ///
+    /// A surface drawn with the resources of another, such as a popup's with its window's, must be given that
+    /// surface's `format` (see [`SurfaceTarget::with_format`]); `None` picks one.
+    pub fn create_target(
+        &mut self,
+        wl_surface: &WlSurface,
+        size: TargetSize,
+        format: Option<wgpu::TextureFormat>,
+    ) -> SurfaceTarget {
         let first = self.device.is_none();
         let surface = self.create_surface(wl_surface);
         let (adapter, device, _) = self.parts();
-        let target = SurfaceTarget::new(surface, adapter, device, size);
+        let target = match format {
+            Some(format) => SurfaceTarget::with_format(surface, adapter, device, size, format),
+            None => SurfaceTarget::new(surface, adapter, device, size),
+        };
         if first {
             log::info!("Rendering to {:?}", target.format());
         }

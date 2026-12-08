@@ -250,6 +250,7 @@ impl<A: App> PopupHandler for Runtime<A> {
         for window in &mut state.windows {
             let factor = window.scale;
             let offset = window.geometry_offset();
+            let format = window.format();
             if let Some(surface) = window
                 .popups
                 .iter_mut()
@@ -258,7 +259,7 @@ impl<A: App> PopupHandler for Runtime<A> {
                 // A popup of the window is placed relative to its geometry, inside the resize border.
                 let offset = if surface.of_window { offset } else { Default::default() };
                 let size = (config.width, config.height);
-                let rect = surface.configure(&mut state.gpu, factor, config.position, size, offset);
+                let rect = surface.configure(&mut state.gpu, format, factor, config.position, size, offset);
                 let node = surface.node;
                 window.gui.place_popup(node, rect);
                 return;
