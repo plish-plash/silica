@@ -78,13 +78,23 @@ impl Demo {
     }
     fn dialog_window(gui: &mut Gui) -> NodeId {
         let question = Label::builder("Delete everything? This can't be undone.").build(gui);
+        // The dialog is fitted to its content, so it grows when the details are shown and shrinks when they're hidden.
+        let details = Label::builder("Documents: 1,204 files\nPictures: 8,311 files\nMusic: 2,045 files")
+            .modify_style(|style| style.visibility = Visibility::Collapsed)
+            .build(gui);
+        let show_details = Button::checkbox_builder("Show details").build(gui, move |mut context, on| {
+            let visibility = if on { Visibility::Visible } else { Visibility::Collapsed };
+            context
+                .gui()
+                .modify_style(details, |style| style.visibility = visibility);
+        });
         let cancel =
             Button::builder("Cancel").build(gui, |mut context| context.app::<Demo>().send(Message::CloseDialog));
         let delete = Button::builder("Delete")
             .role(ButtonRole::DELETE)
             .build(gui, |mut context| context.app::<Demo>().send(Message::CloseDialog));
         let buttons = row(gui, &[cancel.into(), delete.into()]);
-        column(gui, &[question.into(), buttons])
+        column(gui, &[question.into(), show_details.into(), details.into(), buttons])
     }
 }
 

@@ -225,7 +225,9 @@ pub struct WindowOptions {
     /// The title, which the window manager shows.
     pub title: String,
     /// The size of the window's content, in logical pixels, or `None` to fit the window to its GUI: the size the tree
-    /// takes when nothing limits it, measured again when the scale changes while the window still has that size.
+    /// takes when nothing limits it. While the window still has the size it was fitted to (the user hasn't resized it,
+    /// and it isn't maximized, fullscreen or tiled), it is fitted again when its GUI changes size or the scale
+    /// changes, so a dialog grows when it shows more.
     pub size: Option<LogicalSize>,
     /// The smallest size the user can resize the window's content to, in logical pixels, or `None` for no minimum.
     pub min_size: Option<LogicalSize>,

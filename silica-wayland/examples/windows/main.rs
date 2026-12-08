@@ -1,6 +1,6 @@
 //! An app with several windows on `silica-wayland`: a long dropdown list that extends past its window, a text field
 //! whose title goes to the window manager, windows that open more windows, and a modal dialog that blocks the window it
-//! belongs to.
+//! belongs to and grows when it shows its details.
 //!
 //! - Event handlers can't open windows, so they send the app messages, which `App::message` acts on through the
 //!   `AppContext`.

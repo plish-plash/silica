@@ -637,20 +637,39 @@ impl<A: App> Wayland<A> {
             .map_or(1.0, |info| info.scale_factor as f64)
     }
 
-    /// Asks a layer surface fitted to its GUI for a new size if the GUI's changed.
+    /// Fits a window fitted to its GUI to it again if the GUI changed: a layer surface asks for its new size, and an
+    /// ordinary window takes it while it still has the size it was fitted to (not resized by the user, maximized,
+    /// fullscreen or tiled).
     fn refit(&mut self, index: usize) {
         let window = &mut self.windows[index];
         if window.fit_content == (false, false) || !window.gui.needs_layout() {
             return;
         }
-        let (Role::Layer(layer), Some(options)) = (&window.role, &window.layer_options) else {
-            return;
-        };
-        let (layer, options) = (layer.clone(), options.clone());
-        let size = window.fitted_size();
-        if size != window.logical_size {
-            options.apply(&layer, size);
-            layer.commit();
+        match (&window.role, &window.layer_options) {
+            (Role::Layer(layer), Some(options)) => {
+                let (layer, options) = (layer.clone(), options.clone());
+                let size = window.fitted_size();
+                if size != window.logical_size {
+                    options.apply(&layer, size);
+                    layer.commit();
+                }
+            }
+            (Role::Toplevel(_), _) => {
+                let state = window.toplevel_state;
+                if !window.configured
+                    || state.maximized
+                    || state.fullscreen
+                    || state.tiled
+                    || window.logical_size != window.default_size
+                    || window.fitted_size() == window.default_size
+                {
+                    return;
+                }
+                window.update_default_size();
+                window.logical_size = window.default_size;
+                window.reconfigure(&self.gpu);
+            }
+            _ => {}
         }
     }
 

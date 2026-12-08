@@ -68,6 +68,16 @@ fn fitted_size(gui: &mut Gui, scale: f64) -> PhysicalSize<u32> {
     LogicalSize::new(logical(measured.width), logical(measured.height)).to_physical(scale)
 }
 
+/// Asks for `window`'s size to be `size`, which a window that can't be resized keeps: it becomes the minimum and the
+/// maximum, which winit doesn't change when it is resized. Returns the new size if the window took it at once.
+fn request_size(window: &Window, size: PhysicalSize<u32>) -> Option<PhysicalSize<u32>> {
+    if !window.is_resizable() {
+        window.set_min_inner_size(Some(size));
+        window.set_max_inner_size(Some(size));
+    }
+    window.request_inner_size(size)
+}
+
 /// The activation token the program was started with (the desktop's launcher, or another app, gives one so that the
 /// window may take the focus), removed from the environment so that programs this one starts don't use it.
 #[cfg(any(
@@ -126,7 +136,8 @@ struct AppWindow {
     /// The text input last given to the platform's input method, while it is enabled.
     ime: Option<TextInput>,
     /// The size the window was last fitted to its content, if it was opened without a size. While the window still
-    /// has that size, it is fitted again when the scale changes, since text doesn't scale exactly.
+    /// has that size, it is fitted again when its GUI changes size, and when the scale changes, since text doesn't
+    /// scale exactly.
     fitted: Option<PhysicalSize<u32>>,
 }
 
@@ -153,12 +164,12 @@ impl AppWindow {
         gui.set_clipboard(Box::new(SystemClipboard::new()));
         let root = build(&mut gui);
         gui.set_root(root);
-        // A window that can't be resized keeps the size it is fitted to: winit makes it the minimum and maximum.
+        // A window that can't be resized keeps the size it is fitted to.
         let fitted = options
             .size
             .is_none()
             .then(|| fitted_size(&mut gui, window.scale_factor()));
-        let requested = fitted.and_then(|fitted| window.request_inner_size(fitted));
+        let requested = fitted.and_then(|fitted| request_size(&window, fitted));
         window.set_visible(true);
         // Some platforms resize the window later, and say so with `Resized`.
         let size = requested.unwrap_or_else(|| window.inner_size());
@@ -188,8 +199,28 @@ impl AppWindow {
             .set_area(PhysicalRect::new(PhysicalPoint::origin(), size.to_i32().cast_unit()));
         self.resources.resize(size);
     }
-    /// After the GUI may have changed, applies the cursor and the input method, and asks for a frame if it needs one.
+    /// Fits the window to its GUI again if the GUI changed while the window still has the size it was fitted to.
+    fn refit(&mut self) {
+        let Some(fitted) = self.fitted else {
+            return;
+        };
+        if !self.gui.needs_layout() || self.window.inner_size() != fitted {
+            return;
+        }
+        let size = fitted_size(&mut self.gui, self.window.scale_factor());
+        if size == fitted {
+            return;
+        }
+        self.fitted = Some(size);
+        // Some platforms resize the window later, and say so with `Resized`.
+        if let Some(size) = request_size(&self.window, size) {
+            self.resize(TargetSize::new(size.width, size.height));
+        }
+    }
+    /// After the GUI may have changed, fits the window to it, applies the cursor and the input method, and asks for a
+    /// frame if it needs one.
     fn update(&mut self) {
+        self.refit();
         if self.gui.cursor() != self.cursor {
             self.cursor = self.gui.cursor();
             self.window.set_cursor(winit_cursor(self.cursor));
