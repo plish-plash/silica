@@ -1,71 +1,282 @@
-//! Desktop apps with silica: [`run`] opens a window that shows a GUI and runs it until the window is closed.
+//! The API silica's desktop apps are written against, which the desktop backends implement: `silica-winit`, for simple
+//! cross-platform apps with one window, and `silica-wayland`, for apps that should feel native on Linux (ROADMAP
+//! Phase 7.3). An app picks its backend when it starts, by calling that backend's `run_app`, and otherwise names only
+//! this crate, so it can move from one backend to the other without being rewritten.
 //!
-//! This crate is silica's desktop app layer, built on winit. It owns the window, the event loop and the wgpu device,
-//! and connects the GUI to the platform: input (including input methods), the cursor, the system clipboard and
-//! accessibility (through AccessKit). It is the only silica crate that depends on a windowing library.
+//! An app implements [`App`]. Its callbacks get an [`AppContext`], through which they open and close windows, reach
+//! each window's [`Gui`], and get a [`MessageSender`], with which other threads (and event handlers) send the app
+//! messages. What a backend can't do degrades rather than fails, and [`AppContext::capabilities`] says what it can.
 //!
-//! Hosts that own their window and render loop, such as a game engine, use `silica-gui` directly instead (see
-//! ARCHITECTURE.md, Embedding). If they are built on winit, they can still use this crate's conversions from winit
-//! events ([`input_events`], [`winit_cursor`]) and its [`SystemClipboard`].
+//! Event handlers run with the app as their state ([`EventContext::app`](silica_gui::EventContext::app)), but they can't
+//! reach the `AppContext`: a handler that needs to open a window sends the app a message.
+//!
+//! Apps without messages or windows of their own can use a backend's simpler `run`, which opens one window.
 //!
 //! # Example
 //!
+//! An app whose worker thread counts, and which quits on Escape:
+//!
 //! ```no_run
-//! use silica_app::{Window, run};
+//! use silica_app::{App, AppContext, WindowId, WindowOptions};
 //! use silica_gui::*;
 //!
-//! fn main() {
-//!     let window_attributes = Window::default_attributes().with_title("Hello");
-//!     run(window_attributes, Themes::built_in(), (), |gui| {
-//!         let label = Label::builder("Hello, world!").build(gui);
-//!         Gui::node_builder()
-//!             .metric_style(MetricStyle::new().padding(MetricRole::WINDOW_PADDING))
-//!             .child(label)
-//!             .build(gui)
-//!     });
+//! struct Counter {
+//!     label: Option<WidgetId<Label>>,
+//!     window: Option<WindowId>,
+//! }
+//!
+//! impl App for Counter {
+//!     type Message = u32;
+//!
+//!     fn start(&mut self, context: &mut AppContext<Self>) {
+//!         let mut label = None;
+//!         self.window = context.open_window(&WindowOptions::new("Counter"), |gui| {
+//!             let built = Label::builder("0").build(gui);
+//!             label = Some(built);
+//!             built.into()
+//!         });
+//!         self.label = label;
+//!         let sender = context.sender();
+//!         std::thread::spawn(move || {
+//!             for count in 1.. {
+//!                 std::thread::sleep(std::time::Duration::from_secs(1));
+//!                 if sender.send(count).is_err() {
+//!                     break;
+//!                 }
+//!             }
+//!         });
+//!     }
+//!     fn message(&mut self, context: &mut AppContext<Self>, count: u32) {
+//!         if let (Some(window), Some(label)) = (self.window, self.label)
+//!             && let Some(gui) = context.gui(window)
+//!         {
+//!             label.set_text(gui, &count.to_string());
+//!         }
+//!     }
+//!     fn unhandled_key(
+//!         &mut self,
+//!         context: &mut AppContext<Self>,
+//!         _window: WindowId,
+//!         key: KeyInput,
+//!     ) {
+//!         if key.is_first_press(Key::Escape) {
+//!             context.exit();
+//!         }
+//!     }
 //! }
 //! ```
 
 #![warn(missing_docs)]
 
-mod app;
-mod clipboard;
-mod input;
-mod surface;
+use std::{fmt, sync::Arc};
 
-use silica_gui::{Gui, NodeId, Themes};
-pub use winit::{
-    keyboard,
-    window::{Icon, Window, WindowAttributes},
-};
+use silica_gui::{EventExecutor, Gui, KeyInput, LogicalSize, NodeId};
 
-pub use crate::{clipboard::*, input::*};
+/// A desktop app, which a backend runs (`silica_winit::run_app`).
+///
+/// Every callback runs on the UI thread, between events. The app is also the state that event handlers reach with
+/// [`EventContext::app`](silica_gui::EventContext::app).
+pub trait App: Sized + 'static {
+    /// Messages to the app, from other threads and from event handlers (see [`AppContext::sender`]). Use
+    /// [`Infallible`](std::convert::Infallible) for an app that gets none.
+    type Message: Send + 'static;
 
-/// Opens a window with `window_attributes` that shows a GUI, and runs until the window is closed or a handler calls
-/// [`Gui::request_exit`].
-///
-/// The GUI is drawn with `themes`: one theme, such as [`Theme::light`](silica_gui::Theme::light), or a light and a dark
-/// one, such as [`Themes::built_in`](silica_gui::Themes::built_in), which follow the system's preference and switch
-/// when it changes (where the platform reports it; light otherwise). `state` is the app state, which event handlers
-/// reach with [`EventContext::app`](silica_gui::EventContext::app); pass `()` if the app has none. `build` builds the
-/// tree and returns the root node.
-///
-/// Frames are drawn only when something changed, not continuously.
-///
-/// # Panics
-///
-/// Panics if the event loop, the window or the GPU device can't be created.
-pub fn run<A, F>(window_attributes: WindowAttributes, themes: impl Into<Themes>, state: A, build: F)
-where
-    A: 'static,
-    F: FnOnce(&mut Gui) -> NodeId + 'static,
-{
-    let event_loop = winit::event_loop::EventLoop::with_user_event().build().unwrap();
-    let start = app::Start {
-        themes: themes.into(),
-        state,
-        build: Box::new(build),
-    };
-    let mut runner = app::Runner::new(window_attributes, event_loop.create_proxy(), start);
-    event_loop.run_app(&mut runner).unwrap();
+    /// Called once, when the backend is ready. Open the app's first window here ([`AppContext::open_window`]): the app
+    /// exits when its last window closes.
+    fn start(&mut self, context: &mut AppContext<Self>);
+    /// A message arrived from a [`MessageSender`]. The default does nothing.
+    fn message(&mut self, context: &mut AppContext<Self>, message: Self::Message) {
+        let _ = (context, message);
+    }
+    /// A key event that no widget in `window` used, such as Escape with nothing to close, or a shortcut that no button
+    /// has. Releases are included; check [`KeyInput::is_press`]. The default does nothing.
+    fn unhandled_key(&mut self, context: &mut AppContext<Self>, window: WindowId, key: KeyInput) {
+        let _ = (context, window, key);
+    }
+    /// The user asked to close `window`, with its close button or a shortcut of the platform. The default closes it.
+    fn close_requested(&mut self, context: &mut AppContext<Self>, window: WindowId) {
+        context.close_window(window);
+    }
+    /// Runs the events that input in a window raised, with the state that event handlers reach with
+    /// [`EventContext::app`](silica_gui::EventContext::app). The default passes the app itself; override it only to
+    /// give handlers something else, such as one of the app's fields.
+    fn execute(&mut self, executor: EventExecutor, gui: &mut Gui) {
+        executor.execute(gui, self);
+    }
+}
+
+/// What an [`App`]'s callbacks can do: open and close windows, reach their GUIs, send messages and exit. A backend
+/// creates one for each callback.
+pub struct AppContext<'a, A: App> {
+    backend: &'a mut dyn Backend<A>,
+}
+
+impl<'a, A: App> AppContext<'a, A> {
+    /// A context over `backend`, for backends to pass to the app's callbacks.
+    pub fn new(backend: &'a mut dyn Backend<A>) -> Self {
+        AppContext { backend }
+    }
+    /// Opens a window with `options`, whose GUI's root `build` builds. Returns `None`, without calling `build`, if the
+    /// backend can't open another window ([`Capabilities::multiple_windows`]).
+    ///
+    /// The window may show only after the next events are handled, but its GUI exists at once, so the app can change it
+    /// through [`gui`](Self::gui), such as to focus a field.
+    pub fn open_window(&mut self, options: &WindowOptions, build: impl FnOnce(&mut Gui) -> NodeId) -> Option<WindowId> {
+        self.backend.open_window(options, Box::new(build))
+    }
+    /// Closes `window`. Does nothing if it is already closed. When the last window closes, the app exits.
+    pub fn close_window(&mut self, window: WindowId) {
+        self.backend.close_window(window);
+    }
+    /// The open windows, in the order they were opened.
+    pub fn windows(&self) -> Vec<WindowId> {
+        self.backend.windows()
+    }
+    /// The GUI of `window`, to change it outside event handlers (on a message, for example). The backend draws a new
+    /// frame if the GUI needs one afterwards. `None` if the window is closed.
+    pub fn gui(&mut self, window: WindowId) -> Option<&mut Gui> {
+        self.backend.gui(window)
+    }
+    /// A sender of messages to [`App::message`], for other threads and for event handlers.
+    pub fn sender(&self) -> MessageSender<A::Message> {
+        self.backend.sender()
+    }
+    /// What the backend can do.
+    pub fn capabilities(&self) -> Capabilities {
+        self.backend.capabilities()
+    }
+    /// Closes every window and ends the app, after the current callback.
+    pub fn exit(&mut self) {
+        self.backend.exit();
+    }
+}
+
+/// What a backend implements for [`AppContext`]. Apps use `AppContext`, whose methods document what each of these
+/// does.
+pub trait Backend<A: App> {
+    /// See [`AppContext::open_window`].
+    fn open_window(
+        &mut self,
+        options: &WindowOptions,
+        build: Box<dyn FnOnce(&mut Gui) -> NodeId + '_>,
+    ) -> Option<WindowId>;
+    /// See [`AppContext::close_window`].
+    fn close_window(&mut self, window: WindowId);
+    /// See [`AppContext::windows`].
+    fn windows(&self) -> Vec<WindowId>;
+    /// See [`AppContext::gui`].
+    fn gui(&mut self, window: WindowId) -> Option<&mut Gui>;
+    /// See [`AppContext::sender`].
+    fn sender(&self) -> MessageSender<A::Message>;
+    /// See [`AppContext::capabilities`].
+    fn capabilities(&self) -> Capabilities;
+    /// See [`AppContext::exit`].
+    fn exit(&mut self);
+}
+
+/// Identifies a window of an app. Ids aren't reused after a window closes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct WindowId(u64);
+
+impl WindowId {
+    /// The id with this number, for backends, which must give each window a different one.
+    pub fn from_raw(raw: u64) -> Self {
+        WindowId(raw)
+    }
+    /// The id's number.
+    pub fn into_raw(self) -> u64 {
+        self.0
+    }
+}
+
+/// How to open a window: its title and size. Create one with [`new`](Self::new).
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct WindowOptions {
+    /// The title, which the window manager shows.
+    pub title: String,
+    /// The size of the window's content, in logical pixels, or `None` for the backend's default.
+    pub size: Option<LogicalSize>,
+    /// The smallest size the user can resize the window's content to, in logical pixels, or `None` for no minimum.
+    pub min_size: Option<LogicalSize>,
+    /// Whether the user can resize the window.
+    pub resizable: bool,
+}
+
+impl WindowOptions {
+    /// A resizable window titled `title`, of the backend's default size.
+    pub fn new(title: impl Into<String>) -> Self {
+        WindowOptions {
+            title: title.into(),
+            size: None,
+            min_size: None,
+            resizable: true,
+        }
+    }
+    /// Sets the size of the window's content, in logical pixels.
+    pub fn size(mut self, size: LogicalSize) -> Self {
+        self.size = Some(size);
+        self
+    }
+    /// Sets the smallest size the user can resize the window's content to, in logical pixels.
+    pub fn min_size(mut self, size: LogicalSize) -> Self {
+        self.min_size = Some(size);
+        self
+    }
+    /// Sets whether the user can resize the window. The default is `true`.
+    pub fn resizable(mut self, resizable: bool) -> Self {
+        self.resizable = resizable;
+        self
+    }
+}
+
+/// What a backend can do, from [`AppContext::capabilities`]. What it can't do degrades rather than fails.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Capabilities {
+    /// Whether the app can have more than one window. Without it, [`AppContext::open_window`] returns `None` while a
+    /// window is open.
+    pub multiple_windows: bool,
+    /// Whether popups, such as menus and dropdown lists, can extend past their window, on surfaces of their own.
+    /// Without it, they are kept inside the window.
+    pub popup_surfaces: bool,
+}
+
+/// Sends messages to an [`App`] from any thread, waking its UI thread. Get one from [`AppContext::sender`], and clone
+/// it for each thread or event handler that needs one.
+pub struct MessageSender<M>(Arc<dyn Fn(M) -> Result<(), M> + Send + Sync>);
+
+impl<M> MessageSender<M> {
+    /// A sender that sends with `send`, for backends. `send` gives the message back if the app has exited.
+    pub fn new(send: impl Fn(M) -> Result<(), M> + Send + Sync + 'static) -> Self {
+        MessageSender(Arc::new(send))
+    }
+    /// Sends `message` to [`App::message`].
+    ///
+    /// # Errors
+    ///
+    /// Gives the message back if the app has exited.
+    pub fn send(&self, message: M) -> Result<(), M> {
+        (self.0)(message)
+    }
+}
+impl<M> Clone for MessageSender<M> {
+    fn clone(&self) -> Self {
+        MessageSender(self.0.clone())
+    }
+}
+impl<M> fmt::Debug for MessageSender<M> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("MessageSender")
+    }
+}
+
+/// Installs the logger every app gets, unless the program installed one first: warnings and errors on stderr, or
+/// whatever the `RUST_LOG` environment variable asks for (`RUST_LOG=info`, `RUST_LOG=silica_gui=debug`). So silica's
+/// own messages, such as a layout overflowing, and the app's appear without setup. Backends call this when they start
+/// an app; a program that wants its own logger installs it before.
+pub fn install_logger() {
+    let env = env_logger::Env::default().default_filter_or("warn");
+    // Fails only if a logger is already installed, which is then kept.
+    let _ = env_logger::Builder::from_env(env).try_init();
 }

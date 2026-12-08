@@ -88,8 +88,8 @@ pub type TargetSize = euclid::Size2D<u32, Target>;
 
 /// The wgpu device and queue that silica renders with, borrowed from the host.
 ///
-/// Silica never creates a device of its own: a desktop app's comes from `silica-app`, and an embedding host (a game
-/// engine, for example) passes its own.
+/// Silica never creates a device of its own: a desktop app's comes from its backend (`silica-winit`), and an embedding
+/// host (a game engine, for example) passes its own.
 #[derive(Clone, Copy)]
 pub struct Gpu<'a> {
     /// The device that resources are created on.

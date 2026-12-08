@@ -10,7 +10,7 @@ Silica's distinguishing trait is that it **enforces good UI practice**. Where th
 
 ## Scope
 
-**Targets:** Windows, macOS and Linux desktops, either as standalone applications (through `silica-app`) or embedded in a host that already owns a window and a wgpu device.
+**Targets:** Windows, macOS and Linux desktops, either as standalone applications (written against `silica-app`, on one of its desktop backends) or embedded in a host that already owns a window and a wgpu device.
 
 **Non-goals:**
 
@@ -84,7 +84,7 @@ Silica follows established desktop behavior rather than inventing its own:
 All sizes that apps and themes write are in units independent of the display: styles in the theme's grid units, and metrics and font sizes in logical pixels. Silica applies the display scale factor, and lays out and draws in whole physical pixels, so edges stay sharp at every scale. See [ARCHITECTURE.md, Units and scaling](ARCHITECTURE.md#units-and-scaling).
 
 ### 11. Platform-agnostic core
-`silica-gui` doesn't depend on a windowing library. Input arrives through small traits, rendering uses wgpu, and `silica-app` is just one possible host.
+`silica-gui` doesn't depend on a windowing library. Input arrives through small traits, rendering uses wgpu, and the desktop backends are just hosts like any other.
 
 *Why:* silica can be embedded in a host that owns the window, such as a game engine. This also keeps the core crates usable on the web.
 

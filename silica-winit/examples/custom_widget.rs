@@ -3,7 +3,7 @@
 //! Run it with:
 //!
 //! ```sh
-//! cargo run -p silica-app --example custom_widget
+//! cargo run -p silica-winit --example custom_widget
 //! ```
 //!
 //! A custom widget can do anything a built-in one can: the built-in widgets use only `Gui`'s public API. It follows
@@ -32,8 +32,9 @@
 //! A switch turns a setting on or off at once, like a light switch. In a form whose changes are applied together with
 //! a button (OK, Save), use a check box instead.
 
-use silica_app::{Window, run};
+use silica_app::WindowOptions;
 use silica_gui::*;
+use silica_winit::run;
 
 // # 2. The widget's state
 //
@@ -314,12 +315,10 @@ fn build_gui(gui: &mut Gui) -> NodeId {
 }
 
 fn main() {
-    let window_attributes = Window::default_attributes()
-        .with_title("Custom Widget Example")
-        .with_inner_size(winit::dpi::LogicalSize::new(400, 200));
+    let options = WindowOptions::new("Custom Widget Example").size(LogicalSize::new(400, 200));
     let settings = Settings {
         notifications: true,
         sounds: true,
     };
-    run(window_attributes, Themes::built_in(), settings, build_gui);
+    run(options, Themes::built_in(), settings, build_gui);
 }

@@ -1,25 +1,25 @@
 //! Embedding silica in a host that owns the window, the GPU device and the render loop, as a game engine does.
 //!
 //! ```sh
-//! cargo run -p silica-app --example embed
+//! cargo run -p silica-winit --example embed
 //! ```
 //!
-//! This example doesn't use [`silica_app::run`]. It is its own host, which draws a scene (a triangle on a colored
+//! This example doesn't use [`silica_winit::run`]. It is its own host, which draws a scene (a triangle on a colored
 //! background) and the GUI over it, following the embedding contract in the `silica_gui` docs:
 //!
 //! - The host creates the device and the surface, and passes silica a borrowed [`Gpu`] and the surface's format. It
 //!   picks a format that isn't sRGB if it can, as many games do; silica's colors come out the same either way.
 //! - Each frame, it calls [`Gui::prepare`] before the render pass, draws its scene, then calls [`Gui::render`] in the
 //!   same pass, so the GUI is drawn on top.
-//! - It passes input to [`Gui::handle_input`] (using `silica_app`'s winit conversions), runs the GUI's events with its
-//!   own state, and uses the input that the GUI returns unhandled: a click outside the panel changes the scene.
+//! - It passes input to [`Gui::handle_input`] (using `silica_winit`'s winit conversions), runs the GUI's events with
+//!   its own state, and uses the input that the GUI returns unhandled: a click outside the panel changes the scene.
 //! - It draws only when the GUI or the scene changed, asking [`Gui::needs_redraw`].
 
 use std::sync::Arc;
 
-use silica_app::{input_events, winit_cursor};
 use silica_gui::{render::GuiResources, *};
 use silica_wgpu::{Gpu, TargetSize, wgpu};
+use silica_winit::{input_events, winit_cursor};
 use winit::{
     application::ApplicationHandler,
     event::WindowEvent,

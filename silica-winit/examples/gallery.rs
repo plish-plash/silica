@@ -5,13 +5,14 @@
 //! Run it with:
 //!
 //! ```sh
-//! cargo run -p silica-app --example gallery
+//! cargo run -p silica-winit --example gallery
 //! ```
 //!
 //! For a more realistic app, see the `settings` example.
 
-use silica_app::{Window, run};
+use silica_app::WindowOptions;
 use silica_gui::*;
+use silica_winit::run;
 
 /// The dropdown's options. A dropdown can hold any `Clone` type, and its handler receives the selected value.
 #[derive(Clone)]
@@ -254,6 +255,6 @@ fn build_gui(gui: &mut Gui) -> NodeId {
 }
 
 fn main() {
-    let window_attributes = Window::default_attributes().with_title("Gallery Example");
-    run(window_attributes, Themes::built_in(), (), build_gui);
+    let options = WindowOptions::new("Gallery Example");
+    run(options, Themes::built_in(), (), build_gui);
 }

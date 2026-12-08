@@ -3,7 +3,7 @@
 //! Run it with:
 //!
 //! ```sh
-//! cargo run -p silica-app --example settings
+//! cargo run -p silica-winit --example settings
 //! ```
 //!
 //! It shows how to:
@@ -27,8 +27,9 @@
 //! Everything works from the keyboard too: Tab moves between the controls, the arrow keys switch tabs, select a segment
 //! and move the slider, and Space or Enter opens the dropdown and presses buttons.
 
-use silica_app::{Window, run};
+use silica_app::WindowOptions;
 use silica_gui::*;
+use silica_winit::run;
 
 /// The color of a message that something succeeded. It isn't a built-in role, so the app's theme extension defines it.
 const STATUS_OK: ColorRole = ColorRole::new("status.ok");
@@ -258,7 +259,7 @@ fn build_gui(gui: &mut Gui) -> NodeId {
 }
 
 fn main() {
-    let window_attributes = Window::default_attributes().with_title("Preferences");
+    let options = WindowOptions::new("Preferences");
     // The built-in light and dark themes, following the system's preference, with the app's own roles added and
     // checked. A mistake in the extension or a missing role stops the app here, before any window opens.
     let extension = Extension::from_bytes("settings extension", EXTENSION).unwrap();
@@ -267,5 +268,5 @@ fn main() {
         .unwrap()
         .with_roles(ROLES)
         .unwrap();
-    run(window_attributes, themes, Settings::default(), build_gui);
+    run(options, themes, Settings::default(), build_gui);
 }

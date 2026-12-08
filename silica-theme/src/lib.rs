@@ -713,8 +713,8 @@ impl Theme {
 /// The theme an app is drawn with: one theme, or a light and a dark one, to follow the system's preference, and the
 /// app's [`RoleSet`] that they have been checked against.
 ///
-/// `silica_app::run` takes this, and switches between a pair's themes when the system's preference changes. A single
-/// theme is used whatever the preference.
+/// `silica_winit::run_app` takes this, and switches between a pair's themes when the system's preference changes. A
+/// single theme is used whatever the preference.
 #[derive(Clone)]
 pub struct Themes {
     light: Rc<Theme>,

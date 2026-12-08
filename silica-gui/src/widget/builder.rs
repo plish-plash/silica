@@ -6,7 +6,7 @@ use crate::*;
 /// a plain container's by [`Gui::node_builder`]. Builders that hold children implement [`ContainerBuilder`] too.
 ///
 /// A builder for your own widget wraps a [`NodeBuilder`], returns it from [`node_builder`](Self::node_builder), and
-/// creates its node with [`NodeBuilder::build_widget`]. The `custom_widget` example of `silica-app` shows how.
+/// creates its node with [`NodeBuilder::build_widget`]. The `custom_widget` example of `silica-winit` shows how.
 pub trait Builder: Sized {
     /// The node builder this builder creates its node with. The other methods change it.
     fn node_builder(&mut self) -> &mut NodeBuilder;

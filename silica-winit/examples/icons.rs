@@ -3,7 +3,7 @@
 //! Run it with:
 //!
 //! ```sh
-//! cargo run -p silica-app --example icons
+//! cargo run -p silica-winit --example icons
 //! ```
 //!
 //! It shows how to:
@@ -12,8 +12,9 @@
 //! - name icon-only buttons for assistive technology, which the builder requires;
 //! - show an image that is content, which keeps its own colors, with alt text for assistive technology.
 
-use silica_app::{Window, run};
+use silica_app::WindowOptions;
 use silica_gui::*;
+use silica_winit::run;
 
 /// A colorful image made in code, standing in for a photo or an app's own artwork.
 fn gradient(width: usize, height: usize) -> Image {
@@ -80,6 +81,6 @@ fn build_gui(gui: &mut Gui) -> NodeId {
 }
 
 fn main() {
-    let window_attributes = Window::default_attributes().with_title("Icons Example");
-    run(window_attributes, Themes::built_in(), (), build_gui);
+    let options = WindowOptions::new("Icons Example");
+    run(options, Themes::built_in(), (), build_gui);
 }

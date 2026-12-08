@@ -1,7 +1,7 @@
 //! Silica describes its widgets to assistive technology, such as screen readers, through
 //! [AccessKit](https://accesskit.dev). [`Gui::accessibility_tree`] builds an AccessKit tree from the widget tree, and
 //! [`Gui::handle_accessibility_action`] performs the actions assistive technology requests. The host connects them to
-//! the platform: `silica-app` does this with `accesskit_winit`.
+//! the platform: `silica-winit` does this with `accesskit_winit`.
 //!
 //! Each node of the widget tree that is shown becomes an AccessKit node with the same id, under a node for the window.
 //! Widgets fill in their role, state and actions in [`Widget::accessibility`]. Containers without a widget are

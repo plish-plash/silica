@@ -40,7 +40,7 @@ pub trait Upcast {
 /// Only [`draw`](Self::draw) is required. A widget is created by a builder that returns a [`WidgetId`], and changed
 /// through methods on that `WidgetId` that take `&mut Gui`. Widgets should draw through the theme rather than with
 /// literal colors (see ARCHITECTURE.md, Custom widgets). The `custom_widget` example of
-/// `silica-app` is a step-by-step guide to writing one.
+/// `silica-winit` is a step-by-step guide to writing one.
 #[allow(unused)]
 pub trait Widget: Upcast + 'static {
     /// Returns the size of the widget's content in physical pixels, given the space available for the node's content

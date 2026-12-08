@@ -4,7 +4,7 @@
 //! Run it with:
 //!
 //! ```sh
-//! cargo run -p silica-app --example list
+//! cargo run -p silica-winit --example list
 //! ```
 //!
 //! It shows how to:
@@ -15,8 +15,9 @@
 //! - activate an item with a double-click or Enter;
 //! - share the space between two panes with a splitter.
 
-use silica_app::{Window, run};
+use silica_app::WindowOptions;
 use silica_gui::*;
+use silica_winit::run;
 
 /// The names the list starts with.
 const PLANETS: [&str; 8] = [
@@ -109,6 +110,6 @@ fn build_gui(gui: &mut Gui) -> NodeId {
 }
 
 fn main() {
-    let window_attributes = Window::default_attributes().with_title("List Example");
-    run(window_attributes, Themes::built_in(), App::default(), build_gui);
+    let options = WindowOptions::new("List Example");
+    run(options, Themes::built_in(), App::default(), build_gui);
 }

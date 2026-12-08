@@ -3,20 +3,21 @@
 //! Run it with:
 //!
 //! ```sh
-//! cargo run -p silica-app --example text
+//! cargo run -p silica-winit --example text
 //! ```
 //!
 //! The built-in fonts (Inter) cover Latin, Greek and Cyrillic. With system fonts, the characters they lack are drawn
 //! in fonts from the system, loaded as they are needed:
 //!
 //! ```sh
-//! cargo run -p silica-app --example text --features system
+//! cargo run -p silica-winit --example text --features system
 //! ```
 //!
 //! With the `complex-scripts` feature too, lines in Thai, Khmer, Lao and Myanmar text break between words.
 
-use silica_app::{Window, run};
+use silica_app::WindowOptions;
 use silica_gui::*;
+use silica_winit::run;
 
 /// Text in several scripts, and symbols and emoji, most of which the built-in fonts lack.
 const SCRIPTS: &str = "Καλημέρα · Здравствуйте · こんにちは · 你好 · 안녕하세요 · مرحبا · नमस्ते · สวัสดี · ✓ ★ ♫ ∑ · 🎉🙂";
@@ -43,17 +44,12 @@ fn build_gui(gui: &mut Gui) -> NodeId {
 }
 
 fn main() {
-    let window_attributes = Window::default_attributes().with_title("Text Example");
+    let options = WindowOptions::new("Text Example");
     // With the `system` feature, the app connects to the system's fonts, and the built-in themes use them for the
     // characters their own fonts lack. Without it, those characters are drawn as boxes.
     #[cfg(feature = "system")]
     let system_fonts = Some(SystemFonts::new());
     #[cfg(not(feature = "system"))]
     let system_fonts = None;
-    run(
-        window_attributes,
-        Themes::built_in_with(system_fonts.as_ref()),
-        (),
-        build_gui,
-    );
+    run(options, Themes::built_in_with(system_fonts.as_ref()), (), build_gui);
 }

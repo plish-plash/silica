@@ -3,7 +3,8 @@
 //!
 //! `silica-gui` doesn't depend on a windowing library. The host converts its input events into [`InputEvent`]s,
 //! runs the events that widgets queue, and renders the GUI with its own wgpu device (see [Embedding](#embedding)).
-//! `silica-app` is a ready-made host for desktop apps, and a game engine can be a host too. This crate re-exports
+//! The desktop backends (`silica-winit`) are ready-made hosts for apps written against `silica-app`, and a game engine
+//! can be a host too. This crate re-exports
 //! `silica-color` and `silica-layout`, so `use silica_gui::*` is all an app usually needs. See DESIGN.md in the
 //! repository for the principles behind the API.
 //!
@@ -31,7 +32,7 @@
 //!
 //! # Example
 //!
-//! A function that builds a small UI. With `silica-app`, pass it to `silica_app::run`.
+//! A function that builds a small UI. Pass it to `silica_winit::run` to show it in a window.
 //!
 //! ```no_run
 //! use silica_gui::*;
@@ -63,7 +64,8 @@
 //! # Embedding
 //!
 //! A host that owns the window, the GPU device and the render loop, such as a game engine, uses a [`Gui`] directly.
-//! `silica-app` is itself a host that does the same; the `embed` example in `silica-app` shows a minimal one.
+//! The desktop backends are themselves hosts that do the same; the `embed` example in `silica-winit` shows a minimal
+//! one.
 //!
 //! **The host owns** the window, the event loop, the wgpu device and queue, the frame, the render pass and timing.
 //! Silica never blocks, never starts threads and never takes over the event loop. **Silica owns** the tree, layout,
@@ -81,7 +83,7 @@
 //!
 //! **On each input event**, the host:
 //!
-//! 1. converts it into an [`InputEvent`] (`silica_app::input_events` does this for winit) and passes it to
+//! 1. converts it into an [`InputEvent`] (`silica_winit::input_events` does this for winit) and passes it to
 //!    [`Gui::handle_input`], including changes to the modifier keys held ([`InputEvent::ModifiersChanged`]), which
 //!    pointer events such as Shift+click use;
 //! 2. uses the event itself if `handle_input` returns it, because no widget consumed it (a click that missed the GUI,
@@ -348,7 +350,7 @@ impl Gui {
     pub fn clipboard(&mut self) -> &mut dyn Clipboard {
         self.clipboard.as_mut()
     }
-    /// Replaces the clipboard. The default is a [`MemoryClipboard`], which is private to the GUI; `silica-app`
+    /// Replaces the clipboard. The default is a [`MemoryClipboard`], which is private to the GUI; `silica-winit`
     /// installs the system clipboard.
     pub fn set_clipboard(&mut self, clipboard: Box<dyn Clipboard>) {
         self.clipboard = clipboard;
@@ -362,7 +364,7 @@ impl Gui {
         self.roles
     }
     /// Sets the app's roles, beyond the built-in ones, which every theme the GUI is drawn with must define: the current
-    /// one now, and any later one in [`set_theme`](Self::set_theme). `silica_app::run` sets the roles its [`Themes`]
+    /// one now, and any later one in [`set_theme`](Self::set_theme). `silica_winit::run_app` sets the roles its [`Themes`]
     /// were checked against.
     ///
     /// # Errors

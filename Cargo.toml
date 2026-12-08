@@ -1,5 +1,5 @@
 [workspace]
-members = ["silica-asset", "silica-color", "silica-gui", "silica-layout", "silica-theme", "silica-wgpu", "silica-app", "tools/atlas"]
+members = ["silica-asset", "silica-color", "silica-gui", "silica-layout", "silica-theme", "silica-wgpu", "silica-app", "silica-winit", "tools/atlas"]
 resolver = "3"
 
 [workspace.package]
@@ -10,6 +10,7 @@ repository = "https://github.com/plish-plash/silica"
 
 # Versions only. Each crate enables the features it uses itself, so that it builds on its own (CI checks this).
 [workspace.dependencies]
+silica-app = { path = "silica-app" }
 silica-asset = { path = "silica-asset" }
 silica-color = { path = "silica-color" }
 silica-gui = { path = "silica-gui" }
@@ -23,6 +24,8 @@ arboard = { version = "3.7", default-features = false }
 bytemuck = "1.25"
 # Only the atlas tool converts colors with it.
 color = "0.3"
+# The logger apps get by default: warnings and errors on stderr, filtered by `RUST_LOG`.
+env_logger = { version = "0.11", default-features = false }
 # The glyph atlas's allocator.
 etagere = "0.3"
 euclid = "0.22"
