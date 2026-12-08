@@ -1,0 +1,168 @@
+//! The example's app, on platforms with Wayland.
+
+use std::{
+    collections::HashMap,
+    time::{Duration, SystemTime},
+};
+
+use silica_app::{App, AppContext, MessageSender, WindowId};
+use silica_gui::*;
+use silica_wayland::{Anchor, ExclusiveZone, Layer, LayerOptions, ShellApp, WaylandExt, WlOutput};
+
+/// What the surfaces' handlers ask the app to do.
+enum Message {
+    Notify,
+    CloseBubble,
+    Quit,
+}
+
+#[derive(Default)]
+struct Panel {
+    sender: Option<MessageSender<Message>>,
+    /// Each output's panel, and its clock.
+    panels: HashMap<WlOutput, (WindowId, WidgetId<Label>)>,
+    bubble: Option<WindowId>,
+    notifications: u32,
+}
+
+/// The time of day in UTC, as `HH:MM:SS`.
+fn clock() -> String {
+    let seconds = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs());
+    format!(
+        "{:02}:{:02}:{:02} UTC",
+        seconds / 3600 % 24,
+        seconds / 60 % 60,
+        seconds % 60
+    )
+}
+
+impl Panel {
+    fn send(&self, message: Message) {
+        if let Some(sender) = &self.sender {
+            let _ = sender.send(message);
+        }
+    }
+    fn open_panel(&mut self, context: &mut AppContext<Self>, output: &WlOutput) {
+        let options = LayerOptions {
+            anchor: Anchor::TOP | Anchor::LEFT | Anchor::RIGHT,
+            exclusive_zone: ExclusiveZone::OwnSize,
+            ..LayerOptions::new(Layer::Top, "silica-panel")
+        };
+        let mut clock_label = None;
+        let Some(wayland) = context.wayland() else {
+            return;
+        };
+        let panel = wayland.create_layer_surface(&options, Some(output), |gui| {
+            let workspace = DropdownButton::builder("Workspace", (1..=9).map(|n| (n, format!("Workspace {n}"))))
+                .build(gui, |_, _| {});
+            let notify =
+                Button::builder("Notify").build(gui, |mut context| context.app::<Panel>().send(Message::Notify));
+            let quit = Button::builder("Quit").build(gui, |mut context| context.app::<Panel>().send(Message::Quit));
+            let label = Label::builder(&clock()).build(gui);
+            clock_label = Some(label);
+            let spacer = Gui::node_builder().modify_style(|style| style.grow = true).build(gui);
+            Gui::node_builder()
+                .modify_style(|style| style.cross_align = Align::Center)
+                .metric_style(
+                    MetricStyle::new()
+                        .gap(MetricRole::SPACING_RELATED)
+                        .padding(MetricRole::PANEL_PADDING),
+                )
+                .children([workspace.into(), spacer, label.into(), notify.into(), quit.into()])
+                .build(gui)
+        });
+        if let (Some(panel), Some(label)) = (panel, clock_label) {
+            self.panels.insert(output.clone(), (panel, label));
+        }
+    }
+    fn open_bubble(&mut self, context: &mut AppContext<Self>) {
+        if let Some(bubble) = self.bubble.take() {
+            context.close_window(bubble);
+        }
+        self.notifications += 1;
+        let text = format!("Notification {}: this bubble fits its text.", self.notifications);
+        let options = LayerOptions {
+            anchor: Anchor::TOP | Anchor::RIGHT,
+            ..LayerOptions::new(Layer::Overlay, "silica-notification")
+        };
+        let Some(wayland) = context.wayland() else {
+            return;
+        };
+        self.bubble = wayland.create_layer_surface(&options, None, |gui| {
+            let label = Label::builder(&text).build(gui);
+            let close = Button::builder("Close").build(gui, |mut context| {
+                context.app::<Panel>().send(Message::CloseBubble);
+            });
+            Gui::node_builder()
+                .modify_style(|style| style.cross_align = Align::Center)
+                .metric_style(
+                    MetricStyle::new()
+                        .gap(MetricRole::SPACING_UNRELATED)
+                        .padding(MetricRole::WINDOW_PADDING),
+                )
+                .children([label.into(), close.into()])
+                .build(gui)
+        });
+        let bubble = self.bubble;
+        wayland.add_timer(Duration::from_secs(5), move |app: &mut Panel, context| {
+            if app.bubble.is_some() && app.bubble == bubble {
+                app.bubble = None;
+                if let Some(bubble) = bubble {
+                    context.close_window(bubble);
+                }
+            }
+            None
+        });
+    }
+}
+
+impl App for Panel {
+    type Message = Message;
+
+    fn start(&mut self, context: &mut AppContext<Self>) {
+        self.sender = Some(context.sender());
+        // The clock ticks on the second.
+        if let Some(wayland) = context.wayland() {
+            wayland.add_timer(Duration::from_secs(1), |app: &mut Panel, context| {
+                for (window, label) in app.panels.values() {
+                    if let Some(gui) = context.gui(*window) {
+                        label.set_text(gui, &clock());
+                    }
+                }
+                Some(Duration::from_secs(1))
+            });
+        }
+    }
+    fn message(&mut self, context: &mut AppContext<Self>, message: Message) {
+        match message {
+            Message::Notify => self.open_bubble(context),
+            Message::CloseBubble => {
+                if let Some(bubble) = self.bubble.take() {
+                    context.close_window(bubble);
+                }
+            }
+            Message::Quit => context.exit(),
+        }
+    }
+}
+
+impl ShellApp for Panel {
+    fn output_added(&mut self, context: &mut AppContext<Self>, output: &WlOutput) {
+        self.open_panel(context, output);
+    }
+    fn output_removed(&mut self, _: &mut AppContext<Self>, output: &WlOutput) {
+        self.panels.remove(output);
+    }
+    fn surface_closed(&mut self, _: &mut AppContext<Self>, surface: WindowId) {
+        self.panels.retain(|_, (panel, _)| *panel != surface);
+        if self.bubble == Some(surface) {
+            self.bubble = None;
+        }
+    }
+}
+
+pub fn main() {
+    silica_wayland::run_shell(Themes::built_in(), Panel::default());
+}

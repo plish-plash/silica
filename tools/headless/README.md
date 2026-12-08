@@ -13,7 +13,7 @@ and its dependencies are the versions already in silica's `Cargo.lock`, so it bu
 From the workspace root:
 
 ```sh
-cargo build -p silica-winit --examples
+cargo build -p silica-winit -p silica-wayland --examples
 tools/headless/start.sh
 . "$XDG_RUNTIME_DIR/silica-headless/env"    # sets WAYLAND_DISPLAY, SWAYSOCK and POINTER
 
@@ -22,6 +22,8 @@ sleep 2
 echo "move 300 70" > "$POINTER"             # logical pixels from the top left of the 800 × 600 output
 echo "press" > "$POINTER"
 echo "release" > "$POINTER"
+echo "press middle" > "$POINTER"           # or "press right"; release the same button
+echo "release middle" > "$POINTER"
 echo "scroll 3" > "$POINTER"                # three wheel notches down
 wtype -M ctrl s -m ctrl                     # Ctrl+S
 grim gallery.png                            # the whole output, in physical pixels
@@ -58,8 +60,11 @@ Give each command a moment (0.2 s is enough) before the next one or a screenshot
 - `start.sh` returns as soon as the compositor is up, and its output can be piped. The processes it leaves running
   write only to the files in the state directory.
 - Apps get a logger that prints warnings and errors on stderr, and `RUST_LOG` asks for more: with `RUST_LOG=info`,
-  `silica-winit` says which surface format it picked. `embed` is its own host and installs none, so it prints its
+  `silica-winit` and `silica-wayland` say which surface format they picked. `embed` is its own host and installs none, so it prints its
   format line itself.
+- `silica-wayland`'s examples (`windows`, `panel`) show what winit can't: the dropdown list in `windows` is a popup
+  surface of its own, which sway slides and resizes to fit the output, and `panel` reserves space at the top of each
+  output with layer-shell. `wl-copy` and `wl-paste` (with `--primary`) check the clipboard and primary selection.
 - Sway's own log is in `$XDG_RUNTIME_DIR/silica-headless/sway.log`. Errors about Xwayland and swaybg are harmless.
 - The scripts keep their state in `$XDG_RUNTIME_DIR/silica-headless`, because the paths of Wayland sockets must be
   short. `start.sh` refuses to start a second compositor while one is running.

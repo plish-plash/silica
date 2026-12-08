@@ -1,6 +1,6 @@
 //! Converting winit's events into silica's input events. Public, so that other hosts built on winit can use it.
 
-use silica_gui::{CursorIcon, Key as SilicaKey, Modifiers, PhysicalPoint, PointerButton, WheelDelta};
+use silica_gui::{CursorIcon, Key as SilicaKey, Modifiers, PhysicalPoint, PointerButton, WheelDelta, typed_text};
 use winit::{
     event::{ElementState, Ime, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent},
     keyboard::{Key, KeyCode, ModifiersState, NamedKey, PhysicalKey},
@@ -41,35 +41,21 @@ impl silica_gui::KeyboardEvent for KeyboardEvent {
     }
 }
 
-/// The text a key press types, if any: not for keys pressed with Ctrl, Alt or the logo key (those are shortcuts), and
-/// without control characters.
-fn typed_text(text: Option<&str>, modifiers: ModifiersState) -> Option<String> {
-    if modifiers.control_key() || modifiers.alt_key() || modifiers.super_key() {
-        return None;
-    }
-    let text: String = text?.chars().filter(|c| !c.is_control()).collect();
-    (!text.is_empty()).then_some(text)
-}
-
-/// The silica key for a key event.
-///
-/// Letters and digits follow the keyboard layout, so Ctrl+Z is the key labeled Z on any Latin layout. The logical key
-/// is used for them, since unlike the text it produces, it is still the character when Ctrl is held. Keys whose
-/// logical key isn't a Latin letter or digit (on a Cyrillic layout, or a digit with Shift held, for example) use the
-/// physical key instead, so shortcuts work on every layout.
+/// The silica key for a key event, by [`SilicaKey::for_shortcut`]: the logical key is used for letters and digits,
+/// since unlike the text it produces, it is still the character when Ctrl is held.
 fn shortcut_key(logical_key: &Key, physical_key: KeyCode) -> Option<SilicaKey> {
-    let logical = match logical_key {
+    let (named, character) = match logical_key {
         Key::Character(text) => {
             let mut chars = text.chars();
             match (chars.next(), chars.next()) {
-                (Some(c), None) => SilicaKey::from_alphanumeric(c),
-                _ => None,
+                (Some(c), None) => (None, Some(c)),
+                _ => (None, None),
             }
         }
-        Key::Named(named) => named_key(*named),
-        _ => None,
+        Key::Named(named) => (named_key(*named), None),
+        _ => (None, None),
     };
-    logical.or_else(|| physical_shortcut_key(physical_key))
+    SilicaKey::for_shortcut(named, character, physical_shortcut_key(physical_key))
 }
 
 fn named_key(key: NamedKey) -> Option<SilicaKey> {
@@ -262,7 +248,7 @@ pub fn input_events(event: &WindowEvent, modifiers: ModifiersState) -> Vec<Input
             let text = event
                 .state
                 .is_pressed()
-                .then(|| typed_text(event.text.as_deref(), modifiers))
+                .then(|| typed_text(event.text.as_deref(), silica_modifiers(modifiers)))
                 .flatten();
             let mut events = vec![InputEvent::Keyboard(keyboard)];
             events.extend(text.map(InputEvent::Text));
@@ -352,16 +338,6 @@ mod tests {
     fn named_keys() {
         let event = press(Key::Named(NamedKey::Escape), KeyCode::Escape, ModifiersState::empty());
         assert_eq!(shortcut(&event), Some(Shortcut::key(SilicaKey::Escape)));
-    }
-
-    #[test]
-    fn typed_text_skips_shortcuts_and_control_characters() {
-        assert_eq!(typed_text(Some("a"), ModifiersState::empty()), Some("a".to_string()));
-        assert_eq!(typed_text(Some("A"), ModifiersState::SHIFT), Some("A".to_string()));
-        assert_eq!(typed_text(Some("s"), ModifiersState::CONTROL), None);
-        assert_eq!(typed_text(Some("\r"), ModifiersState::empty()), None);
-        assert_eq!(typed_text(Some("\u{1b}"), ModifiersState::empty()), None);
-        assert_eq!(typed_text(None, ModifiersState::empty()), None);
     }
 
     #[test]

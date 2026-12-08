@@ -35,10 +35,8 @@ mod clipboard;
 mod input;
 mod surface;
 
-use std::convert::Infallible;
-
-use silica_app::{App, AppContext, WindowOptions};
-use silica_gui::{EventExecutor, Gui, NodeId, Themes};
+use silica_app::{App, SingleWindow, WindowOptions};
+use silica_gui::{Gui, NodeId, Themes};
 pub use winit::keyboard;
 
 pub use crate::{clipboard::*, input::*};
@@ -74,38 +72,11 @@ pub fn run_app<A: App>(themes: impl Into<Themes>, app: A) {
 /// # Panics
 ///
 /// Panics if the event loop, the window or the GPU device can't be created.
-pub fn run<S, F>(options: WindowOptions, themes: impl Into<Themes>, state: S, build: F)
-where
-    S: 'static,
-    F: FnOnce(&mut Gui) -> NodeId + 'static,
-{
-    let app = OneWindow {
-        options,
-        state,
-        build: Some(Box::new(build)),
-    };
-    run_app(themes, app);
-}
-
-/// What builds a window's GUI and returns its root.
-type Build = Box<dyn FnOnce(&mut Gui) -> NodeId>;
-
-/// The app that [`run`] runs: one window, with state of the app's own.
-struct OneWindow<S> {
+pub fn run<S: 'static>(
     options: WindowOptions,
+    themes: impl Into<Themes>,
     state: S,
-    build: Option<Build>,
-}
-
-impl<S: 'static> App for OneWindow<S> {
-    type Message = Infallible;
-
-    fn start(&mut self, context: &mut AppContext<Self>) {
-        if let Some(build) = self.build.take() {
-            context.open_window(&self.options, build);
-        }
-    }
-    fn execute(&mut self, executor: EventExecutor, gui: &mut Gui) {
-        executor.execute(gui, &mut self.state);
-    }
+    build: impl FnOnce(&mut Gui) -> NodeId + 'static,
+) {
+    run_app(themes, SingleWindow::new(options, state, build));
 }

@@ -1,0 +1,32 @@
+//! An app with several windows on `silica-wayland`: a long dropdown list that extends past its window, a text field
+//! whose title goes to the window manager, windows that open more windows, and a modal dialog that blocks the window it
+//! belongs to.
+//!
+//! - Event handlers can't open windows, so they send the app messages, which `App::message` acts on through the
+//!   `AppContext`.
+//! - Selected text in the field is the primary selection: paste it into another app with a middle click.
+//! - Escape closes a dialog, or quits from the main window.
+//!
+//! Run it with `cargo run -p silica-wayland --example windows`. The same app runs on `silica-winit` by calling its
+//! `run_app`, with one window and the dropdown list kept inside it.
+
+// Wayland exists only on Linux and the BSDs.
+#[cfg(any(
+    target_os = "linux",
+    target_os = "freebsd",
+    target_os = "dragonfly",
+    target_os = "netbsd",
+    target_os = "openbsd"
+))]
+mod demo;
+
+fn main() {
+    #[cfg(any(
+        target_os = "linux",
+        target_os = "freebsd",
+        target_os = "dragonfly",
+        target_os = "netbsd",
+        target_os = "openbsd"
+    ))]
+    demo::main();
+}

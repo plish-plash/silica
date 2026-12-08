@@ -3,8 +3,8 @@
 /// A key that a [`Shortcut`] can use.
 ///
 /// Keys are named, not characters, so a shortcut doesn't depend on the text a key produces: Shift or Ctrl don't change
-/// it. Hosts choose how to map their keys. `silica-winit` maps letters and digits by the keyboard layout where it can,
-/// so Ctrl+Z is the key labeled Z, and everything else by its position.
+/// it. Hosts map their keys with [`Key::for_shortcut`]: letters and digits by the keyboard layout where they can, so
+/// Ctrl+Z is the key labeled Z, and everything else by its position.
 #[allow(missing_docs)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Key {
@@ -145,6 +145,27 @@ impl Key {
             _ => None,
         }
     }
+    /// The key that a key event triggers shortcuts with, by the rule every host follows: the key the layout names
+    /// (`named`: keys such as Enter, the arrows, or punctuation the host recognizes), else the letter or digit the
+    /// layout puts on the key (`character`, as the layout gives it whatever modifiers are held), else the key in the
+    /// same position on a US keyboard (`physical`). So Ctrl+Z is the key labeled Z on any Latin layout, and shortcuts
+    /// still work on layouts without Latin letters, such as Cyrillic ones, and on digits typed with Shift.
+    pub fn for_shortcut(named: Option<Key>, character: Option<char>, physical: Option<Key>) -> Option<Key> {
+        named
+            .or_else(|| character.and_then(Key::from_alphanumeric))
+            .or(physical)
+    }
+}
+
+/// The text a key press types, by the rule every host follows: none while Ctrl, Alt or the logo key is held (the key is
+/// a shortcut then), and without control characters (Enter, Backspace and Escape are keys, not text). `text` is what
+/// the keyboard layout says the key produces.
+pub fn typed_text(text: Option<&str>, modifiers: Modifiers) -> Option<String> {
+    if modifiers.ctrl || modifiers.alt || modifiers.logo {
+        return None;
+    }
+    let text: String = text?.chars().filter(|c| !c.is_control()).collect();
+    (!text.is_empty()).then_some(text)
 }
 
 /// The modifier keys held during a key press.

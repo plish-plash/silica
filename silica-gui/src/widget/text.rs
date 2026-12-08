@@ -263,6 +263,8 @@ fn drive<R>(
 ///   undoes, Ctrl+Shift+Z or Ctrl+Y redo (with Command instead of Ctrl on macOS). Typing is undone a word at a time.
 /// - Clicking places the caret, dragging selects, Shift+click extends the selection, double-clicking selects a word and
 ///   triple-clicking a line.
+/// - Selected text becomes the primary selection, and a middle click pastes the primary selection where it is clicked
+///   (both through [`Gui::clipboard`], on hosts that have a primary selection, as Linux does).
 ///
 /// A single-line field scrolls horizontally to follow the caret. A multi-line field grows with its text, and asks the
 /// scroll areas around it to follow the caret.
@@ -270,11 +272,11 @@ fn drive<R>(
 /// Screen readers see the text as one run per line, with the caret and selection, and can move them.
 ///
 /// A password field, from [`TextField::password_builder`], shows a mask character (•) for each character, and its
-/// text can't be copied or cut, only replaced. Its text is one word: Ctrl+Backspace deletes everything before the caret
-/// and a double-click selects everything, which doesn't give away where the words are. Screen readers see it as a
-/// password input, with the mask characters as its value. Input methods are told that it takes a password
-/// ([`InputPurpose::Password`]), so that they don't learn from or suggest what is typed, and its text is cleared from
-/// memory when it is no longer needed (see [`Password`]).
+/// text can't be copied or cut, only replaced, nor become the primary selection. Its text is one word: Ctrl+Backspace
+/// deletes everything before the caret and a double-click selects everything, which doesn't give away where the words
+/// are. Screen readers see it as a password input, with the mask characters as its value. Input methods are told that
+/// it takes a password ([`InputPurpose::Password`]), so that they don't learn from or suggest what is typed, and its
+/// text is cleared from memory when it is no longer needed (see [`Password`]).
 ///
 /// The type parameter is the kind of field, as on [`TextFieldBuilder`]: a plain field is a `TextField`, and a password
 /// field a `TextField<Password>`, which gives the app its text as a [`Zeroizing<String>`].
@@ -311,6 +313,9 @@ pub struct TextField<K: TextKind = PlainText> {
     secret: Option<Zeroizing<String>>,
     copy: EventFn<String, TextField<K>>,
     paste: EventFn<(), TextField<K>>,
+    set_primary: EventFn<String, TextField<K>>,
+    /// Pastes the primary selection where the caret is, and focuses the field.
+    paste_primary: EventFn<(), TextField<K>>,
 }
 
 impl TextField {
@@ -334,24 +339,6 @@ impl<K: TextKind> TextField<K> {
     where
         F: Fn(EventContext<TextField<K>>, K::Text) + 'static,
     {
-        let paste = EventFn::new(|mut context: EventContext<TextField<K>>, ()| {
-            let id = context.widget();
-            let gui = context.gui();
-            let Some(text) = gui.clipboard().text() else {
-                return;
-            };
-            let Some(field) = gui.get_widget_mut(id) else {
-                return;
-            };
-            let outcome = field.insert(&text, EditKind::Other);
-            let on_changed = field.on_changed.clone();
-            let new_text = field.text();
-            if outcome.changed {
-                gui.request_layout(id);
-                gui.reveal(id);
-                context.executor().queue(&on_changed, new_text);
-            }
-        });
         let mut field = TextField {
             rows,
             font_system: font_system.clone(),
@@ -371,12 +358,45 @@ impl<K: TextKind> TextField<K> {
             on_focus_lost: None,
             secret: None,
             copy: EventFn::new(|mut context, text: String| context.gui().clipboard().set_text(&text)),
-            paste,
+            paste: Self::paste_handler(false),
+            set_primary: EventFn::new(|mut context, text: String| context.gui().clipboard().set_primary_text(&text)),
+            paste_primary: Self::paste_handler(true),
         };
         field.apply_styles();
         field
     }
 
+    /// A handler that pastes the clipboard's text, or the primary selection's (and focuses the field), where the caret
+    /// is.
+    fn paste_handler(primary: bool) -> EventFn<(), TextField<K>> {
+        EventFn::new(move |mut context: EventContext<TextField<K>>, ()| {
+            let id = context.widget();
+            let gui = context.gui();
+            let clipboard = gui.clipboard();
+            let text = if primary {
+                clipboard.primary_text()
+            } else {
+                clipboard.text()
+            };
+            let Some(text) = text else {
+                return;
+            };
+            if primary {
+                gui.set_focus(id);
+            }
+            let Some(field) = gui.get_widget_mut(id) else {
+                return;
+            };
+            let outcome = field.insert(&text, EditKind::Other);
+            let on_changed = field.on_changed.clone();
+            let new_text = field.text();
+            if outcome.changed {
+                gui.request_layout(id);
+                gui.reveal(id);
+                context.executor().queue(&on_changed, new_text);
+            }
+        })
+    }
     fn multi_line(&self) -> bool {
         self.rows.is_some()
     }
@@ -1015,6 +1035,20 @@ impl<K: TextKind> Widget for TextField<K> {
                     changed: false,
                 }
             }
+            InputKind::PointerDown {
+                button: PointerButton::Middle,
+                ..
+            } if input.pointer_over(area.background_rect) => {
+                self.remove_preedit();
+                self.last_edit = None;
+                let (x, y) = self.hit_point(input, area);
+                self.drive(|driver| driver.move_to_point(x, y));
+                context.queue(&self.paste_primary, ());
+                Outcome {
+                    consumed: true,
+                    changed: false,
+                }
+            }
             InputKind::PointerMove if input.captured => {
                 let (x, y) = self.hit_point(input, area);
                 self.drive(|driver| driver.extend_selection_to_point(x, y));
@@ -1030,6 +1064,20 @@ impl<K: TextKind> Widget for TextField<K> {
             _ => Outcome::default(),
         };
         let moved = (self.selection(), self.editor.raw_compose().clone()) != before;
+        // The selection becomes the primary selection once it is made: when a drag ends, rather than at every move.
+        let selected = match &input.event {
+            InputKind::PointerMove => false,
+            InputKind::PointerUp {
+                button: PointerButton::Primary,
+            } => input.captured,
+            _ => moved,
+        };
+        if selected
+            && self.secret.is_none()
+            && let Some(text) = self.editor.selected_text().filter(|text| !text.is_empty())
+        {
+            context.queue(&self.set_primary, text.to_string());
+        }
         if outcome.changed {
             context.queue(&self.on_changed, self.text());
             context.request_layout();

@@ -7,7 +7,7 @@ use silica_gui::{
     CursorIcon, EventExecutor, Gui, InputEvent, InputPurpose, KeyInput, KeyboardEvent as _, NodeId, PhysicalPoint,
     PhysicalRect, TextInput, Themes, Variant, render::GuiResources,
 };
-use silica_wgpu::{TargetSize, wgpu};
+use silica_wgpu::TargetSize;
 use winit::{
     application::ApplicationHandler,
     dpi::{LogicalSize, PhysicalPosition, PhysicalSize},
@@ -44,6 +44,19 @@ fn window_attributes(options: &WindowOptions) -> WindowAttributes {
     if let Some(size) = options.min_size {
         attributes = attributes.with_min_inner_size(logical(size));
     }
+    attributes = attributes.with_maximized(options.maximized);
+    #[cfg(any(
+        target_os = "linux",
+        target_os = "dragonfly",
+        target_os = "freebsd",
+        target_os = "netbsd",
+        target_os = "openbsd"
+    ))]
+    if let Some(app_id) = &options.app_id {
+        use winit::platform::{wayland::WindowAttributesExtWayland, x11::WindowAttributesExtX11};
+        attributes = WindowAttributesExtWayland::with_name(attributes, app_id, "");
+        attributes = WindowAttributesExtX11::with_name(attributes, app_id, "");
+    }
     attributes
 }
 
@@ -66,7 +79,7 @@ struct AppWindow {
     id: WindowId,
     gui: Gui,
     resources: GuiResources,
-    surface: Surface,
+    surface: Surface<Window>,
     accessibility: accesskit_winit::Adapter,
     window: Arc<Window>,
     cursor: CursorIcon,
@@ -91,7 +104,7 @@ impl AppWindow {
         window.set_visible(true);
         let size = window.inner_size();
         let size = TargetSize::new(size.width, size.height);
-        let surface = Surface::init(Box::new(event_loop.owned_display_handle()), window.clone(), size);
+        let surface = Surface::new(Box::new(event_loop.owned_display_handle()), window.clone(), size);
 
         let resources = GuiResources::new(surface.gpu(), surface.surface_format());
         let mut gui = Gui::new(themes.get(system_variant(&window)).clone());
@@ -164,43 +177,17 @@ impl AppWindow {
     }
     /// Draws a frame and presents it, then gives assistive technology the new tree.
     fn render(&mut self) {
-        let Some(frame) = self.surface.get_surface_texture(&self.window) else {
+        self.gui.prepare(self.surface.gpu(), &mut self.resources);
+        let (gui, resources, window) = (&self.gui, &self.resources, &self.window);
+        let presented = self.surface.present(
+            gui.background_color(),
+            |pass| gui.render(resources, pass),
+            || window.pre_present_notify(),
+        );
+        if !presented {
             self.window.request_redraw();
             return;
-        };
-        let view = frame.texture.create_view(&wgpu::TextureViewDescriptor::default());
-        self.gui.prepare(self.surface.gpu(), &mut self.resources);
-        let mut encoder = self
-            .surface
-            .device()
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        let background_color = self.gui.background_color();
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: None,
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &view,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color {
-                        r: background_color.r as f64,
-                        g: background_color.g as f64,
-                        b: background_color.b as f64,
-                        a: 1.0,
-                    }),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
-        self.gui.render(&self.resources, &mut pass);
-        drop(pass);
-        self.surface.queue().submit([encoder.finish()]);
-        self.window.pre_present_notify();
-        self.surface.queue().present(frame);
+        }
         // Layout may have moved the caret.
         self.update_ime();
         let gui = &self.gui;
@@ -262,6 +249,22 @@ impl<A: App> Backend<A> for Context<'_, A::Message> {
             .as_mut()
             .filter(|open| open.id == window)
             .map(|open| &mut open.gui)
+    }
+    fn set_title(&mut self, window: WindowId, title: &str) {
+        if let Some(open) = self.shared.window.as_ref().filter(|open| open.id == window) {
+            open.window.set_title(title);
+        }
+    }
+    fn set_maximized(&mut self, window: WindowId, maximized: bool) {
+        if let Some(open) = self.shared.window.as_ref().filter(|open| open.id == window) {
+            open.window.set_maximized(maximized);
+        }
+    }
+    fn set_fullscreen(&mut self, window: WindowId, fullscreen: bool) {
+        if let Some(open) = self.shared.window.as_ref().filter(|open| open.id == window) {
+            open.window
+                .set_fullscreen(fullscreen.then_some(winit::window::Fullscreen::Borderless(None)));
+        }
     }
     fn sender(&self) -> MessageSender<A::Message> {
         let proxy = Mutex::new(self.shared.proxy.clone());

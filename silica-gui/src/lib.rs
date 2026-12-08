@@ -529,6 +529,17 @@ impl Gui {
             self.scroll_into_view(node);
         }
     }
+    /// The size the root takes when it is offered `limit`, in physical pixels: for hosts that size a surface to fit its
+    /// content, such as a panel or a dialog, and then [`set_area`](Self::set_area) to it. An axis whose limit is
+    /// [`Limit::Unbounded`] gets the root's preferred length. The tree is laid out again before it is next drawn.
+    pub fn measure_root(&mut self, limit: PhysicalSizeLimit) -> PhysicalSize {
+        self.apply_metric_styles();
+        let units = self.units();
+        let mut context = MeasureContext::new(self.scale, self.theme.clone());
+        let size = silica_layout::measure(&mut self.nodes, &self.children, self.root, limit, units, &mut context);
+        self.needs_layout = true;
+        size
+    }
     /// Asks for `node`'s [`reveal_rect`](Widget::reveal_rect) to be scrolled into view in the scroll areas around it,
     /// after the next layout, and requests a redraw. Widgets do this during input with
     /// [`InputContext::request_reveal`]; this is for handlers and app code.

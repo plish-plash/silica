@@ -1,5 +1,5 @@
 [workspace]
-members = ["silica-asset", "silica-color", "silica-gui", "silica-layout", "silica-theme", "silica-wgpu", "silica-app", "silica-winit", "tools/atlas"]
+members = ["silica-asset", "silica-color", "silica-gui", "silica-layout", "silica-theme", "silica-wgpu", "silica-app", "silica-wayland", "silica-winit", "tools/atlas"]
 resolver = "3"
 
 [workspace.package]
@@ -19,9 +19,12 @@ silica-theme = { path = "silica-theme" }
 silica-wgpu = { path = "silica-wgpu" }
 
 accesskit = "0.25"
+accesskit_unix = { version = "0.24", default-features = false }
 accesskit_winit = "0.34"
 arboard = { version = "3.7", default-features = false }
 bytemuck = "1.25"
+# silica-wayland's event loop.
+calloop = "0.14"
 # Only the atlas tool converts colors with it.
 color = "0.3"
 # The logger apps get by default: warnings and errors on stderr, filtered by `RUST_LOG`.
@@ -40,6 +43,8 @@ log = "0.4"
 parley = { version = "0.14", default-features = false }
 png = "0.18"
 pollster = "1.0"
+# silica-wayland hands wgpu its Wayland surfaces with it.
+raw-window-handle = "0.6"
 # Only the atlas tool rasterizes SVGs; silica itself never does.
 resvg = "0.51"
 serde = "1.0"
@@ -47,11 +52,19 @@ serde-saphyr = "3.0"
 # Reads glyph outlines, color glyphs and bitmaps for the glyph atlas. Uses the same read-fonts as parley.
 skrifa = { version = "0.50", default-features = false }
 slotmap = "1.1"
+# silica-wayland speaks Wayland with these.
+smithay-client-toolkit = { version = "0.21", default-features = false }
 unicode-segmentation = "1.12"
 sys-locale = "0.3"
 web-time = "1.1"
+wayland-backend = "0.3"
+wayland-client = "0.31"
+wayland-protocols = "0.32"
 wgpu = "31.0"
 winit = "0.30"
+# silica-wayland reads the desktop's light or dark preference from the XDG desktop portal with it, as accesskit_unix
+# talks to assistive technology.
+zbus = { version = "5.19", default-features = false }
 # Rasterizes glyph outlines.
 zeno = { version = "0.3", default-features = false }
 # Clears password fields' text from memory.

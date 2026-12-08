@@ -1,7 +1,7 @@
 //! The API silica's desktop apps are written against, which the desktop backends implement: `silica-winit`, for simple
-//! cross-platform apps with one window, and `silica-wayland`, for apps that should feel native on Linux (ROADMAP
-//! Phase 7.3). An app picks its backend when it starts, by calling that backend's `run_app`, and otherwise names only
-//! this crate, so it can move from one backend to the other without being rewritten.
+//! cross-platform apps with one window, and `silica-wayland`, for apps that should feel native on Linux. An app picks
+//! its backend when it starts, by calling that backend's `run_app`, and otherwise names only this crate, so it can move
+//! from one backend to the other without being rewritten.
 //!
 //! An app implements [`App`]. Its callbacks get an [`AppContext`], through which they open and close windows, reach
 //! each window's [`Gui`], and get a [`MessageSender`], with which other threads (and event handlers) send the app
@@ -10,7 +10,7 @@
 //! Event handlers run with the app as their state ([`EventContext::app`](silica_gui::EventContext::app)), but they can't
 //! reach the `AppContext`: a handler that needs to open a window sends the app a message.
 //!
-//! Apps without messages or windows of their own can use a backend's simpler `run`, which opens one window.
+//! Apps without messages or windows of their own can use a backend's simpler `run`, which runs a [`SingleWindow`].
 //!
 //! # Example
 //!
@@ -68,17 +68,17 @@
 
 #![warn(missing_docs)]
 
-use std::{fmt, sync::Arc};
+use std::{any::Any, convert::Infallible, fmt, sync::Arc};
 
 use silica_gui::{EventExecutor, Gui, KeyInput, LogicalSize, NodeId};
 
-/// A desktop app, which a backend runs (`silica_winit::run_app`).
+/// A desktop app, which a backend runs (`silica_winit::run_app` or `silica_wayland::run_app`).
 ///
 /// Every callback runs on the UI thread, between events. The app is also the state that event handlers reach with
 /// [`EventContext::app`](silica_gui::EventContext::app).
 pub trait App: Sized + 'static {
     /// Messages to the app, from other threads and from event handlers (see [`AppContext::sender`]). Use
-    /// [`Infallible`](std::convert::Infallible) for an app that gets none.
+    /// [`Infallible`] for an app that gets none.
     type Message: Send + 'static;
 
     /// Called once, when the backend is ready. Open the app's first window here ([`AppContext::open_window`]): the app
@@ -137,6 +137,20 @@ impl<'a, A: App> AppContext<'a, A> {
     pub fn gui(&mut self, window: WindowId) -> Option<&mut Gui> {
         self.backend.gui(window)
     }
+    /// Sets `window`'s title. Does nothing if the window is closed.
+    pub fn set_title(&mut self, window: WindowId, title: &str) {
+        self.backend.set_title(window, title);
+    }
+    /// Maximizes `window`, or gives it back its size. The window manager may refuse. Does nothing if the window is
+    /// closed.
+    pub fn set_maximized(&mut self, window: WindowId, maximized: bool) {
+        self.backend.set_maximized(window, maximized);
+    }
+    /// Makes `window` fill its screen without decorations, or ends that. The window manager may refuse. Does nothing if
+    /// the window is closed.
+    pub fn set_fullscreen(&mut self, window: WindowId, fullscreen: bool) {
+        self.backend.set_fullscreen(window, fullscreen);
+    }
     /// A sender of messages to [`App::message`], for other threads and for event handlers.
     pub fn sender(&self) -> MessageSender<A::Message> {
         self.backend.sender()
@@ -148,6 +162,11 @@ impl<'a, A: App> AppContext<'a, A> {
     /// Closes every window and ends the app, after the current callback.
     pub fn exit(&mut self) {
         self.backend.exit();
+    }
+    /// The backend's own state, if it is a `T`: for backends that offer more than this API, such as `silica-wayland`'s
+    /// shell surfaces, through a function of their own that calls this. `None` on another backend.
+    pub fn extension<T: 'static>(&mut self) -> Option<&mut T> {
+        self.backend.extension()?.downcast_mut()
     }
 }
 
@@ -166,12 +185,22 @@ pub trait Backend<A: App> {
     fn windows(&self) -> Vec<WindowId>;
     /// See [`AppContext::gui`].
     fn gui(&mut self, window: WindowId) -> Option<&mut Gui>;
+    /// See [`AppContext::set_title`].
+    fn set_title(&mut self, window: WindowId, title: &str);
+    /// See [`AppContext::set_maximized`].
+    fn set_maximized(&mut self, window: WindowId, maximized: bool);
+    /// See [`AppContext::set_fullscreen`].
+    fn set_fullscreen(&mut self, window: WindowId, fullscreen: bool);
     /// See [`AppContext::sender`].
     fn sender(&self) -> MessageSender<A::Message>;
     /// See [`AppContext::capabilities`].
     fn capabilities(&self) -> Capabilities;
     /// See [`AppContext::exit`].
     fn exit(&mut self);
+    /// See [`AppContext::extension`]. The default is `None`, for a backend with nothing more to offer.
+    fn extension(&mut self) -> Option<&mut dyn Any> {
+        None
+    }
 }
 
 /// Identifies a window of an app. Ids aren't reused after a window closes.
@@ -201,6 +230,20 @@ pub struct WindowOptions {
     pub min_size: Option<LogicalSize>,
     /// Whether the user can resize the window.
     pub resizable: bool,
+    /// Whether the window opens maximized.
+    pub maximized: bool,
+    /// The app's ID, which the window manager uses to find its desktop file (and so its name and icon) and to group
+    /// its windows: the desktop file's name without `.desktop`, by convention a reverse domain name such as
+    /// `org.example.Stopwatch`. Usually the same for every window of the app. `None` for none; backends that can't
+    /// set it ignore it.
+    pub app_id: Option<String>,
+    /// The window this one belongs to, such as the main window for a dialog: the window manager keeps it above its
+    /// parent. Ignored if the parent is closed.
+    pub parent: Option<WindowId>,
+    /// Whether the window blocks its parent until it closes, as a modal dialog does. The backend doesn't send the
+    /// parent input in the meantime, and tells the window manager (Wayland's `xdg-dialog-v1`), which may draw it
+    /// attached to its parent. Ignored without a parent.
+    pub modal: bool,
 }
 
 impl WindowOptions {
@@ -211,6 +254,10 @@ impl WindowOptions {
             size: None,
             min_size: None,
             resizable: true,
+            maximized: false,
+            app_id: None,
+            parent: None,
+            modal: false,
         }
     }
     /// Sets the size of the window's content, in logical pixels.
@@ -226,6 +273,23 @@ impl WindowOptions {
     /// Sets whether the user can resize the window. The default is `true`.
     pub fn resizable(mut self, resizable: bool) -> Self {
         self.resizable = resizable;
+        self
+    }
+    /// Sets whether the window opens maximized. The default is `false`.
+    pub fn maximized(mut self, maximized: bool) -> Self {
+        self.maximized = maximized;
+        self
+    }
+    /// Sets the app's ID (see [`app_id`](Self::app_id)).
+    pub fn app_id(mut self, app_id: impl Into<String>) -> Self {
+        self.app_id = Some(app_id.into());
+        self
+    }
+    /// Makes the window belong to `parent`, and block it if `modal` (see [`parent`](Self::parent) and
+    /// [`modal`](Self::modal)).
+    pub fn parent(mut self, parent: WindowId, modal: bool) -> Self {
+        self.parent = Some(parent);
+        self.modal = modal;
         self
     }
 }
@@ -268,6 +332,42 @@ impl<M> Clone for MessageSender<M> {
 impl<M> fmt::Debug for MessageSender<M> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("MessageSender")
+    }
+}
+
+/// A function that builds a window's GUI and returns its root.
+type BuildFn = Box<dyn FnOnce(&mut Gui) -> NodeId>;
+
+/// The app behind a backend's simple `run`: one window, whose event handlers get state of the app's own rather than the
+/// app. It exits when the window closes.
+pub struct SingleWindow<S> {
+    options: WindowOptions,
+    state: S,
+    build: Option<BuildFn>,
+}
+
+impl<S: 'static> SingleWindow<S> {
+    /// An app that opens a window with `options`, whose GUI's root `build` builds, and whose event handlers get `state`
+    /// ([`EventContext::app`](silica_gui::EventContext::app)).
+    pub fn new(options: WindowOptions, state: S, build: impl FnOnce(&mut Gui) -> NodeId + 'static) -> Self {
+        SingleWindow {
+            options,
+            state,
+            build: Some(Box::new(build)),
+        }
+    }
+}
+
+impl<S: 'static> App for SingleWindow<S> {
+    type Message = Infallible;
+
+    fn start(&mut self, context: &mut AppContext<Self>) {
+        if let Some(build) = self.build.take() {
+            context.open_window(&self.options, build);
+        }
+    }
+    fn execute(&mut self, executor: EventExecutor, gui: &mut Gui) {
+        executor.execute(gui, &mut self.state);
     }
 }
 

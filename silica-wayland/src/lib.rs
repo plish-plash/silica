@@ -1,0 +1,227 @@
+//! The native Linux desktop backend of silica, on Wayland: [`run_app`] runs an [`App`] written against `silica-app`,
+//! and [`run`] opens a window that shows a GUI, for apps without messages or windows of their own. The same app runs
+//! on `silica-winit` by calling its `run_app` instead.
+//!
+//! It speaks Wayland directly (through smithay-client-toolkit, on a calloop event loop), so it can do what winit
+//! can't:
+//!
+//! - **Popups on surfaces of their own** (`xdg_popup`): menus and dropdown lists extend past their window, placed by
+//!   the compositor so that they stay on screen.
+//! - **Several windows** (`xdg_toplevel`), which belong to their parent window and can block it while they are open
+//!   ([`WindowOptions::parent`](silica_app::WindowOptions::parent), with `xdg-dialog-v1`). Without a size, a window
+//!   fits its GUI.
+//! - **The clipboard and the primary selection** through `wl_data_device` and the primary selection protocol, as a
+//!   focused app should use them: selected text can be pasted with a middle click.
+//! - **Desktop protocols:** being activated with the token the app was started with (`xdg-activation`), and tokens for
+//!   the programs it starts ([`Wayland::request_activation_token`]); a window's handle for another program's dialog, or
+//!   another program's window as a parent (`xdg-foreign`: [`Wayland::export_window`], [`Wayland::set_foreign_parent`]);
+//!   and window icons ([`Wayland::set_window_icon`]).
+//! - **Shell surfaces**, an extension that only this backend has: layer surfaces for panels, launchers and
+//!   notifications ([`Wayland::create_layer_surface`]), which can be sized to fit their GUI, and lock surfaces for lock
+//!   screens ([`Wayland::lock`]). An app reaches them through [`WaylandExt::wayland`], and a [`ShellApp`] run with
+//!   [`run_shell`] is told about outputs and the lock.
+//!
+//! As `silica-winit` does, it draws with wgpu, takes keyboard, pointer and wheel input, input methods
+//! (`zwp_text_input_v3`), cursor shapes (`wp_cursor_shape_v1`, or the cursor theme), fractional scales
+//! (`wp_fractional_scale_v1` with `wp_viewporter`, or integer buffer scales) and key repeat, gives assistive
+//! technology the accessibility tree (AccessKit's Unix adapter), and follows the desktop's light or dark preference
+//! (from the XDG desktop portal).
+//!
+//! Not done yet (ROADMAP Phase 7.3 and 7.4): drag and drop; client-side decorations, so a window on a compositor that
+//! doesn't draw them (GNOME) has none; and input from more than one seat.
+//!
+//! On platforms without Wayland, the crate is empty.
+//!
+//! # Example
+//!
+//! ```no_run
+//! use silica_app::WindowOptions;
+//! use silica_gui::*;
+//!
+//! fn main() {
+//!     silica_wayland::run(WindowOptions::new("Hello"), Themes::built_in(), (), |gui| {
+//!         let label = Label::builder("Hello, world!").build(gui);
+//!         Gui::node_builder()
+//!             .metric_style(MetricStyle::new().padding(MetricRole::WINDOW_PADDING))
+//!             .child(label)
+//!             .build(gui)
+//!     });
+//! }
+//! ```
+
+#![warn(missing_docs)]
+#![cfg(any(
+    target_os = "linux",
+    target_os = "freebsd",
+    target_os = "dragonfly",
+    target_os = "netbsd",
+    target_os = "openbsd"
+))]
+
+mod accessibility;
+mod clipboard;
+mod gpu;
+mod handlers;
+mod input;
+mod portal;
+mod protocols;
+mod runtime;
+mod window;
+
+use silica_app::{App, AppContext, SingleWindow, WindowId, WindowOptions};
+use silica_gui::{Gui, NodeId, Themes};
+pub use smithay_client_toolkit::{
+    output::OutputInfo,
+    shell::wlr_layer::{Anchor, KeyboardInteractivity, Layer},
+};
+pub use wayland_client::protocol::wl_output::WlOutput;
+
+use crate::runtime::Hooks;
+pub use crate::runtime::{Runtime, Wayland};
+
+/// Runs `app` until it exits: until its last window closes, or a callback calls
+/// [`AppContext::exit`](silica_app::AppContext::exit) or an event handler [`Gui::request_exit`].
+///
+/// Its windows are drawn with `themes`: one theme, such as [`Theme::light`](silica_gui::Theme::light), or a light and a
+/// dark one, such as [`Themes::built_in`], which follow the desktop's preference and switch when it changes (light if
+/// the desktop has no XDG desktop portal). Frames are drawn only when something changed, not continuously.
+///
+/// Unless the program installed a logger, the default one is installed ([`silica_app::install_logger`]). The
+/// `XDG_ACTIVATION_TOKEN` the app was started with, which activates its first window, is removed from the environment,
+/// so call this before starting threads that read the environment.
+///
+/// # Panics
+///
+/// Panics if there is no Wayland compositor, it lacks `xdg_wm_base`, or the GPU device can't be created.
+pub fn run_app<A: App>(themes: impl Into<Themes>, app: A) {
+    runtime::run(themes.into(), app, Hooks::plain());
+}
+
+/// Opens a window with `options` that shows a GUI, and runs until the window is closed or a handler calls
+/// [`Gui::request_exit`]. For apps without messages or windows of their own; others implement [`App`] and use
+/// [`run_app`].
+///
+/// The GUI is drawn with `themes`, as in [`run_app`]. `state` is the app state, which event handlers reach with
+/// [`EventContext::app`](silica_gui::EventContext::app); pass `()` if the app has none. `build` builds the tree and
+/// returns the root node.
+///
+/// # Panics
+///
+/// Panics as [`run_app`] does.
+pub fn run<S: 'static>(
+    options: WindowOptions,
+    themes: impl Into<Themes>,
+    state: S,
+    build: impl FnOnce(&mut Gui) -> NodeId + 'static,
+) {
+    run_app(themes, SingleWindow::new(options, state, build));
+}
+
+/// Runs a [`ShellApp`] until it calls [`AppContext::exit`](silica_app::AppContext::exit) or an event handler
+/// [`Gui::request_exit`]. Unlike [`run_app`], the app doesn't exit when it has no window, since a notification server
+/// or a lock screen often has none. Otherwise as [`run_app`].
+pub fn run_shell<A: ShellApp>(themes: impl Into<Themes>, app: A) {
+    let hooks = Hooks {
+        output_added: A::output_added,
+        output_removed: A::output_removed,
+        surface_closed: A::surface_closed,
+        lock_changed: A::lock_changed,
+        exit_without_windows: false,
+    };
+    runtime::run(themes.into(), app, hooks);
+}
+
+/// A desktop shell program, such as a panel, a launcher, a notification server or a lock screen: an [`App`] that is
+/// told about outputs, about shell surfaces the compositor closed and about the session lock. Run it with
+/// [`run_shell`]. Its shell surfaces come from [`WaylandExt::wayland`].
+pub trait ShellApp: App {
+    /// An output (a monitor) was connected. Also called for each output present when the app starts, before
+    /// [`App::start`]. The default does nothing.
+    fn output_added(&mut self, context: &mut AppContext<Self>, output: &WlOutput) {
+        let _ = (context, output);
+    }
+    /// An output was disconnected. The compositor closes the shell surfaces on it. The default does nothing.
+    fn output_removed(&mut self, context: &mut AppContext<Self>, output: &WlOutput) {
+        let _ = (context, output);
+    }
+    /// The compositor closed a layer surface, for example because its output went away. Its id is no longer valid. The
+    /// default does nothing.
+    fn surface_closed(&mut self, context: &mut AppContext<Self>, surface: WindowId) {
+        let _ = (context, surface);
+    }
+    /// The session lock changed state after [`Wayland::lock`] or [`Wayland::unlock`]. The default does nothing.
+    fn lock_changed(&mut self, context: &mut AppContext<Self>, state: LockState) {
+        let _ = (context, state);
+    }
+}
+
+/// Reaches this backend's extension from an [`AppContext`].
+pub trait WaylandExt<A: App> {
+    /// What this backend offers beyond the shared app API, or `None` if the app runs on another backend.
+    fn wayland(&mut self) -> Option<&mut Wayland<A>>;
+}
+
+impl<A: App> WaylandExt<A> for AppContext<'_, A> {
+    fn wayland(&mut self) -> Option<&mut Wayland<A>> {
+        self.extension()
+    }
+}
+
+/// Whether a layer surface reserves space along the edge it is anchored to (its exclusive zone), so that windows and
+/// other layer surfaces don't cover it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExclusiveZone {
+    /// Reserves nothing, and keeps out of the space other surfaces reserve.
+    None,
+    /// Reserves nothing, and may cover the space other surfaces reserve, as a full-screen overlay does.
+    IgnoreOthers,
+    /// Reserves the surface's own size away from its edge (the height of a panel along the top or bottom edge, the
+    /// width of one along a side), following it when the surface is sized to fit its GUI. Reserves nothing unless the
+    /// surface is anchored to exactly one edge, or to one edge and both edges beside it.
+    OwnSize,
+}
+
+/// The state of the session lock, reported to [`ShellApp::lock_changed`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LockState {
+    /// The compositor confirmed the lock: every output now shows only lock surfaces.
+    Locked,
+    /// The lock was refused (another program holds it) or has ended. The lock surfaces are gone.
+    Finished,
+}
+
+/// How a layer surface is placed. See the `wlr-layer-shell` protocol for the exact meaning of each field.
+#[derive(Debug, Clone)]
+pub struct LayerOptions {
+    /// The layer: `Top` for panels, `Overlay` for launchers, notifications and on-screen displays.
+    pub layer: Layer,
+    /// The edges the surface is attached to. Anchoring to two opposite edges stretches it along that axis.
+    pub anchor: Anchor,
+    /// The size in logical pixels. Zero along an axis anchored at both ends stretches the surface along it; zero along
+    /// another axis sizes it to fit its GUI, and to fit it again whenever its size changes.
+    pub size: (u32, u32),
+    /// Whether the surface reserves space along its edge, so that windows don't cover it.
+    pub exclusive_zone: ExclusiveZone,
+    /// Margins from the anchored edges, in logical pixels: top, right, bottom, left.
+    pub margin: (i32, i32, i32, i32),
+    /// Whether the surface takes the keyboard focus: `Exclusive` for a launcher, `None` for a panel.
+    pub keyboard: KeyboardInteractivity,
+    /// A name that compositors match their rules on (Niri's `layer-rule`s), such as `quartz-panel`.
+    pub namespace: String,
+}
+
+impl LayerOptions {
+    /// A surface on `layer` with the given namespace, anchored nowhere (centered), sized to fit its GUI, taking no
+    /// keyboard input.
+    pub fn new(layer: Layer, namespace: impl Into<String>) -> Self {
+        LayerOptions {
+            layer,
+            anchor: Anchor::empty(),
+            size: (0, 0),
+            exclusive_zone: ExclusiveZone::None,
+            margin: (0, 0, 0, 0),
+            keyboard: KeyboardInteractivity::None,
+            namespace: namespace.into(),
+        }
+    }
+}

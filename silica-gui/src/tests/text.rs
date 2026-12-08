@@ -144,6 +144,42 @@ fn clipboard() {
 }
 
 #[test]
+fn primary_selection() {
+    let mut gui = test_gui();
+    let (field, _) = field_gui(&mut gui, TextField::builder("Name").text("one two"));
+    // Selecting with the keyboard makes the selection primary, and so does a drag, once it ends.
+    send(&mut gui, key(Modifiers::COMMAND, Key::A));
+    assert_eq!(gui.clipboard().primary_text().as_deref(), Some("one two"));
+    let rect = gui.get_area(field).unwrap().content_rect;
+    send(&mut gui, motion(rect.min_x(), rect.center().y));
+    send(&mut gui, press());
+    send(&mut gui, motion(rect.min_x() + 20, rect.center().y));
+    assert_eq!(gui.clipboard().primary_text().as_deref(), Some("one two"));
+    send(&mut gui, release());
+    let primary = gui.clipboard().primary_text().unwrap();
+    assert!(!primary.is_empty() && "one two".starts_with(&primary) && primary != "one two");
+    // A middle click pastes it where it is clicked, without touching the clipboard.
+    gui.clipboard().set_primary_text("X");
+    send(&mut gui, motion(rect.min_x(), rect.center().y));
+    send(&mut gui, middle(true));
+    send(&mut gui, middle(false));
+    assert_eq!(field.text(&gui), "Xone two");
+    assert_eq!(gui.clipboard().text(), None);
+    // A password never becomes the primary selection.
+    let mut gui = test_gui();
+    password_gui(&mut gui, "secret");
+    send(&mut gui, key(Modifiers::COMMAND, Key::A));
+    assert_eq!(gui.clipboard().primary_text(), None);
+}
+
+fn middle(pressed: bool) -> Event {
+    InputEvent::MouseButton(Mouse {
+        button: PointerButton::Middle,
+        pressed,
+    })
+}
+
+#[test]
 fn undo_and_redo_by_words() {
     let mut gui = test_gui();
     let (field, changes) = field_gui(&mut gui, TextField::builder("Name"));

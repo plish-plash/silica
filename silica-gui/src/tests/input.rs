@@ -663,3 +663,24 @@ fn check_box_label_toggles_it() {
     let focus = gui.get_widget(checkbox).unwrap().focus_rect(&area, gui.theme());
     assert_eq!(focus.size, PhysicalSize::splat(control));
 }
+
+#[test]
+fn shortcut_keys_follow_the_layout_then_the_position() {
+    assert_eq!(Key::for_shortcut(Some(Key::Enter), None, None), Some(Key::Enter));
+    // Z is where Y is on a German keyboard.
+    assert_eq!(Key::for_shortcut(None, Some('z'), Some(Key::Y)), Some(Key::Z));
+    // A Cyrillic letter, and a digit typed with Shift, use the position.
+    assert_eq!(Key::for_shortcut(None, Some('я'), Some(Key::Z)), Some(Key::Z));
+    assert_eq!(Key::for_shortcut(None, Some('!'), Some(Key::Digit1)), Some(Key::Digit1));
+    assert_eq!(Key::for_shortcut(None, None, None), None);
+}
+
+#[test]
+fn typed_text_skips_shortcuts_and_control_characters() {
+    assert_eq!(typed_text(Some("a"), Modifiers::NONE).as_deref(), Some("a"));
+    assert_eq!(typed_text(Some("é"), Modifiers::SHIFT).as_deref(), Some("é"));
+    assert_eq!(typed_text(Some("s"), Modifiers::CTRL), None);
+    assert_eq!(typed_text(Some("\r"), Modifiers::NONE), None);
+    assert_eq!(typed_text(Some("\u{1b}"), Modifiers::NONE), None);
+    assert_eq!(typed_text(None, Modifiers::NONE), None);
+}

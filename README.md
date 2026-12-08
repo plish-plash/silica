@@ -21,6 +21,13 @@ cargo run -p silica-winit --example custom_widget   # how to write a widget of y
 cargo run -p silica-winit --example messages  # an app with messages from another thread
 ```
 
+On Linux, the native Wayland backend has examples of its own:
+
+```sh
+cargo run -p silica-wayland --example windows # several windows, a dropdown list past the window, a modal dialog
+cargo run -p silica-wayland --example panel   # a layer-shell panel on each output, with a notification bubble
+```
+
 The API documentation is generated with `cargo doc --workspace --no-deps --open`. The theme file format is described in the docs of `silica_theme::Theme` ([source](silica-theme/src/format.md)).
 
 ## Development

@@ -9,6 +9,8 @@
 //! - [`Texture`] pairs a wgpu texture with the bind group that samples it, created from a [`TextureConfig`].
 //! - [`draw`] has [`draw::NineSlice`] and [`draw::draw_border`], which turn a rectangle into quads through the
 //!   [`draw::DrawQuad`] trait.
+//! - [`SurfaceTarget`] presents frames to a window's surface, and [`request_device`] asks for the device to draw them
+//!   with, for the desktop backends.
 //!
 //! # Example
 //!
@@ -44,6 +46,7 @@
 #![warn(missing_docs)]
 
 pub mod draw;
+mod surface;
 mod texture;
 
 use std::marker::PhantomData;
@@ -52,7 +55,7 @@ use bytemuck::Pod;
 use euclid::point2;
 pub use wgpu;
 
-pub use crate::texture::*;
+pub use crate::{surface::*, texture::*};
 
 /// The unit of texture coordinates, normalized so that 0 to 1 covers the whole texture.
 pub struct Uv;
@@ -88,8 +91,8 @@ pub type TargetSize = euclid::Size2D<u32, Target>;
 
 /// The wgpu device and queue that silica renders with, borrowed from the host.
 ///
-/// Silica never creates a device of its own: a desktop app's comes from its backend (`silica-winit`), and an embedding
-/// host (a game engine, for example) passes its own.
+/// Silica never creates a device of its own: a desktop app's comes from its backend (`silica-winit` or
+/// `silica-wayland`), and an embedding host (a game engine, for example) passes its own.
 #[derive(Clone, Copy)]
 pub struct Gpu<'a> {
     /// The device that resources are created on.
