@@ -46,7 +46,7 @@ pub enum ButtonState {
     Normal,
     /// The pointer is over the button.
     Hover,
-    /// The button is being pressed, by the pointer or by its shortcut.
+    /// The button is being pressed, by the pointer or by Space.
     Press,
 }
 
@@ -78,16 +78,11 @@ impl ButtonState {
     /// is still over it; dragging off first cancels the click.
     ///
     /// From the keyboard, a focused widget is pressed by Space and activated when it is released, and activated at once
-    /// by Enter. Pressing `shortcut` activates it at once, focused or not. These keys are consumed.
+    /// by Enter. These keys are consumed. (Shortcuts belong to [`Command`]s, not to widgets.)
     ///
     /// A disabled widget needs no code of its own: `Gui` gives it only blocked pointer events, which return it to
     /// [`Normal`](ButtonState::Normal), and draws it disabled (see [`Gui::set_enabled`]).
-    pub fn handle_input(
-        &mut self,
-        input: &GuiInput,
-        shortcut: Option<Shortcut>,
-        rect: PhysicalRect,
-    ) -> ButtonStateInput {
+    pub fn handle_input(&mut self, input: &GuiInput, rect: PhysicalRect) -> ButtonStateInput {
         let pointer_over = input.pointer_over(rect);
         let pointer_action = if input.event.is_pointer() && (pointer_over || input.captured) {
             InputAction::Block
@@ -110,9 +105,7 @@ impl ButtonState {
         if let Some(key) = input.event.key() {
             let key = *key;
             let focused = input.focused;
-            let (state, clicked) = if shortcut.is_some_and(|shortcut| shortcut.matches(&key))
-                || (focused && key.is_first_press(Key::Enter))
-            {
+            let (state, clicked) = if focused && key.is_first_press(Key::Enter) {
                 (ButtonState::Press, true)
             } else if focused && key.is_press(Key::Space) {
                 (ButtonState::Press, false)
@@ -171,6 +164,7 @@ enum ButtonEvent<K> {
     Normal(EventFn<(), Button<K>>),
     Toggle(EventFn<bool, Button<K>>),
     Exclusive(Rc<ExclusiveGroup<K>>, usize),
+    Command(CommandId),
 }
 
 /// Builds a [`Button`]. Create one with the function on [`Button`] for the kind of button:
@@ -181,6 +175,7 @@ enum ButtonEvent<K> {
 /// | [`Button::checkbox_builder`] | a check box | `build(gui, on_toggled)` |
 /// | [`Button::content_builder`] | a push button whose content is its children | `build(gui, on_clicked)` |
 /// | [`Button::icon_builder`] | an icon-only push button | `build(gui, on_clicked)` |
+/// | [`Button::command_builder`] | a push button that runs a [`Command`] | `build(gui)` |
 ///
 /// Something that is on or off is a check box. For one of several choices, or for several related on/off settings
 /// shown together, use a [`SegmentedControl`]; for a choice from a long list, a [`DropdownButton`].
@@ -233,7 +228,8 @@ pub struct ButtonBuilder<K> {
     joined: Sides,
     role: Option<ButtonRole>,
     toggled: bool,
-    shortcut: Option<Shortcut>,
+    /// The command a command button runs, whose name, icon and shortcut it takes when it is built.
+    command: Option<CommandId>,
     /// An icon before the label, or the whole content of an icon-only button. Created by `build`.
     icon: Option<IconRole>,
     button_kind: PhantomData<K>,
@@ -245,6 +241,8 @@ pub struct PushButton;
 pub struct CheckBox;
 /// A [`ButtonBuilder`] for a button whose content is its children, such as an icon, instead of a label.
 pub struct ContentButton;
+/// A [`ButtonBuilder`] for a push button that runs a [`Command`], showing its name and icon.
+pub struct CommandButton;
 /// A [`ButtonBuilder`] for a tab, which only a tab view creates.
 pub(crate) struct Tab;
 /// A [`ButtonBuilder`] for a menu item, which only a menu creates.
@@ -278,16 +276,11 @@ impl<K> ButtonBuilder<K> {
             name: name.map(str::to_string),
             role: None,
             toggled: false,
-            shortcut: None,
+            command: None,
             joined: Sides::NONE,
             icon: None,
             button_kind: PhantomData,
         }
-    }
-    /// Sets a keyboard shortcut that activates the button.
-    pub fn shortcut(mut self, shortcut: Shortcut) -> Self {
-        self.shortcut = Some(shortcut);
-        self
     }
     /// Sets whether the button starts on. The default is `false`.
     fn set_toggled(mut self, toggled: bool) -> Self {
@@ -298,7 +291,7 @@ impl<K> ButtonBuilder<K> {
         button.kind = self.kind;
         button.role = self.role.map_or(self.kind.default_role(), ButtonRole::visual);
         button.destructive = self.role.is_some_and(ButtonRole::is_destructive);
-        button.shortcut = self.shortcut;
+        button.shortcut = self.command.and_then(|command| command.shortcut(gui));
         button.joined = self.joined;
         let mut node = self.node;
         if let Some(name) = &self.name {
@@ -407,6 +400,28 @@ impl ButtonBuilder<CheckBox> {
         self.build_toggled(gui, on_toggled)
     }
 }
+impl ButtonBuilder<CommandButton> {
+    push_role!();
+    /// Creates the push button, which runs its command each time it is activated. It shows the command's name, with
+    /// its icon before it if it has one, is enabled and disabled with the command, and tells assistive technology the
+    /// command's shortcut. It is a push button like any other, with the same handle.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the command isn't in `gui`, because it was created in another one.
+    pub fn build(mut self, gui: &mut Gui) -> WidgetId<Button> {
+        let command = self.command.expect("a command button's builder has its command");
+        let name = command
+            .name(gui)
+            .expect("a command button's command was created in the same `Gui`")
+            .to_string();
+        self.label = Some(name);
+        self.icon = command.icon(gui);
+        let widget = self.finish(gui, Button::new(ButtonEvent::Command(command), false));
+        command.add_control(gui, widget);
+        widget
+    }
+}
 impl ButtonBuilder<ContentButton> {
     push_role!();
     /// Creates the push button, which calls `on_clicked` each time it is activated. It is a push button like a labeled
@@ -481,7 +496,7 @@ impl ButtonBuilder<MenuItem> {
 ///
 /// Create one with one of the builders ([`builder`](Self::builder), [`checkbox_builder`](Self::checkbox_builder),
 /// [`content_builder`](Self::content_builder); see [`ButtonBuilder`]). Its content (usually a label) is its children. It is activated when the primary button is released over it, having been pressed
-/// over it, or when its shortcut is pressed.
+/// over it, or from the keyboard while it has the focus. A button built from a [`Command`] runs it.
 ///
 /// The type parameter is the kind of button, as on [`ButtonBuilder`], so each kind's handle has only its own methods: a
 /// push button, labeled or with content, is a `Button` ([`PushButton`]), and a check box a `Button<CheckBox>`, which
@@ -558,6 +573,12 @@ impl Button {
         builder.icon = Some(icon);
         builder
     }
+    /// A builder for a push button that runs `command`, labeled with the command's name (see [`Command`]).
+    pub fn command_builder(command: CommandId) -> ButtonBuilder<CommandButton> {
+        let mut builder = ButtonBuilder::new(ButtonKind::Button, None, None);
+        builder.command = Some(command);
+        builder
+    }
     /// A builder for a tab with a text `label`, for a tab view.
     pub(crate) fn tab_builder(label: &str) -> ButtonBuilder<Tab> {
         ButtonBuilder::new(ButtonKind::Tab, Some(label), None)
@@ -631,6 +652,7 @@ impl<K: 'static> Button<K> {
     fn activate(&mut self, context: &mut InputContext) {
         match &self.on_clicked {
             ButtonEvent::Normal(event) => context.queue(event, ()),
+            ButtonEvent::Command(command) => context.run_command(*command),
             ButtonEvent::Toggle(event) => {
                 self.toggled = !self.toggled;
                 context.queue(event, self.toggled);
@@ -713,7 +735,7 @@ impl<K: 'static> Widget for Button<K> {
             self.activate(context);
             return InputAction::Block;
         }
-        let state_input = self.state.handle_input(input, self.shortcut, self.hit_rect(area));
+        let state_input = self.state.handle_input(input, self.hit_rect(area));
         if state_input.changed {
             context.request_redraw();
         }
@@ -797,6 +819,9 @@ impl<K: 'static> Widget for Button<K> {
             ButtonEvent::Toggle(_) | ButtonEvent::Exclusive(..) if role == Role::Tab => node.set_selected(self.toggled),
             ButtonEvent::Toggle(_) | ButtonEvent::Exclusive(..) => node.set_toggled(Toggled::from(self.toggled)),
             _ => {}
+        }
+        if let Some(shortcut) = self.shortcut {
+            node.set_keyboard_shortcut(shortcut.to_string());
         }
         node.add_action(Action::Click);
     }

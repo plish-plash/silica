@@ -269,3 +269,109 @@ impl Shortcut {
         key.pressed && !key.repeat && key.key == self.key && key.modifiers == self.modifiers
     }
 }
+
+impl Key {
+    /// The key's name as shortcuts show it: the letter, digit or punctuation on a US keyboard, or a word such as
+    /// "Enter" or "Page Up".
+    pub fn label(self) -> &'static str {
+        match self {
+            Key::A => "A",
+            Key::B => "B",
+            Key::C => "C",
+            Key::D => "D",
+            Key::E => "E",
+            Key::F => "F",
+            Key::G => "G",
+            Key::H => "H",
+            Key::I => "I",
+            Key::J => "J",
+            Key::K => "K",
+            Key::L => "L",
+            Key::M => "M",
+            Key::N => "N",
+            Key::O => "O",
+            Key::P => "P",
+            Key::Q => "Q",
+            Key::R => "R",
+            Key::S => "S",
+            Key::T => "T",
+            Key::U => "U",
+            Key::V => "V",
+            Key::W => "W",
+            Key::X => "X",
+            Key::Y => "Y",
+            Key::Z => "Z",
+            Key::Digit0 => "0",
+            Key::Digit1 => "1",
+            Key::Digit2 => "2",
+            Key::Digit3 => "3",
+            Key::Digit4 => "4",
+            Key::Digit5 => "5",
+            Key::Digit6 => "6",
+            Key::Digit7 => "7",
+            Key::Digit8 => "8",
+            Key::Digit9 => "9",
+            Key::F1 => "F1",
+            Key::F2 => "F2",
+            Key::F3 => "F3",
+            Key::F4 => "F4",
+            Key::F5 => "F5",
+            Key::F6 => "F6",
+            Key::F7 => "F7",
+            Key::F8 => "F8",
+            Key::F9 => "F9",
+            Key::F10 => "F10",
+            Key::F11 => "F11",
+            Key::F12 => "F12",
+            Key::Enter => "Enter",
+            Key::Escape => "Esc",
+            Key::Tab => "Tab",
+            Key::Space => "Space",
+            Key::Backspace => "Backspace",
+            Key::Delete => "Delete",
+            Key::Insert => "Insert",
+            Key::Home => "Home",
+            Key::End => "End",
+            Key::PageUp => "Page Up",
+            Key::PageDown => "Page Down",
+            Key::ArrowUp => "Up",
+            Key::ArrowDown => "Down",
+            Key::ArrowLeft => "Left",
+            Key::ArrowRight => "Right",
+            Key::Minus => "-",
+            Key::Equal => "=",
+            Key::Comma => ",",
+            Key::Period => ".",
+            Key::Slash => "/",
+            Key::Backslash => "\\",
+            Key::Semicolon => ";",
+            Key::Quote => "'",
+            Key::Backquote => "`",
+            Key::BracketLeft => "[",
+            Key::BracketRight => "]",
+        }
+    }
+}
+
+/// Shows the shortcut as the platform writes it: "Ctrl+Shift+S" on Linux and Windows (with "Super" or "Win" for the
+/// logo key), and "⌃⌥⇧⌘S" on macOS. Menus show it, and assistive technology reads it.
+impl std::fmt::Display for Shortcut {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Modifiers { shift, ctrl, alt, logo } = self.modifiers;
+        if cfg!(target_os = "macos") {
+            for (held, symbol) in [(ctrl, "⌃"), (alt, "⌥"), (shift, "⇧"), (logo, "⌘")] {
+                if held {
+                    f.write_str(symbol)?;
+                }
+            }
+        } else {
+            let logo_name = if cfg!(windows) { "Win" } else { "Super" };
+            for (held, name) in [(ctrl, "Ctrl"), (alt, "Alt"), (shift, "Shift"), (logo, logo_name)] {
+                if held {
+                    write!(f, "{name}+")?;
+                }
+            }
+        }
+        f.write_str(self.key.label())
+    }
+}

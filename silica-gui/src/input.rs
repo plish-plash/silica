@@ -523,8 +523,9 @@ impl Gui {
     ///   the primary button on a [focusable](Widget::focusable) widget also focuses it.
     /// - **Key events** go first to the [focused](Self::focused) widget, with [`GuiInput::focused`] set, then to its
     ///   ancestors, so containers and popups can handle keys such as Escape. If none of them consumes it, Tab and
-    ///   Shift+Tab move the focus. Then the event is routed through the tree as above (which is how buttons see their
-    ///   shortcuts), blocked if it was already consumed.
+    ///   Shift+Tab move the focus, or the shortcut of an enabled [`Command`] runs it (unless a modal popup is open).
+    ///   Then the event is routed through the tree as above (which is how the default button sees Enter), blocked if it
+    ///   was already consumed.
     /// - **Text** and IME preedits go only to the focused widget. While a widget that takes text (a text field) has the
     ///   focus, key events without Ctrl, Alt or the logo key don't go through the tree, so typing never triggers a
     ///   shortcut. Enter does, if the field didn't use it, so that it reaches the [default
@@ -668,6 +669,17 @@ impl Gui {
         // Enter isn't typing in a field that passes it on, so it reaches the default button.
         let typing = matches!(&kind, InputKind::Key(key) if !key.modifiers.ctrl && !key.modifiers.alt && !key.modifiers.logo && key.key != Key::Enter)
             && focus_takes_text;
+        // A command's shortcut runs it, unless a modal popup is open: commands belong to the window under it.
+        if let InputKind::Key(key) = &kind
+            && !handled
+            && !typing
+            && modal.is_none()
+            && let Some(command) = command::command_for_key(&self.commands, key)
+        {
+            dispatch.executor.queue_command(command);
+            dispatch.input.blocked = true;
+            handled = true;
+        }
         if !kind.is_text() && !typing {
             for (node, region, pending, is_modal) in popups {
                 if !pending {

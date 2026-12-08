@@ -152,7 +152,8 @@ impl Widget for Switch {
     //
     // Every pointer action needs a keyboard equivalent. A focusable widget handles the keys that operate it while
     // `input.focused` is set. `ButtonState::handle_input` does all of this for button-like widgets: hover, press,
-    // capture, a click on release over the widget, Space and Enter while focused, and an optional shortcut.
+    // capture, a click on release over the widget, and Space and Enter while focused. Shortcuts aren't a widget's:
+    // they belong to commands (`Command`), and a widget that offers one runs it with `context.run_command`.
     //
     // When the appearance changes, request a redraw; when the measured size may change, request layout. Both go
     // through the context, which also queues the widget's events.
@@ -161,7 +162,7 @@ impl Widget for Switch {
     // `Builder::enabled`), and a disabled widget only sees pointer events, blocked, so `ButtonState` clears its hover.
     // It can't take the focus either, and assistive technology sees it disabled, with no actions.
     fn input(&mut self, input: &GuiInput, context: &mut InputContext) -> InputAction {
-        let result = self.state.handle_input(input, None, context.area().content_rect);
+        let result = self.state.handle_input(input, context.area().content_rect);
         if result.changed {
             context.request_redraw();
         }

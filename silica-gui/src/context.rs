@@ -70,6 +70,11 @@ impl<'a> InputContext<'a> {
     pub fn queue<P: 'static, W: 'static>(&mut self, event: &EventFn<P, W>, param: P) {
         self.executor.queue(event, param);
     }
+    /// Runs `command`, as a control that offers it does when activated. Its handler runs after input dispatch, if the
+    /// command is still enabled then. See [`Command`].
+    pub fn run_command(&mut self, command: CommandId) {
+        self.executor.queue_command(command);
+    }
     /// Asks for a new frame, because the widget's appearance changed.
     pub fn request_redraw(&mut self) {
         self.executor.request_redraw();

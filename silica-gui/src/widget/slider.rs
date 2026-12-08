@@ -228,7 +228,7 @@ impl Builder for SliderBuilder {
 impl Widget for Slider {
     fn input(&mut self, input: &GuiInput, context: &mut InputContext) -> InputAction {
         let area = context.area();
-        let state_input = self.state.handle_input(input, None, area.content_rect);
+        let state_input = self.state.handle_input(input, area.content_rect);
         if state_input.changed {
             context.request_redraw();
         }

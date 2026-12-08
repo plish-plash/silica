@@ -124,8 +124,10 @@ The host converts platform events into silica input events and passes them to `G
 - Key events are routed in this order:
   1. the focused widget;
   2. its ancestors, so containers, dialogs and popups can handle Escape, Enter and arrow keys;
-  3. keyboard shortcuts, which every widget sees (buttons handle their own);
-  4. if nobody handled the event, it is returned to the host.
+  3. Tab and Shift+Tab, which move the focus;
+  4. the shortcuts of enabled commands, unless a modal popup is open;
+  5. every widget, so the default button sees Enter;
+  6. if nobody handled the event, it is returned to the host.
 - Text input (including IME composition) goes only to the focused widget, separately from key events.
 - Shortcuts use a typed key (not a character) plus modifiers. Shortcuts without Ctrl, Alt or the logo key are suppressed while a text input has focus, so typing never triggers them; Enter still goes on to the default button if the field doesn't use it. Text fields keep their caret in view.
 - While a modal popup or dialog is open, focus stays inside it.
@@ -159,7 +161,7 @@ Silica has no menu bar (DESIGN.md, principle 12). Actions are commands, offered 
 - **Split buttons** run their main command when clicked, and list the variations of it from an arrow beside it.
 - **Context menus** are popups of commands at the pointer (`PopupAnchor::Pointer`), opened with the secondary button, or at the focused item with the Menu key or Shift+F10. Like every menu, they are one level deep. In `silica-wayland` they can extend past the window (`xdg_popup`); in `silica-winit` they stay inside it.
 
-> **Current state:** none of this exists yet (Phase 7.6). Buttons carry their own shortcuts and handlers.
+> **Current state:** commands exist (`Command::builder`, `CommandId`), each window's `Gui` keeping its own, and buttons are built from them (`Button::command_builder`), but action bars, split buttons and context menus don't yet (Phase 7.6). Two commands in a window can't share a shortcut: building the second panics. Custom widgets offer a command by making their node one of its controls (`CommandId::add_control`) and running it with `InputContext::run_command`.
 
 ### Rendering
 - Rendering is split into two steps, following the usual wgpu pattern:

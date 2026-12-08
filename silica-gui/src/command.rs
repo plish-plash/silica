@@ -1,0 +1,160 @@
+//! Commands: actions defined once, which every control that offers them shows.
+
+use crate::*;
+
+new_key_type! {
+    /// Identifies a [`Command`] in a [`Gui`].
+    pub struct CommandId;
+}
+
+/// An action defined once, with its name, an optional icon and shortcut, whether it is enabled, and its handler.
+///
+/// Controls are built from a command ([`Button::command_builder`]), and take everything from it: they show its name and
+/// icon, they are enabled and disabled with it, and they report its shortcut to assistive technology. Its shortcut
+/// works anywhere in its window while it is enabled, whether or not a control shows it. Create one with
+/// [`Command::builder`]; its handle is a [`CommandId`].
+///
+/// Commands belong to a [`Gui`], so each window has its own. They aren't deleted with the controls that show them.
+pub struct Command {
+    name: String,
+    icon: Option<IconRole>,
+    shortcut: Option<Shortcut>,
+    enabled: bool,
+    on_run: EventFn<()>,
+    /// The nodes enabled and disabled with the command. Deleted nodes stay until the next change prunes them.
+    controls: Vec<NodeId>,
+}
+
+impl Command {
+    /// A builder for a command named `name`, which controls built from it show as their label, and assistive
+    /// technology reads, such as "Save" or "Delete".
+    pub fn builder(name: &str) -> CommandBuilder {
+        CommandBuilder {
+            name: name.to_string(),
+            icon: None,
+            shortcut: None,
+            enabled: true,
+        }
+    }
+}
+
+/// Builds a [`Command`]. Create one with [`Command::builder`].
+#[must_use]
+pub struct CommandBuilder {
+    name: String,
+    icon: Option<IconRole>,
+    shortcut: Option<Shortcut>,
+    enabled: bool,
+}
+
+impl CommandBuilder {
+    /// Sets the icon that controls built from the command show.
+    pub fn icon(mut self, icon: IconRole) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+    /// Sets the keyboard shortcut that runs the command, anywhere in its window, while it is enabled. Shortcuts
+    /// without Ctrl, Alt or the logo key don't work while a text field has the focus, since they are typing.
+    pub fn shortcut(mut self, shortcut: Shortcut) -> Self {
+        self.shortcut = Some(shortcut);
+        self
+    }
+    /// Sets whether the command starts enabled. The default is `true`.
+    pub fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
+    }
+    /// Creates the command, which calls `on_run` each time it runs: when a control built from it is activated, or its
+    /// shortcut is pressed. Like every event handler, it runs after input dispatch, and only if the command is still
+    /// enabled then.
+    ///
+    /// # Panics
+    ///
+    /// Panics if another command in `gui` has the same shortcut, which would make one of them unreachable from the
+    /// keyboard.
+    pub fn build<F>(self, gui: &mut Gui, on_run: F) -> CommandId
+    where
+        F: Fn(EventContext) + 'static,
+    {
+        if let Some(shortcut) = self.shortcut
+            && let Some(other) = gui.commands.values().find(|command| command.shortcut == Some(shortcut))
+        {
+            panic!(
+                "the commands \"{}\" and \"{}\" both have the shortcut {shortcut}",
+                other.name, self.name
+            );
+        }
+        gui.commands.insert(Command {
+            name: self.name,
+            icon: self.icon,
+            shortcut: self.shortcut,
+            enabled: self.enabled,
+            on_run: EventFn::new(move |context, ()| on_run(context)),
+            controls: Vec::new(),
+        })
+    }
+}
+
+impl CommandId {
+    /// The command's name, or `None` if it isn't in `gui`.
+    pub fn name<'a>(&self, gui: &'a Gui) -> Option<&'a str> {
+        gui.commands.get(*self).map(|command| command.name.as_str())
+    }
+    /// The command's icon, if it has one.
+    pub fn icon(&self, gui: &Gui) -> Option<IconRole> {
+        gui.commands.get(*self).and_then(|command| command.icon)
+    }
+    /// The command's shortcut, if it has one.
+    pub fn shortcut(&self, gui: &Gui) -> Option<Shortcut> {
+        gui.commands.get(*self).and_then(|command| command.shortcut)
+    }
+    /// Whether the command is enabled: its controls can be used and its shortcut works. `false` if it isn't in `gui`.
+    pub fn is_enabled(&self, gui: &Gui) -> bool {
+        gui.commands.get(*self).is_some_and(|command| command.enabled)
+    }
+    /// Enables or disables the command, and with it every control built from it (see [`Gui::set_enabled`]), such as
+    /// Delete while nothing is selected. Does nothing if the command isn't in `gui`.
+    pub fn set_enabled(&self, gui: &mut Gui, enabled: bool) {
+        let Some(command) = gui.commands.get_mut(*self) else {
+            return;
+        };
+        command.enabled = enabled;
+        let mut controls = std::mem::take(&mut command.controls);
+        controls.retain(|node| gui.nodes.contains_key(*node));
+        for node in &controls {
+            gui.set_enabled(*node, enabled);
+        }
+        if let Some(command) = gui.commands.get_mut(*self) {
+            command.controls = controls;
+        }
+    }
+    /// Makes `node` a control of the command, which is enabled and disabled with it, starting now. Controls built from
+    /// a command already are; this is for custom widgets that offer one, which run it with
+    /// [`InputContext::run_command`]. Does nothing if the command isn't in `gui`.
+    pub fn add_control(&self, gui: &mut Gui, node: impl Into<NodeId>) {
+        let node = node.into();
+        let Some(command) = gui.commands.get_mut(*self) else {
+            return;
+        };
+        command.controls.push(node);
+        let enabled = command.enabled;
+        gui.set_enabled(node, enabled);
+    }
+}
+
+impl Gui {
+    /// The handler of `command`, if it is in the GUI and enabled.
+    pub(crate) fn command_handler(&self, command: CommandId) -> Option<EventFn<()>> {
+        self.commands
+            .get(command)
+            .filter(|command| command.enabled)
+            .map(|command| command.on_run.clone())
+    }
+}
+
+/// The enabled command in `commands` whose shortcut `key` presses.
+pub(crate) fn command_for_key(commands: &SlotMap<CommandId, Command>, key: &KeyInput) -> Option<CommandId> {
+    commands.iter().find_map(|(id, command)| {
+        (command.enabled && command.shortcut.is_some_and(|shortcut| shortcut.matches(key))).then_some(id)
+    })
+}

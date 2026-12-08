@@ -164,22 +164,6 @@ fn text_goes_only_to_the_focused_widget() {
 }
 
 #[test]
-fn shortcuts_work_with_the_pointer_outside_the_window() {
-    let mut gui = test_gui();
-    let clicks = Rc::new(Cell::new(0));
-    let button = {
-        let clicks = clicks.clone();
-        Button::builder("Save")
-            .shortcut(Shortcut::new(Modifiers::COMMAND, Key::S))
-            .build(&mut gui, move |_| clicks.set(clicks.get() + 1))
-    };
-    column(&mut gui, &[button.into()]);
-    // The pointer hasn't entered the window yet, which used to block key events too.
-    send(&mut gui, key(Modifiers::COMMAND, Key::S));
-    assert_eq!(clicks.get(), 1);
-}
-
-#[test]
 fn slider_keys() {
     let mut gui = test_gui();
     let changes = Rc::new(RefCell::new(Vec::new()));

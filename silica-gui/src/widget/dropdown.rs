@@ -234,7 +234,7 @@ impl<T: 'static> Widget for DropdownButton<T> {
     fn input(&mut self, input: &GuiInput, context: &mut InputContext) -> InputAction {
         let area = context.area();
         // It behaves like a button, and opens the menu when activated.
-        let state_input = self.state.handle_input(input, None, area.content_rect);
+        let state_input = self.state.handle_input(input, area.content_rect);
         if state_input.changed {
             context.request_redraw();
         }

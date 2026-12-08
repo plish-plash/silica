@@ -159,6 +159,25 @@ impl EventExecutor {
         };
         self.push(source, event, param);
     }
+    /// Queues running `command`, as its shortcut or a control built from it does. Its handler runs only if the command
+    /// is still enabled then.
+    pub fn queue_command(&mut self, command: CommandId) {
+        self.events.push(Box::new(move |gui, app, executor| {
+            let Some(handler) = gui.command_handler(command) else {
+                return;
+            };
+            executor.current = None;
+            let context = EventContext {
+                gui,
+                app: &mut *app.value,
+                app_type: app.type_name,
+                executor,
+                source: NodeId::default(),
+                widget: PhantomData,
+            };
+            (handler.0)(context, ());
+        }));
+    }
     /// Queues `event` with `param`, raised by `widget`.
     pub fn queue_from<P: 'static, W: Widget>(&mut self, widget: WidgetId<W>, event: &EventFn<P, W>, param: P) {
         self.push(widget.into(), event, param);

@@ -164,57 +164,20 @@ fn button_ignores_other_mouse_buttons() {
 #[test]
 fn disabled_button_blocks_without_reacting() {
     let mut gui = test_gui();
-    let save = Shortcut::new(Modifiers::COMMAND, Key::S);
-    let (button, clicks, (x, y)) = button_gui(&mut gui, Button::builder("OK").shortcut(save).enabled(false));
+    let (button, clicks, (x, y)) = button_gui(&mut gui, Button::builder("OK").enabled(false));
     let (redraw, unhandled) = send(&mut gui, motion(x, y));
     assert!(!redraw);
     assert_eq!(unhandled, None);
     send(&mut gui, press());
     assert_eq!(gui.captured, None, "a disabled widget doesn't capture the pointer");
     send(&mut gui, release());
-    send(&mut gui, key(Modifiers::COMMAND, Key::S));
     assert_eq!(state(&gui, button), ButtonState::Normal);
     assert_eq!(clicks.get(), 0);
     // Enabled again, it works.
     gui.set_enabled(button, true);
-    send(&mut gui, key(Modifiers::COMMAND, Key::S));
+    send(&mut gui, press());
+    send(&mut gui, release());
     assert_eq!(clicks.get(), 1);
-}
-
-#[test]
-fn shortcut() {
-    let mut gui = test_gui();
-    let save = Shortcut::new(Modifiers::COMMAND, Key::S);
-    let (button, clicks, _) = button_gui(&mut gui, Button::builder("OK").shortcut(save));
-    send(&mut gui, motion(700, 500));
-    send(&mut gui, key(Modifiers::COMMAND, Key::X));
-    assert_eq!(clicks.get(), 0);
-    send(&mut gui, key(Modifiers::COMMAND, Key::S));
-    assert_eq!(clicks.get(), 1);
-    assert_eq!(state(&gui, button), ButtonState::Press);
-    // Any later event that isn't the shortcut releases it.
-    send(&mut gui, key_up(Key::S));
-    assert_eq!(state(&gui, button), ButtonState::Normal);
-}
-
-#[test]
-fn shortcut_modifiers_must_match_exactly() {
-    let mut gui = test_gui();
-    let save = Shortcut::new(Modifiers::COMMAND, Key::S);
-    let (_, clicks, _) = button_gui(&mut gui, Button::builder("OK").shortcut(save));
-    send(&mut gui, key(Modifiers::NONE, Key::S));
-    send(&mut gui, key(Modifiers::COMMAND.with(Modifiers::SHIFT), Key::S));
-    assert_eq!(clicks.get(), 0);
-}
-
-#[test]
-fn shortcut_is_handled() {
-    let mut gui = test_gui();
-    let (_, clicks, _) = button_gui(&mut gui, Button::builder("OK").shortcut(Shortcut::key(Key::S)));
-    send(&mut gui, motion(700, 500));
-    let (_, unhandled) = send(&mut gui, key(Modifiers::NONE, Key::S));
-    assert_eq!(clicks.get(), 1);
-    assert_eq!(unhandled, None);
 }
 
 // Sliders, which capture the pointer while dragged

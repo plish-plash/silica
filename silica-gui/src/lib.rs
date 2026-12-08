@@ -25,6 +25,9 @@
 //! - **Deferred events.** Widgets never call app code while input is being routed. They queue [`EventFn`]s through
 //!   their [`InputContext`] on an [`EventExecutor`], and the host runs them afterwards with [`EventExecutor::execute`].
 //!   Handlers get an [`EventContext`] with mutable access to the [`Gui`] and to app state.
+//! - **Commands.** An action the app offers, such as Save, is a [`Command`]: defined once with its name, icon, shortcut
+//!   and handler, and shown by the controls built from it ([`Button::command_builder`]), which are enabled and disabled
+//!   with it. Its shortcut works anywhere in the window.
 //! - **Accessibility.** Widgets describe themselves to assistive technology; see [`accessibility`].
 //! - **Theming.** Widgets don't choose colors or images: they name roles ([`ColorRole`], [`VisualRole`]), and the
 //!   [`Theme`] (from `silica-theme`) says how each looks. It has built-in light and dark themes, and loads others from
@@ -125,6 +128,7 @@
 /// Accessibility: the tree that assistive technology reads, built from the widget tree, and the actions it requests.
 pub mod accessibility;
 mod clipboard;
+mod command;
 mod context;
 mod events;
 mod glyph;
@@ -165,8 +169,8 @@ pub use zeroize::Zeroizing;
 
 pub(crate) use crate::events::CurrentWidget;
 pub use crate::{
-    clipboard::*, context::*, events::*, input::*, metric_style::*, popup::*, shortcut::*, text_layout::*, widget::*,
-    window::*,
+    clipboard::*, command::*, context::*, events::*, input::*, metric_style::*, popup::*, shortcut::*, text_layout::*,
+    widget::*, window::*,
 };
 use crate::{
     popup::{Popup, PopupState},
@@ -301,6 +305,7 @@ pub struct Gui {
     exit_requested: bool,
     /// What the GUI asked of its window, until the host takes it.
     window_requests: Vec<WindowRequest>,
+    commands: SlotMap<CommandId, Command>,
 }
 
 impl Gui {
@@ -348,6 +353,7 @@ impl Gui {
             theme_texture: None,
             exit_requested: false,
             window_requests: Vec::new(),
+            commands: SlotMap::with_key(),
         }
     }
 

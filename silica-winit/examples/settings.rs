@@ -221,12 +221,11 @@ fn build_gui(gui: &mut Gui) -> NodeId {
         .modify_style(|style| style.grow = true)
         .build(gui);
 
-    // Dialog buttons, at the end of the row. The main action uses the Confirm style, and has the platform's usual
-    // shortcut.
+    // Dialog buttons, at the end of the row. Saving is a command, so its shortcut, the platform's usual one, works
+    // anywhere in the window, and the button that shows it uses the Confirm style.
     let spacer = Gui::node_builder().modify_style(|style| style.grow = true).build(gui);
     let close = Button::builder("Close").build(gui, |mut context| context.gui().request_exit());
-    let save = Button::builder("Save")
-        .role(ButtonRole::CONFIRM)
+    let save_command = Command::builder("Save")
         .shortcut(Shortcut::new(Modifiers::COMMAND, Key::S))
         .build(gui, move |mut context| {
             // A real app would write the settings to disk here.
@@ -235,6 +234,9 @@ fn build_gui(gui: &mut Gui) -> NodeId {
             status.set_text(gui, "Settings saved.");
             status.set_color(gui, Some(STATUS_OK));
         });
+    let save = Button::command_builder(save_command)
+        .role(ButtonRole::CONFIRM)
+        .build(gui);
     let buttons = Gui::node_builder()
         .modify_style(|style| style.cross_align = Align::Center)
         .metric_style(MetricStyle::new().gap(MetricRole::SPACING_RELATED))

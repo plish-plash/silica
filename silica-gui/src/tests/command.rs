@@ -1,0 +1,120 @@
+//! Commands: their shortcuts, the buttons built from them, and being enabled and disabled.
+
+use std::{cell::Cell, rc::Rc};
+
+use super::*;
+use crate::accessibility::{access_id, accesskit::Role};
+
+const SAVE: Shortcut = Shortcut::new(Modifiers::COMMAND, Key::S);
+
+/// A Save command that counts how often it runs.
+fn save_command(gui: &mut Gui) -> (CommandId, Rc<Cell<u32>>) {
+    let runs = Rc::new(Cell::new(0));
+    let command = {
+        let runs = runs.clone();
+        Command::builder("Save")
+            .icon(IconRole::DOCUMENT_SAVE)
+            .shortcut(SAVE)
+            .build(gui, move |_| runs.set(runs.get() + 1))
+    };
+    (command, runs)
+}
+
+#[test]
+fn a_shortcut_runs_its_command() {
+    let mut gui = test_gui();
+    let (_, runs) = save_command(&mut gui);
+    gui.layout();
+    // No control shows the command, and the pointer hasn't entered the window.
+    let (_, unhandled) = send(&mut gui, key(Modifiers::COMMAND, Key::S));
+    assert_eq!((runs.get(), unhandled), (1, None));
+    // Repeats of the held key don't run it again, and the modifiers must match exactly.
+    send(&mut gui, key_repeat(Key::S));
+    send(&mut gui, key(Modifiers::NONE, Key::S));
+    send(&mut gui, key(Modifiers::COMMAND.with(Modifiers::SHIFT), Key::S));
+    assert_eq!(runs.get(), 1);
+}
+
+#[test]
+fn a_button_built_from_a_command_shows_and_runs_it() {
+    let mut gui = test_gui();
+    let (command, runs) = save_command(&mut gui);
+    let button = Button::command_builder(command).build(&mut gui);
+    column_gui(&mut gui, &[button.into()]);
+    // The command's icon, then a label with its name.
+    assert_eq!(gui.children(button).len(), 2);
+    click(&mut gui, button);
+    assert_eq!(runs.get(), 1);
+    // Assistive technology hears its name and shortcut.
+    let update = gui.accessibility_tree();
+    let (_, node) = update
+        .nodes
+        .iter()
+        .find(|(id, _)| *id == access_id(button.into()))
+        .unwrap();
+    assert_eq!((node.role(), node.label()), (Role::Button, Some("Save")));
+    assert_eq!(node.keyboard_shortcut(), Some(SAVE.to_string().as_str()));
+}
+
+#[test]
+fn a_disabled_command_disables_its_buttons_and_shortcut() {
+    let mut gui = test_gui();
+    let (command, runs) = save_command(&mut gui);
+    let button = Button::command_builder(command).build(&mut gui);
+    column_gui(&mut gui, &[button.into()]);
+    command.set_enabled(&mut gui, false);
+    assert!(!command.is_enabled(&gui) && !gui.enabled(button));
+    click(&mut gui, button);
+    send(&mut gui, key(Modifiers::COMMAND, Key::S));
+    assert_eq!(runs.get(), 0);
+    command.set_enabled(&mut gui, true);
+    assert!(gui.enabled(button));
+    click(&mut gui, button);
+    send(&mut gui, key(Modifiers::COMMAND, Key::S));
+    assert_eq!(runs.get(), 2);
+}
+
+#[test]
+fn a_command_disabled_after_it_was_queued_doesnt_run() {
+    let mut gui = test_gui();
+    let (command, runs) = save_command(&mut gui);
+    gui.layout();
+    let (executor, _) = gui.handle_input(key(Modifiers::COMMAND, Key::S));
+    command.set_enabled(&mut gui, false);
+    executor.execute(&mut gui, &mut ());
+    assert_eq!(runs.get(), 0);
+}
+
+#[test]
+fn shortcuts_dont_run_commands_under_a_modal_popup() {
+    let mut gui = test_gui();
+    let (_, runs) = save_command(&mut gui);
+    let popup = Gui::node_builder().build(&mut gui);
+    gui.layout();
+    gui.add_popup(popup, PopupAnchor::Pointer, true);
+    send(&mut gui, key(Modifiers::COMMAND, Key::S));
+    assert_eq!(runs.get(), 0);
+    gui.remove_popup(popup);
+    send(&mut gui, key(Modifiers::COMMAND, Key::S));
+    assert_eq!(runs.get(), 1);
+}
+
+#[test]
+#[should_panic(expected = "both have the shortcut")]
+fn two_commands_cant_share_a_shortcut() {
+    let mut gui = test_gui();
+    save_command(&mut gui);
+    Command::builder("Export").shortcut(SAVE).build(&mut gui, |_| {});
+}
+
+#[test]
+fn shortcuts_show_as_the_platform_writes_them() {
+    let shortcut = Shortcut::new(Modifiers::CTRL.with(Modifiers::SHIFT), Key::PageUp);
+    let expected = if cfg!(target_os = "macos") {
+        "⌃⇧Page Up"
+    } else {
+        "Ctrl+Shift+Page Up"
+    };
+    assert_eq!(shortcut.to_string(), expected);
+    assert_eq!(Shortcut::key(Key::Delete).to_string(), "Delete");
+}

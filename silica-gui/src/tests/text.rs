@@ -322,21 +322,17 @@ fn clicking_places_the_caret() {
 fn typing_doesnt_trigger_plain_shortcuts() {
     let mut gui = test_gui();
     let clicks = Rc::new(Cell::new(0));
-    let make = |gui: &mut Gui, shortcut: Shortcut| {
+    let make = |gui: &mut Gui, name: &str, shortcut: Shortcut| {
         let clicks = clicks.clone();
-        Button::builder("Button")
+        Command::builder(name)
             .shortcut(shortcut)
             .build(gui, move |_| clicks.set(clicks.get() + 1))
     };
-    let plain = make(&mut gui, Shortcut::key(Key::S));
-    let command = make(&mut gui, Shortcut::new(Modifiers::COMMAND, Key::D));
+    make(&mut gui, "Plain", Shortcut::key(Key::S));
+    make(&mut gui, "With Ctrl", Shortcut::new(Modifiers::COMMAND, Key::D));
     let (field, _) = field_gui(&mut gui, TextField::builder("Name"));
-    let root = gui.root();
-    gui.add_child(root, plain);
-    gui.add_child(root, command);
-    gui.layout();
     send(&mut gui, tap(Key::S));
-    assert_eq!(clicks.get(), 0, "typing S doesn't press the button");
+    assert_eq!(clicks.get(), 0, "typing S doesn't run the command");
     send(&mut gui, key(Modifiers::COMMAND, Key::D));
     assert_eq!(clicks.get(), 1, "shortcuts with Ctrl still work");
     // Without the focus in a text field, the plain shortcut works.
