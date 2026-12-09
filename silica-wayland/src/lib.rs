@@ -25,7 +25,9 @@
 //! (`zwp_text_input_v3`), cursor shapes (`wp_cursor_shape_v1`, or the cursor theme), fractional scales
 //! (`wp_fractional_scale_v1` with `wp_viewporter`, or integer buffer scales) and key repeat, gives assistive
 //! technology the accessibility tree (AccessKit's Unix adapter), and follows the desktop's light or dark preference
-//! (from the XDG desktop portal).
+//! (from the XDG desktop portal). It also follows the desktop's icon theme (the portal's `org.gnome.desktop.interface`
+//! `icon-theme` setting): its symbolic icons are drawn in place of the theme's, which remain for any icon it lacks
+//! (see [`IconProvider`](silica_gui::IconProvider)).
 //!
 //! Windows have server-side decorations when the compositor offers them, and draw their own otherwise (GNOME): a frame
 //! and a [`TitleBar`](silica_gui::TitleBar) from the theme, which move, maximize and resize the window. Set
@@ -71,6 +73,7 @@ mod drag;
 mod file_chooser;
 mod gpu;
 mod handlers;
+mod icon_theme;
 mod input;
 mod portal;
 mod protocols;

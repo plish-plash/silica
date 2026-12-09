@@ -239,6 +239,8 @@ visuals:
 
 Since the role set is checked against the theme with its extensions, every icon an app uses has a fallback, whatever the host provides. A theme can't opt out of the user's icon theme: its icons are the fallback, and a complete icon set belongs in an icon theme. Looking each name up in every source first means an app's `myapp-frobnicate` is found before an icon theme's `myapp`, which would be the app's full-color launcher icon.
 
+`silica-wayland` reads the icon theme from the XDG desktop portal's settings (`org.gnome.desktop.interface` `icon-theme`, which the GNOME and GTK portal backends give), and follows it when it changes; without the setting, or if that theme isn't installed, it provides no icons. It looks icons up with the `icon` crate, which follows the theme's inheritance down to `hicolor`, at the next whole scale above a fractional one. Icons are drawn as templates, so it takes only symbolic ones: `name-symbolic`, then `name` if it is drawn in one color (`IconImage::is_one_color`), as many themes' small action icons are, so that a full-color icon never becomes a silhouette.
+
 **Where themes come from.**
 
 - **Built-in.** `silica-theme` embeds a light and a dark theme with `include_bytes!`. They need no files and are always available.
@@ -251,7 +253,7 @@ Since the role set is checked against the theme with its extensions, every icon 
 
 The host enables system fonts by creating a `SystemFonts` and loading its themes with it (`Theme::load_with`, `Themes::built_in_with`). `SystemFonts` asks the platform's font service (fontconfig, DirectWrite or Core Text, through the `fontique` crate) rather than reading every installed font, and loads only what is needed: the faces of the families a theme names, at the weights its font roles use, and, for characters no loaded font has, the system's fallback font for their script and the user's locale. Fallback happens while text is shaped: parley asks fontique for a fallback font for each run of characters that the text's families lack, and fontique reads a font's file only when a run needs it.
 
-> **Current state:** color, font, metric, surface and visual roles, with fallback along the name and derived states; the theme file format is documented in the docs of `silica_theme::Theme` ([source](silica-theme/src/format.md)). Focus is drawn by the `focus` visuals over the focused widget, rather than as a state of each visual. Extensions are `silica_theme::Extension`, applied with `Theme::extend`; surfaces and visuals in an extension can only name other roles, since an extension can't add to the atlas. Role sets are `RoleSet` constants, checked by `Themes::with_roles` before the app starts and by `Gui::set_theme` and `Gui::set_roles`. Icons are as described, with `IconProvider` in `silica-gui`. Not yet: system themes, the desktop's configured UI font, and the icons of the user's icon theme in `silica-wayland` (Phase 8). Built-in roles are checked when a theme loads. An app that doesn't declare a role set still draws nothing, with a warning, for a role the theme lacks.
+> **Current state:** color, font, metric, surface and visual roles, with fallback along the name and derived states; the theme file format is documented in the docs of `silica_theme::Theme` ([source](silica-theme/src/format.md)). Focus is drawn by the `focus` visuals over the focused widget, rather than as a state of each visual. Extensions are `silica_theme::Extension`, applied with `Theme::extend`; surfaces and visuals in an extension can only name other roles, since an extension can't add to the atlas. Role sets are `RoleSet` constants, checked by `Themes::with_roles` before the app starts and by `Gui::set_theme` and `Gui::set_roles`. Icons are as described, with `IconProvider` in `silica-gui` and the desktop's icons in `silica-wayland`. Not yet: system themes, and the desktop's configured UI font (Phase 8). Built-in roles are checked when a theme loads. An app that doesn't declare a role set still draws nothing, with a warning, for a role the theme lacks.
 
 ### Embedding
 Silica can run inside a host that owns the window, such as a game engine. The responsibilities are split as follows.
@@ -278,7 +280,7 @@ Silica can run inside a host that owns the window, such as a game engine. The re
 
 The contract is documented in the `silica_gui` crate docs (Embedding). Both desktop backends are hosts that follow it, and so is the `embed` example in `silica-winit`, with its own winit loop, device and wgpu scene under a GUI overlay, so the contract is tested without the game.
 
-> **Current state:** the `system` feature covers only system fonts; system themes and desktop preferences come in Phase 8.
+> **Current state:** the `system` feature covers only system fonts; system themes and desktop preferences come in Phase 8. `silica-wayland`, which isn't bound by this, follows the desktop's light or dark preference and icon theme.
 
 ### Desktop backends
 Desktop apps are written against `silica-app` and run on one of two backends, which they pick when they start.

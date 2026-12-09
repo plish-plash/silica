@@ -18,8 +18,8 @@ use calloop::{
 use silica_app::{App, AppContext, Backend, Capabilities, MessageSender, WindowId, WindowOptions};
 use silica_gui::{
     DialogId, DialogRequest, DialogResponse, EventExecutor, FileDialogId, FileDialogRequest, Gui, HostCapabilities,
-    HostRequest, Image, InputPurpose, KeyInput, Limit, NodeId, PhysicalSizeLimit, PopupEvent, PopupPlacement,
-    PopupSide, Themes, Variant, WindowRequest,
+    HostRequest, IconProvider, Image, InputPurpose, KeyInput, Limit, NodeId, PhysicalSizeLimit, PopupEvent,
+    PopupPlacement, PopupSide, Themes, Variant, WindowRequest,
 };
 use smithay_client_toolkit::{
     activation::{ActivationState, RequestData},
@@ -71,8 +71,16 @@ pub(crate) enum Internal {
     Action(WindowId, ActionRequest),
     /// The desktop's light or dark preference changed.
     Variant(Variant),
+    /// The desktop's icon theme changed: its name, or `None` for no icon theme.
+    IconTheme(Option<String>),
     /// What the user chose in a window's file dialog: nothing if they cancelled.
     FileDialog(WindowId, FileDialogId, Vec<std::path::PathBuf>),
+}
+
+/// The icons of the desktop's icon theme `name`, or `None` without one, or if it isn't installed.
+fn system_icons(name: Option<&str>) -> Option<Rc<dyn IconProvider>> {
+    let icons = crate::icon_theme::SystemIcons::new(name?)?;
+    Some(Rc::new(icons))
 }
 
 /// What a [`ShellApp`](crate::ShellApp) adds to an [`App`]: the callbacks for outputs, closed shell surfaces and the
@@ -140,6 +148,9 @@ pub struct Wayland<A: App> {
     pub(crate) gpu: GpuContext,
     themes: Themes,
     pub(crate) variant: Variant,
+    /// The icons of the desktop's icon theme, which every GUI draws before its theme's: `None` if the desktop has no
+    /// icon theme, or it isn't installed.
+    icons: Option<Rc<dyn IconProvider>>,
     /// The open windows, in the order they opened.
     pub(crate) windows: Vec<AppWindow>,
     next_id: u64,
@@ -215,7 +226,7 @@ pub(crate) fn run<A: App>(themes: Themes, app: A, hooks: Hooks<A>) {
             }
         })
         .expect("failed to add the internal channel");
-    let variant = crate::portal::follow_color_scheme(internal.clone());
+    let settings = crate::portal::follow_settings(internal.clone());
 
     let sender = Mutex::new(sender);
     let selections = Rc::new(RefCell::new(Selections::new(
@@ -241,7 +252,8 @@ pub(crate) fn run<A: App>(themes: Themes, app: A, hooks: Hooks<A>) {
         protocols: Protocols::bind(&globals, &qh),
         gpu: GpuContext::new(&conn),
         themes,
-        variant,
+        variant: settings.variant,
+        icons: system_icons(settings.icon_theme.as_deref()),
         windows: Vec::new(),
         next_id: 1,
         sender: MessageSender::new(move |message| {
@@ -500,6 +512,12 @@ impl<A: App> Runtime<A> {
                     }
                 }
             }
+            Internal::IconTheme(name) => {
+                self.state.icons = system_icons(name.as_deref());
+                for window in &mut self.state.windows {
+                    window.gui.set_icon_provider(self.state.icons.clone());
+                }
+            }
         }
     }
 
@@ -673,12 +691,13 @@ impl<A: App> Wayland<A> {
         self.next_id += 1;
         id
     }
-    /// A GUI with the current theme and the system clipboard, whose root `build` builds.
+    /// A GUI with the current theme, the desktop's icons and the system clipboard, whose root `build` builds.
     fn new_gui(&self, build: impl FnOnce(&mut Gui) -> NodeId, popup_surfaces: bool) -> Gui {
         let mut gui = Gui::new(self.themes.get(self.variant).clone());
         gui.set_roles(self.themes.roles())
             .expect("`Themes::with_roles` checked that every theme has the roles");
         gui.set_clipboard(Box::new(WaylandClipboard(self.selections.clone())));
+        gui.set_icon_provider(self.icons.clone());
         gui.set_host_capabilities(HostCapabilities {
             popup_surfaces,
             dialog_windows: true,

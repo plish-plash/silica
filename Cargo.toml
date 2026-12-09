@@ -38,6 +38,8 @@ icu_provider = { version = "2.4", default-features = false }
 # The version parley uses. silica-theme enables its system backends (fontconfig, DirectWrite, CoreText) only with
 # its `system` feature.
 fontique = { version = "0.14", default-features = false }
+# silica-wayland finds the icons of the user's freedesktop icon theme with it.
+icon = { version = "0.2", default-features = false }
 log = "0.4"
 # Text layout and editing. Its `system` feature (system fonts) is only enabled by silica-theme's.
 parley = { version = "0.14", default-features = false }
@@ -67,8 +69,8 @@ wayland-client = "0.31"
 wayland-protocols = "0.32"
 wgpu = "31.0"
 winit = "0.30"
-# silica-wayland reads the desktop's light or dark preference from the XDG desktop portal with it, as accesskit_unix
-# talks to assistive technology.
+# silica-wayland reads the desktop's light or dark preference and icon theme from the XDG desktop portal with it, as
+# accesskit_unix talks to assistive technology.
 zbus = { version = "5.19", default-features = false }
 # Rasterizes glyph outlines.
 zeno = { version = "0.3", default-features = false }

@@ -121,6 +121,54 @@ impl IconImage {
     }
 }
 
+impl IconImage {
+    /// Whether the icon is drawn in one color: every pixel it covers by more than half has the same color, give or take
+    /// a little. Drawn as a template, such an icon loses nothing, so a provider of icons that may be in full color,
+    /// such as the icons of an icon theme without `-symbolic` in their names, uses this to skip the others, which would
+    /// become silhouettes. An SVG is drawn at twice its size to check.
+    pub fn is_one_color(&self) -> bool {
+        /// How far each channel may be from the first pixel's, out of 255.
+        const TOLERANCE: u8 = 24;
+        let pixmap = match &*self.source {
+            Source::Svg(tree) => {
+                let size = tree.size();
+                let (width, height) = ((size.width() * 2.0).ceil() as u32, (size.height() * 2.0).ceil() as u32);
+                let Some(mut pixmap) = tiny_skia::Pixmap::new(width, height) else {
+                    return true;
+                };
+                resvg::render(tree, tiny_skia::Transform::from_scale(2.0, 2.0), &mut pixmap.as_mut());
+                pixmap
+            }
+            Source::Bitmap(image) => {
+                let Some(mut pixmap) = tiny_skia::Pixmap::new(image.width() as u32, image.height() as u32) else {
+                    return true;
+                };
+                for (pixel, color) in pixmap.pixels_mut().iter_mut().zip(image.color_data()) {
+                    *pixel = tiny_skia::ColorU8::from_rgba(color.r, color.g, color.b, color.a).premultiply();
+                }
+                pixmap
+            }
+        };
+        let mut covered = pixmap
+            .pixels()
+            .iter()
+            .filter(|pixel| pixel.alpha() > 128)
+            .map(|pixel| pixel.demultiply());
+        let Some(first) = covered.next() else {
+            return true;
+        };
+        covered.all(|color| {
+            [
+                (color.red(), first.red()),
+                (color.green(), first.green()),
+                (color.blue(), first.blue()),
+            ]
+            .into_iter()
+            .all(|(a, b)| a.abs_diff(b) <= TOLERANCE)
+        })
+    }
+}
+
 impl PartialEq for IconImage {
     fn eq(&self, other: &Self) -> bool {
         self.id == other.id
@@ -141,12 +189,13 @@ impl fmt::Debug for IconImage {
 mod tests {
     use super::*;
 
-    const SQUARE: &[u8] =
-        br#"<svg width="16" height="8" xmlns="http://www.w3.org/2000/svg"><rect width="16" height="8" fill="red"/></svg>"#;
+    /// A red rectangle twice as wide as it is tall.
+    const WIDE: &[u8] = br#"<svg width="16" height="8" xmlns="http://www.w3.org/2000/svg">
+        <rect width="16" height="8" fill="red"/></svg>"#;
 
     #[test]
     fn rasterized_as_coverage_and_centered() {
-        let icon = IconImage::from_svg(SQUARE).unwrap();
+        let icon = IconImage::from_svg(WIDE).unwrap();
         let image = icon.rasterize(32).unwrap();
         assert_eq!((image.width(), image.height()), (32, 32));
         let pixel = |x: usize, y: usize| image.color_data()[y * 32 + x];
@@ -178,10 +227,32 @@ mod tests {
     }
 
     #[test]
+    fn colors_are_counted() {
+        let svg = |body: &str| {
+            let svg = format!(r#"<svg width="16" height="16" xmlns="http://www.w3.org/2000/svg">{body}</svg>"#);
+            IconImage::from_svg(svg.as_bytes()).unwrap()
+        };
+        // Anti-aliased edges don't count as another color.
+        assert!(
+            svg(r##"<circle cx="8" cy="8" r="5" fill="#444"/><circle cx="3" cy="3" r="2" fill="#444"/>"##)
+                .is_one_color()
+        );
+        assert!(
+            !svg(r##"<rect width="8" height="16" fill="#444"/><rect x="8" width="8" height="16" fill="#4285f4"/>"##)
+                .is_one_color()
+        );
+        // Classes recolor a symbolic icon, which is one color however its style sheet colors it.
+        let styled = r##"<style>.ColorScheme-Text { color:#444444; }</style>
+            <path style="fill:currentColor" class="ColorScheme-Text" d="M2,2 H14 V14 H2 Z"/>"##;
+        assert!(svg(styled).is_one_color());
+        assert!(svg("").is_one_color());
+    }
+
+    #[test]
     fn invalid_svgs_are_errors() {
         assert!(IconImage::from_svg(b"not an svg").is_err());
-        let a = IconImage::from_svg(SQUARE).unwrap();
-        assert_ne!(a, IconImage::from_svg(SQUARE).unwrap());
+        let a = IconImage::from_svg(WIDE).unwrap();
+        assert_ne!(a, IconImage::from_svg(WIDE).unwrap());
         assert_eq!(a, a.clone());
     }
 }

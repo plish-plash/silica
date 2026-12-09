@@ -14,6 +14,7 @@ accesskit.workspace = true
 accesskit_unix = { workspace = true, features = ["async-io"] }
 calloop.workspace = true
 euclid.workspace = true
+icon.workspace = true
 log.workspace = true
 percent-encoding.workspace = true
 pollster.workspace = true

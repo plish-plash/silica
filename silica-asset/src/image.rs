@@ -28,14 +28,11 @@ impl Image {
     /// Decodes a PNG.
     ///
     /// Every color type is accepted. Greyscale, RGB and paletted images are given an alpha channel (opaque unless the
-    /// image has transparency), and grayscale is expanded to RGBA. Bit depths below 8 are expanded to 8.
-    ///
-    /// # Panics
-    ///
-    /// Panics if the image has 16 bits per channel.
+    /// image has transparency), and grayscale is expanded to RGBA. Bit depths below 8 are expanded to 8, and 16 bits
+    /// per channel are reduced to 8.
     pub fn read<R: BufRead + Seek>(reader: R) -> Result<Self, DecodingError> {
         let mut decoder = Decoder::new(reader);
-        decoder.set_transformations(Transformations::ALPHA);
+        decoder.set_transformations(Transformations::ALPHA | Transformations::STRIP_16);
         let mut image_reader = decoder.read_info()?;
         let mut data = vec![0; image_reader.output_buffer_size().unwrap()];
         let info = image_reader.next_frame(&mut data)?;
