@@ -234,12 +234,22 @@ impl<A: App> WindowHandler for Runtime<A> {
             return;
         };
         window.sized_by_compositor = width.is_some() && height.is_some();
+        let requested = window.default_size;
         window.apply_toplevel_state(&configure, &self.state.gpu);
         let default = window.default_size;
-        let size = (
+        let mut size = (
             width.map_or(default.0, |width| width.get()),
             height.map_or(default.1, |height| height.get()),
         );
+        // A compositor may give a floating window the size it asked for, which is too small once this configure has
+        // added a frame (the first one usually asks for client-side decorations). The window then takes the size it
+        // asks for now, with its new size limits in the same commit, rather than drawing a clipped frame and growing
+        // on the next configure.
+        let state = window.toplevel_state;
+        let floating = !(state.maximized || state.fullscreen || state.tiled);
+        if floating && size == requested {
+            size = default;
+        }
         self.configured(wl_surface, size);
     }
 }
