@@ -302,6 +302,7 @@ impl Press {
 struct Dispatch<'a> {
     nodes: &'a mut SlotMap<NodeId, Node>,
     theme: &'a Theme,
+    parents: &'a SecondaryMap<NodeId, NodeId>,
     children: &'a SecondaryMap<NodeId, Vec<NodeId>>,
     surfaces: &'a SecondaryMap<NodeId, SurfaceRole>,
     /// The nodes disabled themselves, whose subtrees don't take input.
@@ -408,10 +409,10 @@ impl Dispatch<'_> {
     }
     /// Offers a wheel event to the hit node and then its ancestors, until one scrolls, skipping disabled ones.
     /// Returns whether one did.
-    fn wheel(&mut self, parents: &SecondaryMap<NodeId, NodeId>, delta: WheelDelta) -> bool {
+    fn wheel(&mut self, delta: WheelDelta) -> bool {
         let mut next = self.hit;
         while let Some(id) = next {
-            if !Gui::disabled_in(self.disabled, parents, id)
+            if !Gui::disabled_in(self.disabled, self.parents, id)
                 && let Some(node) = self.nodes.get_mut(id)
                 && let Some(widget) = node.widget.as_mut()
             {
@@ -428,10 +429,105 @@ impl Dispatch<'_> {
                     return true;
                 }
             }
-            next = parents.get(id).copied();
+            next = self.parents.get(id).copied();
         }
         false
     }
+    /// Routes the event to the widget that captured the pointer, which then has seen it, and blocks it for everything
+    /// else.
+    fn captured(&mut self, id: NodeId, region: ScrollRegion) {
+        self.input.captured = true;
+        // Only enabled widgets capture the pointer, and disabling a widget releases it.
+        self.node(id, region, false);
+        self.input.captured = false;
+        self.input.blocked = true;
+        self.skip.push(id);
+    }
+    /// Routes the event to the focused node and then its ancestors (`chain`, nearest first), until one consumes it.
+    /// They have then seen it.
+    fn focus_chain(&mut self, chain: &[NodeId], region: ScrollRegion) {
+        for (index, id) in chain.iter().enumerate() {
+            if self.input.blocked {
+                break;
+            }
+            self.input.focused = index == 0;
+            self.input.focus_within = true;
+            // The focused widget and its ancestors are enabled: disabling one takes the focus away.
+            self.node(*id, region, false);
+            self.input.focused = false;
+            self.input.focus_within = false;
+            self.skip.push(*id);
+        }
+    }
+    /// Routes the event through the popups, topmost first, then the root's tree. Everything below a modal popup sees
+    /// it blocked.
+    fn popups_and_root(&mut self, popups: &[RoutedPopup], root: NodeId, root_region: ScrollRegion) {
+        for popup in popups {
+            if !popup.skipped {
+                self.tree(popup.node, popup.region, false);
+            }
+            if popup.modal {
+                self.input.blocked = true;
+            }
+        }
+        self.tree(root, root_region, false);
+    }
+}
+
+/// A popup an event is routed through.
+struct RoutedPopup {
+    node: NodeId,
+    /// The region it is seen through.
+    region: ScrollRegion,
+    /// Whether the event skips it: it is waiting for a surface, or takes no input, as a tooltip.
+    skipped: bool,
+    /// Whether it is the topmost modal popup, below which everything sees the event blocked.
+    modal: bool,
+}
+
+/// What a key does if neither the focused widget nor its ancestors use it.
+#[derive(Clone, Copy)]
+enum KeyAction {
+    /// Tab or Shift+Tab: move the focus forward or back.
+    MoveFocus { forward: bool },
+    /// A command's shortcut: run it.
+    RunCommand(CommandId),
+    /// The Menu key or Shift+F10: open `owner`'s context menu, below the `focused` widget.
+    OpenContextMenu { owner: NodeId, focused: NodeId },
+}
+
+/// Where one event goes, worked out before anything sees it.
+struct Route {
+    root: NodeId,
+    root_region: ScrollRegion,
+    /// The popups, topmost first.
+    popups: Vec<RoutedPopup>,
+    /// Whether a modal popup is open: it sees every event first, and commands and context menus don't run.
+    modal: bool,
+    /// The widget that captured the pointer, with its region, for a pointer event.
+    captured: Option<(NodeId, ScrollRegion)>,
+    /// The focused node and its ancestors, nearest first, which see a key or text event first. Empty for a pointer
+    /// event, and while a modal popup is open with the focus outside it.
+    focus_chain: Vec<NodeId>,
+    /// The focused node and its ancestors, whatever the event, for [`InputContext::focus_within`].
+    focus_within: Vec<NodeId>,
+    /// Whether the event is typing in a widget that takes text: then it doesn't reach shortcuts or the tree.
+    typing: bool,
+    /// What the event does if it is a key the focus chain doesn't use.
+    key_action: Option<KeyAction>,
+}
+
+/// What routing an event through the tree did.
+struct Dispatched {
+    executor: EventExecutor,
+    /// The topmost node that consumed the event.
+    hit: Option<NodeId>,
+    /// The cursor the hit node chose.
+    cursor: Option<CursorIcon>,
+    /// Whether something consumed the event.
+    handled: bool,
+    /// The focus moves forward (`true`) or back, for Tab and Shift+Tab.
+    move_focus: Option<bool>,
 }
 
 impl Gui {
@@ -585,14 +681,7 @@ impl Gui {
         surface: Option<NodeId>,
         event: InputEvent<K, M>,
     ) -> (EventExecutor, Option<InputEvent<K, M>>) {
-        // While a file dialog is shown, the GUI ignores input, but for what ends what was going on: the pointer
-        // leaving, a button's release and the modifiers.
-        let ends = match &event {
-            InputEvent::MouseOut | InputEvent::ModifiersChanged(_) => true,
-            InputEvent::MouseButton(button) => !button.is_pressed(),
-            _ => false,
-        };
-        if self.file_dialog_shown() && !ends {
+        if self.ignores_input(&event) {
             return (EventExecutor::new(), None);
         }
         let Some(kind) = self.input_kind(surface, &event) else {
@@ -602,47 +691,136 @@ impl Gui {
         if self.dragging_inside() {
             return (self.drag_input(&kind), None);
         }
-        let base_region = self.base_region(self.root);
+        let route = self.route(&kind);
+        let Dispatched {
+            mut executor,
+            hit,
+            cursor,
+            mut handled,
+            move_focus,
+        } = self.dispatch(&kind, &route);
+        let captured = route.captured.is_some();
+        if kind.is_pointer() {
+            self.cursor = cursor.unwrap_or_default();
+        }
+        if !route.modal && !captured {
+            handled |= self.open_context_menu_on_press(&kind, hit, &mut executor);
+        }
+        self.update_capture(&kind, hit, captured);
+        if let Some(forward) = move_focus {
+            self.move_focus(forward);
+        }
+        // A modal popup consumes everything.
+        handled |= route.modal;
+        self.update_tooltip(&kind, hit, captured);
+        executor.current = None;
+        executor.take_events(&mut self.deferred);
+        executor.apply_requests(self);
+        let unhandled_event = if handled { None } else { Some(event) };
+        (executor, unhandled_event)
+    }
+    /// Whether the GUI ignores `event` because a file dialog is shown. It still sees what ends what was going on: the
+    /// pointer leaving, a button's release and the modifiers.
+    fn ignores_input<K: KeyboardEvent, M: MouseButtonEvent>(&self, event: &InputEvent<K, M>) -> bool {
+        let ends = match event {
+            InputEvent::MouseOut | InputEvent::ModifiersChanged(_) => true,
+            InputEvent::MouseButton(button) => !button.is_pressed(),
+            _ => false,
+        };
+        self.file_dialog_shown() && !ends
+    }
+    /// Works out where `kind` goes: through which popups, to which captured widget, along which focus chain, and what
+    /// it does as a key if nothing uses it.
+    fn route(&self, kind: &InputKind) -> Route {
         let modal = self.popups.iter().rposition(|popup| popup.modal);
-        // The popups, topmost first, each with the region it is seen through, whether it is waiting for a surface or
-        // takes no input, as a tooltip (and so isn't routed to), and whether it is the topmost modal one.
-        let popups: Vec<_> = (0..self.popups.len())
+        let popups = (0..self.popups.len())
             .rev()
             .map(|index| {
                 let popup = &self.popups[index];
-                (
-                    popup.node,
-                    self.base_region(popup.node),
-                    popup.state == PopupState::Pending || !self.popup_takes_input(popup.node),
-                    Some(index) == modal,
-                )
+                RoutedPopup {
+                    node: popup.node,
+                    region: self.base_region(popup.node),
+                    skipped: popup.state == PopupState::Pending || !self.popup_takes_input(popup.node),
+                    modal: Some(index) == modal,
+                }
             })
             .collect();
-        let captured = self.captured.filter(|_| kind.is_pointer());
-        let captured_region = captured.map(|id| self.region_of(id));
-        // The focused node and its ancestors, for key and text events. While a modal popup is open, only if the focus
-        // is inside it.
+        let captured = self
+            .captured
+            .filter(|_| kind.is_pointer())
+            .map(|id| (id, self.region_of(id)));
+        // While a modal popup is open, key and text events go to the focus only if it is inside the popup.
         let focus_within = self.focus_ancestors();
-        let mut focus_chain = Vec::new();
-        if !kind.is_pointer()
-            && let Some(focused) = self.focused.filter(|id| self.is_shown(*id))
-            && modal.is_none_or(|index| self.is_inside(focused, self.popups[index].node))
-        {
-            focus_chain = focus_within.clone();
+        let focus_chain = match self.focused.filter(|id| self.is_shown(*id)) {
+            Some(focused)
+                if !kind.is_pointer() && modal.is_none_or(|index| self.is_inside(focused, self.popups[index].node)) =>
+            {
+                focus_within.clone()
+            }
+            _ => Vec::new(),
+        };
+        // While a widget that takes text has the focus, keys without Ctrl, Alt or the logo key are typing, so they
+        // don't reach shortcuts. Enter isn't typing in a field that passes it on, so it reaches the default button.
+        let typing = match kind {
+            InputKind::Key(key) => {
+                let Modifiers { ctrl, alt, logo, .. } = key.modifiers;
+                !ctrl && !alt && !logo && key.key != Key::Enter && self.focused.is_some_and(|id| self.takes_text(id))
+            }
+            _ => false,
+        };
+        let key_action = match kind {
+            InputKind::Key(key) => self.key_action(key, typing, modal.is_some()),
+            _ => None,
+        };
+        Route {
+            root: self.root,
+            root_region: self.base_region(self.root),
+            popups,
+            modal: modal.is_some(),
+            captured,
+            focus_chain,
+            focus_within,
+            typing,
+            key_action,
         }
-        let focus_takes_text = self.focused.is_some_and(|id| self.takes_text(id));
-        // The focused widget, and the node whose context menu the Menu key would open for it.
-        let focus_context_menu = self
-            .focused
-            .and_then(|focused| Some((self.context_menu_owner(focused)?, focused)));
-        let mut dispatch = Dispatch {
+    }
+    /// What `key` does if the focused widget and its ancestors don't use it: Tab moves the focus, a command's shortcut
+    /// runs it, and the Menu key or Shift+F10 opens the context menu of the focused widget or its nearest ancestor with
+    /// one, below the widget. Shortcuts and context menus don't work while `typing`, or under a `modal` popup, since
+    /// commands belong to the window under it.
+    fn key_action(&self, key: &KeyInput, typing: bool, modal: bool) -> Option<KeyAction> {
+        if key.pressed && key.key == Key::Tab && (key.modifiers == Modifiers::NONE || key.modifiers == Modifiers::SHIFT)
+        {
+            return Some(KeyAction::MoveFocus {
+                forward: key.modifiers == Modifiers::NONE,
+            });
+        }
+        if typing || modal {
+            return None;
+        }
+        if let Some(command) = command::command_for_key(&self.commands, key) {
+            return Some(KeyAction::RunCommand(command));
+        }
+        let menu_key = key.key == Key::ContextMenu && key.modifiers == Modifiers::NONE
+            || key.key == Key::F10 && key.modifiers == Modifiers::SHIFT;
+        if key.pressed && !key.repeat && menu_key {
+            let focused = self.focused?;
+            let owner = self.context_menu_owner(focused)?;
+            return Some(KeyAction::OpenContextMenu { owner, focused });
+        }
+        None
+    }
+    /// A dispatch of `event` through the tree, as nothing has seen it yet.
+    fn dispatcher(&mut self, event: InputKind, focus_within: Vec<NodeId>) -> Dispatch<'_> {
+        Dispatch {
             nodes: &mut self.nodes,
             theme: &self.theme,
+            parents: &self.parents,
             children: &self.children,
             surfaces: &self.tables.surfaces,
             disabled: &self.tables.disabled,
             input: GuiInput {
-                event: kind.clone(),
+                event,
                 pointer: self.pointer,
                 blocked: false,
                 captured: false,
@@ -655,122 +833,76 @@ impl Gui {
             skip: Vec::new(),
             hit: None,
             cursor: None,
-        };
-        if let (Some(id), Some(region)) = (captured, captured_region) {
-            dispatch.input.captured = true;
-            // Only enabled widgets capture the pointer, and disabling a widget releases it.
-            dispatch.node(id, region, false);
-            dispatch.input.captured = false;
-            dispatch.input.blocked = true;
-            dispatch.skip.push(id);
         }
-        for (index, id) in focus_chain.iter().enumerate() {
-            if dispatch.input.blocked {
-                break;
-            }
-            dispatch.input.focused = index == 0;
-            dispatch.input.focus_within = true;
-            // The focused widget and its ancestors are enabled: disabling one takes the focus away.
-            dispatch.node(*id, base_region, false);
-            dispatch.input.focused = false;
-            dispatch.input.focus_within = false;
-            dispatch.skip.push(*id);
+    }
+    /// Routes `kind` along `route`: to the captured widget, then the focus chain, then, if nothing used it, as a key
+    /// action, then through the popups and the tree, and last as a wheel event to what is under the pointer.
+    fn dispatch(&mut self, kind: &InputKind, route: &Route) -> Dispatched {
+        let mut dispatch = self.dispatcher(kind.clone(), route.focus_within.clone());
+        if let Some((id, region)) = route.captured {
+            dispatch.captured(id, region);
         }
+        dispatch.focus_chain(&route.focus_chain, route.root_region);
         let mut handled = dispatch.input.blocked;
         let mut move_focus = None;
-        if let InputKind::Key(key) = &kind
-            && !handled
-            && key.pressed
-            && key.key == Key::Tab
-            && (key.modifiers == Modifiers::NONE || key.modifiers == Modifiers::SHIFT)
-        {
-            move_focus = Some(key.modifiers == Modifiers::NONE);
-            dispatch.input.blocked = true;
-            handled = true;
-        }
-        // While a widget that takes text has the focus, keys without Ctrl, Alt or the logo key are typing, so they
-        // don't reach shortcuts.
-        // Enter isn't typing in a field that passes it on, so it reaches the default button.
-        let typing = matches!(&kind, InputKind::Key(key) if !key.modifiers.ctrl && !key.modifiers.alt && !key.modifiers.logo && key.key != Key::Enter)
-            && focus_takes_text;
-        // A command's shortcut runs it, unless a modal popup is open: commands belong to the window under it.
-        if let InputKind::Key(key) = &kind
-            && !handled
-            && !typing
-            && modal.is_none()
-            && let Some(command) = command::command_for_key(&self.commands, key)
-        {
-            dispatch.executor.queue_command(command);
-            dispatch.input.blocked = true;
-            handled = true;
-        }
-        // The Menu key or Shift+F10 opens the context menu of the focused widget or the nearest ancestor with one,
-        // below its current item.
-        if let InputKind::Key(key) = &kind
-            && !handled
-            && !typing
-            && modal.is_none()
-            && key.pressed
-            && !key.repeat
-            && (key.key == Key::ContextMenu && key.modifiers == Modifiers::NONE
-                || key.key == Key::F10 && key.modifiers == Modifiers::SHIFT)
-            && let Some((owner, focused)) = focus_context_menu
-        {
-            dispatch
-                .executor
-                .queue_context_menu(owner, ContextMenuAt::Node(focused));
-            dispatch.input.blocked = true;
-            handled = true;
-        }
-        if !kind.is_text() && !typing {
-            for (node, region, pending, is_modal) in popups {
-                if !pending {
-                    dispatch.tree(node, region, false);
-                }
-                if is_modal {
-                    dispatch.input.blocked = true;
-                }
+        if !handled && let Some(action) = route.key_action {
+            match action {
+                KeyAction::MoveFocus { forward } => move_focus = Some(forward),
+                KeyAction::RunCommand(command) => dispatch.executor.queue_command(command),
+                KeyAction::OpenContextMenu { owner, focused } => dispatch
+                    .executor
+                    .queue_context_menu(owner, ContextMenuAt::Node(focused)),
             }
-            dispatch.tree(self.root, base_region, false);
+            dispatch.input.blocked = true;
+            handled = true;
+        }
+        if !kind.is_text() && !route.typing {
+            dispatch.popups_and_root(&route.popups, route.root, route.root_region);
             handled = dispatch.input.blocked;
             if let InputKind::Wheel(delta) = kind
-                && captured.is_none()
+                && route.captured.is_none()
             {
                 // The wheel scrolls something under the pointer, so it is consumed even if nothing scrolls.
-                dispatch.wheel(&self.parents, delta);
+                dispatch.wheel(*delta);
             }
         }
-        let Dispatch {
-            mut executor,
-            hit,
-            cursor,
-            ..
-        } = dispatch;
-
-        if kind.is_pointer() {
-            self.cursor = cursor.unwrap_or_default();
+        Dispatched {
+            executor: dispatch.executor,
+            hit: dispatch.hit,
+            cursor: dispatch.cursor,
+            handled,
+            move_focus,
         }
-        // A press of the secondary button opens the context menu of what it hit, or its nearest ancestor with one, at
-        // the pointer, after the widgets' own events for the press (a list selects the row first).
-        if matches!(
+    }
+    /// For a press of the secondary button, opens the context menu of what it `hit`, or its nearest ancestor with one,
+    /// at the pointer, after the widgets' own events for the press (a list selects the row first). Returns whether it
+    /// did.
+    fn open_context_menu_on_press(&self, kind: &InputKind, hit: Option<NodeId>, executor: &mut EventExecutor) -> bool {
+        let secondary_press = matches!(
             kind,
             InputKind::PointerDown {
                 button: PointerButton::Secondary,
                 ..
             }
-        ) && modal.is_none()
-            && captured.is_none()
-            && let Some(owner) = hit.and_then(|id| self.context_menu_owner(id))
-        {
-            let surface = self.pointer_surface;
-            let point = self.pointer - self.surface_origin(surface);
-            let at = ContextMenuAt::Rect(surface, PhysicalRect::new(point, PhysicalSize::new(1, 1)));
-            executor.queue_context_menu(owner, at);
-            handled = true;
-        }
-        if captured.is_some() && kind.is_primary_up() {
+        );
+        let Some(owner) = hit
+            .filter(|_| secondary_press)
+            .and_then(|id| self.context_menu_owner(id))
+        else {
+            return false;
+        };
+        let surface = self.pointer_surface;
+        let point = self.pointer - self.surface_origin(surface);
+        let at = ContextMenuAt::Rect(surface, PhysicalRect::new(point, PhysicalSize::new(1, 1)));
+        executor.queue_context_menu(owner, at);
+        true
+    }
+    /// Releases the pointer when the primary button is released, or, when it is pressed, gives the capture to the
+    /// widget it `hit` and the focus to it if it is focusable.
+    fn update_capture(&mut self, kind: &InputKind, hit: Option<NodeId>, captured: bool) {
+        if captured && kind.is_primary_up() {
             self.captured = None;
-        } else if captured.is_none() && kind.is_primary_down() {
+        } else if !captured && kind.is_primary_down() {
             // The hit node consumed the press. A container without a widget doesn't capture, nor does a disabled
             // widget.
             self.captured = hit.filter(|id| self.nodes[*id].widget.is_some() && self.enabled(*id));
@@ -778,18 +910,6 @@ impl Gui {
             let focused = hit.filter(|id| self.is_focusable(*id)).or(self.focused);
             self.set_focus_state(focused, false);
         }
-        if let Some(forward) = move_focus {
-            self.move_focus(forward);
-        }
-        if modal.is_some() {
-            handled = true;
-        }
-        self.update_tooltip(&kind, hit, captured.is_some());
-        executor.current = None;
-        executor.take_events(&mut self.deferred);
-        executor.apply_requests(self);
-        let unhandled_event = if handled { None } else { Some(event) };
-        (executor, unhandled_event)
     }
 
     /// Clears the hover state of every widget, as if the pointer had left them, when a drag starts or ends.
@@ -798,35 +918,17 @@ impl Gui {
             .popups
             .iter()
             .rev()
-            .filter(|popup| popup.state != PopupState::Pending)
-            .map(|popup| (popup.node, self.base_region(popup.node)))
+            .map(|popup| RoutedPopup {
+                node: popup.node,
+                region: self.base_region(popup.node),
+                skipped: popup.state == PopupState::Pending,
+                modal: false,
+            })
             .collect();
-        let base_region = self.base_region(self.root);
-        let mut dispatch = Dispatch {
-            nodes: &mut self.nodes,
-            theme: &self.theme,
-            children: &self.children,
-            surfaces: &self.tables.surfaces,
-            disabled: &self.tables.disabled,
-            input: GuiInput {
-                event: InputKind::PointerLeave,
-                pointer: self.pointer,
-                blocked: true,
-                captured: false,
-                focused: false,
-                focus_within: false,
-                modifiers: self.modifiers,
-            },
-            executor: EventExecutor::new(),
-            focus_within: Vec::new(),
-            skip: Vec::new(),
-            hit: None,
-            cursor: None,
-        };
-        for (node, region) in popups {
-            dispatch.tree(node, region, false);
-        }
-        dispatch.tree(self.root, base_region, false);
+        let (root, root_region) = (self.root, self.base_region(self.root));
+        let mut dispatch = self.dispatcher(InputKind::PointerLeave, Vec::new());
+        dispatch.input.blocked = true;
+        dispatch.popups_and_root(&popups, root, root_region);
         let mut executor = dispatch.executor;
         executor.current = None;
         self.deferred.take_events(&mut executor);
