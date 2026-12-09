@@ -180,6 +180,9 @@ impl Gui {
         }
         let mut access = AccessNode::new(Role::GenericContainer);
         access.set_bounds(access_rect(node.area.content_rect.translate(region.offset)));
+        if let Some(tooltip) = self.tooltips.get(id) {
+            access.set_description(tooltip.as_str());
+        }
         if let Some(name) = self.names.get(id) {
             access.set_label(name.as_str());
         }

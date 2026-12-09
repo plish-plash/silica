@@ -407,7 +407,8 @@ impl ButtonBuilder<CommandButton> {
     }
     /// Creates the push button, which runs its command each time it is activated. It shows the command's name, with
     /// its icon before it if it has one, is drawn in the color of the command's role, if it has one, is enabled and
-    /// disabled with the command, and tells assistive technology the command's shortcut. It is a push button like any
+    /// disabled with the command, and tells assistive technology the command's shortcut. Its tooltip, unless the
+    /// builder gave it one, is the command's name and shortcut, if it has a shortcut. It is a push button like any
     /// other, with the same handle.
     ///
     /// # Panics
@@ -417,7 +418,15 @@ impl ButtonBuilder<CommandButton> {
         let (command, name) = self.command_and_name(gui);
         self.icon = command.icon(gui);
         self.role = command.role(gui);
-        if self.icon_only && self.icon.is_some() {
+        let icon_only = self.icon_only && self.icon.is_some();
+        // A button that shows only an icon, or hides a shortcut, says what it does in a tooltip, unless the app gave
+        // it one: there is no menu bar to list the shortcuts.
+        let shortcut = command.shortcut(gui);
+        let tooltip = match shortcut {
+            Some(shortcut) => Some(format!("{name} ({shortcut})")),
+            None => icon_only.then(|| name.clone()),
+        };
+        if icon_only {
             self.name = Some(name);
             self.node = self.node.metric_style(MetricStyle::square(MetricRole::CONTROL_HEIGHT));
         } else {
@@ -425,6 +434,9 @@ impl ButtonBuilder<CommandButton> {
         }
         let widget = self.finish(gui, Button::new(ButtonEvent::Command(command), false));
         command.add_control(gui, widget);
+        if gui.tooltip(widget).is_none() {
+            gui.set_tooltip(widget, tooltip.as_deref());
+        }
         widget
     }
     /// Joins the button to its neighbors on the `joined` sides, drawn as [`VisualRole::BUTTON_SEGMENT`] like a

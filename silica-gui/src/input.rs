@@ -594,8 +594,8 @@ impl Gui {
         };
         let base_region = self.base_region(self.root);
         let modal = self.popups.iter().rposition(|popup| popup.modal);
-        // The popups, topmost first, each with the region it is seen through, whether it is waiting for a surface (and
-        // so isn't routed to), and whether it is the topmost modal one.
+        // The popups, topmost first, each with the region it is seen through, whether it is waiting for a surface or
+        // takes no input, as a tooltip (and so isn't routed to), and whether it is the topmost modal one.
         let popups: Vec<_> = (0..self.popups.len())
             .rev()
             .map(|index| {
@@ -603,7 +603,7 @@ impl Gui {
                 (
                     popup.node,
                     self.base_region(popup.node),
-                    popup.state == PopupState::Pending,
+                    popup.state == PopupState::Pending || !self.popup_takes_input(popup.node),
                     Some(index) == modal,
                 )
             })
@@ -774,6 +774,7 @@ impl Gui {
         if modal.is_some() {
             handled = true;
         }
+        self.update_tooltip(&kind, hit, captured.is_some());
         executor.current = None;
         executor.take_events(&mut self.deferred);
         executor.apply_requests(self);

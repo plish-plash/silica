@@ -100,6 +100,7 @@ impl Gui {
     /// Ids for the deleted nodes become stale: accessors return `None` for them and `WidgetId` methods do nothing.
     pub fn delete(&mut self, node: impl Into<NodeId>) {
         let node = node.into();
+        self.forget_tooltip_in(node);
         if let Some(parent) = self.parents.remove(node) {
             self.remove_child(parent, node);
         }
@@ -109,6 +110,7 @@ impl Gui {
         self.metric_styles.remove(node);
         self.names.remove(node);
         self.timers.remove(node);
+        self.tooltips.remove(node);
         self.context_menus.remove(node);
         self.disabled.remove(node);
         self.labelled_by.remove(node);
@@ -125,6 +127,7 @@ impl Gui {
                 self.metric_styles.remove(child);
                 self.names.remove(child);
                 self.timers.remove(child);
+                self.tooltips.remove(child);
                 self.context_menus.remove(child);
                 self.disabled.remove(child);
                 self.labelled_by.remove(child);

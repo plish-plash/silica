@@ -886,6 +886,12 @@ impl<A: App> Wayland<A> {
         if modal && let (Some(seat), Some(serial)) = (&self.seat, self.last_serial) {
             popup.xdg_popup().grab(seat, serial);
         }
+        // A popup that takes no input, a tooltip, lets the pointer through to the window below.
+        if !self.windows[index].gui.popup_takes_input(node)
+            && let Ok(region) = smithay_client_toolkit::compositor::Region::new(&self.compositor)
+        {
+            popup.wl_surface().set_input_region(Some(region.wl_region()));
+        }
         let scale = SurfaceScale::new(&self.protocols, &self.qh, popup.wl_surface(), false);
         popup.wl_surface().commit();
         let of_window = placement.parent.is_none();

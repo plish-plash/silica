@@ -24,6 +24,7 @@ mod splitter;
 mod text;
 mod timer;
 mod titlebar;
+mod tooltip;
 mod tree;
 
 use std::{cell::RefCell, rc::Rc};

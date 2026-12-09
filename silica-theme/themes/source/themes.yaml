@@ -28,6 +28,8 @@ atlas:
     panel_inset: { svg: panel_inset.svg, insets: [2, 1, 2, 1] }
     # A window's title bar, when silica draws it: flat, with a groove at the bottom. The insets are its border.
     titlebar: { svg: titlebar.svg, insets: [0, 0, 2, 0] }
+    # Tooltips: an outlined box, flat since it is only shown. The insets are its border.
+    flat_box: { svg: flat_box.svg, insets: 1 }
     # The square inner image of segments, where they join their neighbors, and pressed.
     button_inner: { svg: button_inner.svg, insets: 7 }
     button_inner_inset: { svg: button_inner_inset.svg, insets: 7 }
@@ -146,6 +148,9 @@ themes:
           image: panel
           colors: { fill: gray 0.95, border: gray 0.58, highlight: gray 1.0, shadow: gray 0.38 }
         popup: *light_panel
+        popup.tooltip:
+          image: flat_box
+          colors: { fill: gray 0.95, border: gray 0.58 }
         # The frame of a window that silica decorates: a panel around the title bar and the content.
         window: *light_panel
         titlebar:
@@ -328,6 +333,9 @@ themes:
           image: panel
           colors: { fill: gray 0.25, border: gray 0.62, highlight: gray 0.45, shadow: gray 0.12 }
         popup: *dark_panel
+        popup.tooltip:
+          image: flat_box
+          colors: { fill: gray 0.25, border: gray 0.62 }
         window: *dark_panel
         titlebar:
           image: titlebar

@@ -308,6 +308,9 @@ impl SurfaceRole {
     pub const PANEL: SurfaceRole = SurfaceRole("panel");
     /// Something shown above the rest of the window, such as a dropdown's menu.
     pub const POPUP: SurfaceRole = SurfaceRole("popup");
+    /// A tooltip: a short description of a widget, shown while the pointer rests on it. Optional: without it, a
+    /// tooltip is drawn as a [`POPUP`](Self::POPUP).
+    pub const POPUP_TOOLTIP: SurfaceRole = SurfaceRole("popup.tooltip");
     /// Where the user enters a value, such as a text field.
     pub const FIELD: SurfaceRole = SurfaceRole("field");
     /// The frame of a window, when silica draws its decorations because the desktop doesn't: around the title bar and

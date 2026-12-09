@@ -37,6 +37,12 @@ pub trait Builder: Sized {
         self.node_builder().enabled = enabled;
         self
     }
+    /// Gives the node a tooltip: a short description that shows below it once the pointer has rested on it. See
+    /// [`Gui::set_tooltip`].
+    fn tooltip(mut self, text: &str) -> Self {
+        self.node_builder().tooltip = Some(text.to_string());
+        self
+    }
     /// Appends the new node to `parent` when it is built.
     fn parent(mut self, parent: impl Into<NodeId>) -> Self {
         self.node_builder().parent = Some(parent.into());
@@ -77,6 +83,7 @@ pub struct NodeBuilder {
     metric_style: MetricStyle,
     surface: Option<SurfaceRole>,
     name: Option<String>,
+    tooltip: Option<String>,
     enabled: bool,
     parent: Option<NodeId>,
     children: Vec<NodeId>,
@@ -90,6 +97,7 @@ impl NodeBuilder {
             metric_style: MetricStyle::default(),
             surface: None,
             name: None,
+            tooltip: None,
             enabled: true,
             parent: None,
             children: Vec::new(),
@@ -146,6 +154,9 @@ impl NodeBuilder {
         }
         if let Some(name) = &self.name {
             gui.set_name(node, name);
+        }
+        if let Some(tooltip) = &self.tooltip {
+            gui.set_tooltip(node, Some(tooltip));
         }
         if !self.enabled {
             gui.set_enabled(node, false);

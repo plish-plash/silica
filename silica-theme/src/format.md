@@ -73,7 +73,7 @@ A theme must define these roles, or roles they fall back to. Apps can use roles 
 | `button.min_width` | The minimum width of a button. |
 | `button.padding` | Side offsets: the space around a button's or dropdown's label. |
 | `field.min_width` | The minimum width of a text field. |
-| `field.padding` | Side offsets: the space between a text field's border and its text. |
+| `field.padding` | Side offsets: the space between a text field's border and its text, and between a tooltip's border and its text. |
 | `caret.width` | The width of a text field's caret. |
 | `tab.gap` | The space between tabs. |
 | `segment.overlap` | Side offsets: the width of the edge of `button.segment`'s inner image on each side, usually its border, plus its shadow at the bottom. Each segment of a segmented control after the first is drawn over the one before it by that segment's right value in a row, or its bottom value in a column, so that the edges they share are drawn once. A pressed look must keep its border where the normal look's is, so that it lines up with its neighbors. |
@@ -95,6 +95,7 @@ All metrics except `button.padding`, `field.padding`, `segment.overlap`, `list.r
 |---|---|
 | `panel` | A group of related controls: the page of a tab view, the frame of a scroll area. |
 | `popup` | Something shown above the rest of the window: a dropdown's menu. |
+| `popup.tooltip` | Optional. A tooltip, around its text (with `field.padding` between them): a short description of a widget, shown while the pointer rests on it. Without it, `popup`. |
 | `field` | Where the user enters a value: text fields. |
 | `window` | The frame of a window, around its title bar and content, when silica draws the window's decorations because the desktop doesn't. |
 | `titlebar` | A window's title bar, when silica draws it, inside the `window` frame. Its border separates it from the content, such as a groove along the bottom. |

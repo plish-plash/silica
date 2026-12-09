@@ -264,6 +264,7 @@ impl Gui {
     }
     /// Shows `dialog`, which answers `on_response`.
     fn show_file_dialog(&mut self, dialog: FileDialog, on_response: EventFn<Vec<PathBuf>>) -> FileDialogId {
+        self.hide_tooltip();
         let id = self.file_dialogs.insert(on_response);
         if self.file_dialogs_shown_by_host {
             self.file_dialog_requests.push(FileDialogRequest { id, dialog });

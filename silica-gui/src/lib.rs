@@ -162,6 +162,7 @@ mod tests;
 mod text_layout;
 mod theme;
 mod timer;
+mod tooltip;
 mod tree;
 mod widget;
 mod window;
@@ -305,6 +306,10 @@ pub struct Gui {
     dialog_requests: Vec<DialogRequest>,
     /// In a dialog's own window, the user's answer, until the host takes it.
     dialog_response: Option<DialogResponse>,
+    /// Each node's tooltip.
+    tooltips: SecondaryMap<NodeId, String>,
+    /// What the tooltip is doing.
+    tooltip_state: tooltip::TooltipState,
     /// When each widget's timer is due.
     timers: SecondaryMap<NodeId, web_time::Instant>,
     /// The file dialogs shown and not answered yet, with their handlers.
@@ -376,6 +381,8 @@ impl Gui {
             dialog_windows: false,
             dialog_requests: Vec::new(),
             dialog_response: None,
+            tooltips: SecondaryMap::new(),
+            tooltip_state: Default::default(),
             timers: SecondaryMap::new(),
             file_dialogs: SlotMap::with_key(),
             file_dialogs_shown_by_host: false,
@@ -500,6 +507,8 @@ impl Gui {
         self.dialogs.clear();
         self.file_dialogs.clear();
         self.timers.clear();
+        self.tooltips.clear();
+        self.tooltip_state = Default::default();
         self.file_dialog_requests.clear();
         self.dialog_requests.clear();
         self.captured = None;

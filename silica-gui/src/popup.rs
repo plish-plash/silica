@@ -391,6 +391,11 @@ impl Gui {
         let offset = border.origin - node.area.border_rect().origin;
         Some((surface, widget.reveal_rect(&node.area).translate(offset)))
     }
+    /// Where node `id` is, to anchor a new popup to: its surface, and its border box in the surface's coordinates.
+    /// `None` if it isn't shown.
+    pub(crate) fn node_anchor(&self, id: NodeId) -> Option<(Option<NodeId>, PhysicalRect)> {
+        self.anchor_rect(id, self.popups.len())
+    }
     /// Where the anchor node `id` of the popup at `index` is: its surface, and its border box in the surface's
     /// coordinates. `None` if it isn't shown, or is in that popup or a later one.
     fn anchor_rect(&self, id: NodeId, index: usize) -> Option<(Option<NodeId>, PhysicalRect)> {

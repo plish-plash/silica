@@ -51,6 +51,10 @@ surfaces:
     rect: { min: [34, 272], max: [46, 284] }
     insets: [4, 2]
     colors: { fill: "#222222", border: "#868686", highlight: "#555555", shadow: "#060606" }
+  popup.tooltip:
+    rect: { min: [34, 68], max: [40, 74] }
+    insets: 2
+    colors: { fill: "#222222", border: "#868686" }
   window:
     rect: { min: [34, 272], max: [46, 284] }
     insets: [4, 2]
@@ -258,17 +262,17 @@ visuals:
     toggled: { color: "#004262" }
   focus:
     normal:
-      rect: { min: [34, 68], max: [66, 100] }
+      rect: { min: [42, 68], max: [74, 100] }
       insets: 14
       colors: { fill: "#629abe" }
   focus.square:
     normal:
-      rect: { min: [86, 68], max: [98, 80] }
+      rect: { min: [94, 68], max: [106, 80] }
       insets: 4
       colors: { fill: "#629abe" }
   focus.square.field:
     normal:
-      rect: { min: [68, 68], max: [84, 84] }
+      rect: { min: [76, 68], max: [92, 84] }
       insets: [8, 6, 6, 6]
       colors: { fill: "#629abe" }
   checkmark:
@@ -279,7 +283,7 @@ visuals:
       rect: { min: [0, 68], max: [32, 100] }
   grip:
     normal:
-      rect: { min: [100, 68], max: [114, 84] }
+      rect: { min: [108, 68], max: [122, 84] }
       colors: { fill: "#333333", border: "#868686", highlight: "#636363", shadow: "#161616" }
   grip.column:
     normal:
