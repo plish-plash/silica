@@ -211,7 +211,7 @@ impl<A: App> OutputHandler for Runtime<A> {
 impl<A: App> WindowHandler for Runtime<A> {
     fn request_close(&mut self, _: &Connection, _: &QueueHandle<Self>, toplevel: &Window) {
         if let Some((id, _)) = self.state.find(toplevel.wl_surface()) {
-            self.call(|app, context| app.close_requested(context, id));
+            self.close_requested(id);
         }
     }
     fn configure(

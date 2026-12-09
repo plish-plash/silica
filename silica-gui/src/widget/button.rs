@@ -365,6 +365,12 @@ impl<K> Builder for ButtonBuilder<K> {
 impl ContainerBuilder for ButtonBuilder<ContentButton> {}
 
 impl ButtonBuilder<PushButton> {
+    /// Draws the button in `role`'s color: only for a dialog's destructive action, since a push button is otherwise
+    /// gray, and color belongs to commands.
+    pub(crate) fn role(mut self, role: CommandRole) -> Self {
+        self.role = Some(role);
+        self
+    }
     /// Shows `role` before the label, centered with it. The label still names the button.
     pub fn icon(mut self, role: IconRole) -> Self {
         self.icon = Some(role);

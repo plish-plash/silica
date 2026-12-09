@@ -1,6 +1,6 @@
 //! The example's app, on platforms with Wayland.
 
-use std::{cell::Cell, collections::HashMap, rc::Rc};
+use std::collections::HashMap;
 
 use silica_app::{App, AppContext, MessageSender, WindowId, WindowOptions};
 use silica_gui::*;
@@ -26,11 +26,6 @@ enum Message {
     SetMaximized(bool),
     SetFullscreen(bool),
     NewWindow,
-    /// Asks whether to delete the files selected in a window, named here.
-    Confirm(WindowId, Vec<String>),
-    /// Deletes the files the dialog asked about.
-    DeleteFiles,
-    CloseDialog,
 }
 
 #[derive(Default)]
@@ -40,8 +35,6 @@ struct Demo {
     /// Each window's list of files. Handles hold a `Gui`'s node, so they stay in the app, and messages, which must be
     /// `Send`, name windows instead.
     files: HashMap<WindowId, FileList>,
-    /// The open dialog, and the window whose files it asks about.
-    dialog: Option<(WindowId, WindowId)>,
     opened: u32,
 }
 
@@ -55,19 +48,16 @@ impl Demo {
     /// Opens a window with [`Demo::main_window`] and keeps its list of files.
     fn open_main_window(&mut self, context: &mut AppContext<Self>, title: &str) -> Option<WindowId> {
         let options = WindowOptions::new(title).app_id("org.silica.Windows");
-        // The window's handlers learn its id once it is open.
-        let id = Rc::new(Cell::new(None));
         let mut files = None;
         let window = context.open_window(&options, |gui| {
-            let (root, list) = Demo::main_window(gui, id.clone());
+            let (root, list) = Demo::main_window(gui);
             files = Some(list);
             root
         })?;
-        id.set(Some(window));
         self.files.extend(files.map(|files| (window, files)));
         Some(window)
     }
-    fn main_window(gui: &mut Gui, window: Rc<Cell<Option<WindowId>>>) -> (NodeId, FileList) {
+    fn main_window(gui: &mut Gui) -> (NodeId, FileList) {
         const FONTS: [&str; 24] = [
             "Andika",
             "Cantarell",
@@ -126,55 +116,41 @@ impl Demo {
         let delete = Command::builder("Delete…")
             .icon(IconRole::EDIT_DELETE)
             .shortcut(Shortcut::new(Modifiers::NONE, Key::Delete))
-            .build(gui, move |mut context| {
-                let gui = context.gui();
-                let names = files
-                    .selected_indices(gui)
-                    .into_iter()
-                    .filter_map(|index| files.item(gui, index))
-                    .collect();
-                if let Some(window) = window.get() {
-                    context.app::<Demo>().send(Message::Confirm(window, names));
-                }
-            });
+            .build(gui, move |mut context| Demo::confirm_delete(context.gui(), files));
         files.set_selection_actions(gui, [delete]);
         let root = column(gui, &[form.into(), maximized.into(), fullscreen.into(), files.into()]);
         (root, files)
     }
-    fn dialog_window(gui: &mut Gui, names: &[String]) -> NodeId {
-        let cancel =
-            Button::builder("Cancel").build(gui, |mut context| context.app::<Demo>().send(Message::CloseDialog));
-        // A destructive command, so its button is red.
-        let delete = Command::builder("Delete")
-            .role(CommandRole::DELETE)
-            .build(gui, |mut context| context.app::<Demo>().send(Message::DeleteFiles));
-        let delete = Button::command_builder(delete).build(gui);
-        let buttons = row(gui, &[cancel.into(), delete.into()]);
-        if let [name] = names {
-            let question = Label::builder(&format!("Delete {name}? This can't be undone.")).build(gui);
-            return column(gui, &[question.into(), buttons]);
-        }
-        let question = Label::builder(&format!("Delete {} files? This can't be undone.", names.len())).build(gui);
-        // The dialog is fitted to its content, so it grows when the details are shown and shrinks when they're hidden.
-        let details = Label::builder(&names.join("\n"))
-            .modify_style(|style| style.visibility = Visibility::Collapsed)
-            .build(gui);
-        let show_details = Button::checkbox_builder("Show details").build(gui, move |mut context, on| {
-            let visibility = if on { Visibility::Visible } else { Visibility::Collapsed };
-            context
-                .gui()
-                .modify_style(details, |style| style.visibility = visibility);
+    /// Asks whether to delete the files selected in `files`, and deletes them if the user confirms.
+    fn confirm_delete(gui: &mut Gui, files: FileList) {
+        let names: Vec<String> = (files.selected_indices(gui).into_iter())
+            .filter_map(|index| files.item(gui, index))
+            .collect();
+        let builder = match &names[..] {
+            [] => return,
+            [name] => Dialog::confirmation_builder(&format!("Delete {name}?"), "This can't be undone.", "Delete"),
+            // The dialog's window fits its content, so it grows when the details are shown and shrinks when they're
+            // hidden.
+            names => Dialog::confirmation_builder(
+                &format!("Delete {} Files?", names.len()),
+                "This can't be undone.",
+                "Delete",
+            )
+            .details(&names.join("\n")),
+        };
+        // A destructive action: its button is red, and Enter doesn't press it.
+        builder.destructive().show(gui, move |mut context, response| {
+            // The dialog is modal, so the selection is still the one it asked about.
+            if response == DialogResponse::Confirmed {
+                let gui = context.gui();
+                for index in files.selected_indices(gui).into_iter().rev() {
+                    files.remove(gui, index);
+                }
+            }
         });
-        column(gui, &[question.into(), show_details.into(), details.into(), buttons])
     }
 }
 
-fn row(gui: &mut Gui, children: &[NodeId]) -> NodeId {
-    Gui::node_builder()
-        .metric_style(MetricStyle::new().gap(MetricRole::SPACING_RELATED))
-        .children(children.iter().copied())
-        .build(gui)
-}
 fn column(gui: &mut Gui, children: &[NodeId]) -> NodeId {
     Gui::node_builder()
         .modify_style(|style| {
@@ -214,48 +190,14 @@ impl App for Demo {
                     log::warn!("this backend has one window only");
                 }
             }
-            Message::Confirm(window, names) if self.dialog.is_none() && !names.is_empty() => {
-                let options = WindowOptions::new("Delete Files")
-                    .app_id("org.silica.Windows")
-                    .resizable(false)
-                    .parent(window, true);
-                let dialog = context.open_window(&options, |gui| Demo::dialog_window(gui, &names));
-                self.dialog = dialog.map(|dialog| (dialog, window));
-            }
-            Message::Confirm(..) => {}
-            Message::DeleteFiles => {
-                // The dialog is modal, so the selection is still the one it asked about.
-                if let Some((dialog, window)) = self.dialog.take() {
-                    if let (Some(files), Some(gui)) = (self.files.get(&window), context.gui(window)) {
-                        for index in files.selected_indices(gui).into_iter().rev() {
-                            files.remove(gui, index);
-                        }
-                    }
-                    context.close_window(dialog);
-                }
-            }
-            Message::CloseDialog => {
-                if let Some((dialog, _)) = self.dialog.take() {
-                    context.close_window(dialog);
-                }
-            }
         }
     }
-    fn unhandled_key(&mut self, context: &mut AppContext<Self>, window: WindowId, key: KeyInput) {
-        if !key.is_first_press(Key::Escape) {
-            return;
-        }
-        if self.dialog.is_some_and(|(dialog, _)| dialog == window) {
-            self.dialog = None;
-            context.close_window(window);
-        } else {
+    fn unhandled_key(&mut self, context: &mut AppContext<Self>, _: WindowId, key: KeyInput) {
+        if key.is_first_press(Key::Escape) {
             context.exit();
         }
     }
     fn close_requested(&mut self, context: &mut AppContext<Self>, window: WindowId) {
-        if self.dialog.is_some_and(|(dialog, _)| dialog == window) {
-            self.dialog = None;
-        }
         self.files.remove(&window);
         // Closing the main window closes the app, with the windows it opened.
         if Some(window) == self.main {

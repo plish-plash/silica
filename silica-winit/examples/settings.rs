@@ -17,7 +17,7 @@
 //! - group related settings under a title with group boxes;
 //! - change a label from a handler, and request layout when its size may change;
 //! - make the main action the default button, which Enter triggers, and give a destructive command the delete role,
-//!   which colors its button;
+//!   which colors its button and makes it ask for confirmation in a modal dialog;
 //! - give the main action a keyboard shortcut (Ctrl+S, or Command+S on macOS);
 //! - give each check box its label, which is part of it, so clicking the label toggles it, and put it in a form row
 //!   without a label of the form's;
@@ -157,14 +157,25 @@ fn build_gui(gui: &mut Gui) -> NodeId {
             autosave_value.set_text(gui, &minutes_text(minutes));
             unsaved(gui);
         });
-    // Clearing the history is destructive, so its command has the delete role, and its button is red.
+    // Clearing the history is destructive, so its command has the delete role, and its button is red. It asks first,
+    // in a modal dialog whose destructive button isn't the default, so Enter doesn't confirm it.
     let clear_history =
-        Command::builder("Clear Recent Files")
+        Command::builder("Clear Recent Files…")
             .role(CommandRole::DELETE)
             .build(gui, move |mut context| {
-                let gui = context.gui();
-                status.set_text(gui, "Recent files cleared.");
-                status.set_color(gui, None);
+                Dialog::confirmation_builder(
+                    "Clear Recent Files?",
+                    "The list of recent files will be emptied.",
+                    "Clear",
+                )
+                .destructive()
+                .show(context.gui(), move |mut context, response| {
+                    if response == DialogResponse::Confirmed {
+                        let gui = context.gui();
+                        status.set_text(gui, "Recent files cleared.");
+                        status.set_color(gui, None);
+                    }
+                });
             });
     let clear_history = Button::command_builder(clear_history).build(gui);
     let display_name =

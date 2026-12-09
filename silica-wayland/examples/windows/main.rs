@@ -7,9 +7,9 @@
 //! - New Window (Ctrl+N) is a command in the app action bar, in the title bar or along the top of the window.
 //! - Delete… (Delete) is a selection action of the file list, above it, and the list's context menu: right-click a
 //!   file, or press the Menu key or Shift+F10. Like the dropdown list, the menu can extend past the window. It asks for
-//!   confirmation in a modal dialog.
+//!   confirmation in a `Dialog`, which the backend shows in a modal window.
 //! - Selected text in the field is the primary selection: paste it into another app with a middle click.
-//! - Escape closes a dialog, or quits from the main window.
+//! - Escape cancels a dialog, or quits from a window.
 //!
 //! Run it with `cargo run -p silica-wayland --example windows`. The same app runs on `silica-winit` by calling its
 //! `run_app`, with one window and the dropdown list kept inside it.

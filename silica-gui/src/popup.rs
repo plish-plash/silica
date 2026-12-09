@@ -144,6 +144,8 @@ enum Anchor {
     /// A rectangle on this surface, in its coordinates, which the popup opens below: the pointer when it opened (a
     /// rectangle of one pixel), or the part of a widget a context menu belongs to.
     Rect(Option<NodeId>, PhysicalRect),
+    /// Centered in the root surface, as a dialog inside the window.
+    Center,
 }
 
 /// A node shown above the tree.
@@ -206,6 +208,10 @@ impl Gui {
     ) {
         self.add_popup_anchored(popup.into(), Anchor::Rect(surface, rect), modal);
     }
+    /// Shows `popup` centered in the root surface, modal and always inside it, as a dialog is.
+    pub(crate) fn add_popup_centered(&mut self, popup: impl Into<NodeId>) {
+        self.add_popup_anchored(popup.into(), Anchor::Center, true);
+    }
     fn add_popup_anchored(&mut self, node: NodeId, anchor: Anchor, modal: bool) {
         if !self.nodes.contains_key(node) || self.popup_index(node).is_some() {
             return;
@@ -213,8 +219,11 @@ impl Gui {
         let owner = match anchor {
             Anchor::Node(id, _) => Some(self.top_of(id)).filter(|top| self.popup_index(*top).is_some()),
             Anchor::Rect(surface, _) => surface,
+            Anchor::Center => None,
         };
-        let inline = !self.popup_surfaces;
+        // A centered popup is a dialog, which stays inside the window: on a surface of its own, it would take a grab
+        // that a click outside the app ends.
+        let inline = !self.popup_surfaces || matches!(anchor, Anchor::Center);
         let Some(placement) = self.measure_popup(node, anchor, inline, self.popups.len(), None) else {
             return;
         };
@@ -414,6 +423,7 @@ impl Gui {
                 None => prev.map(|prev| (prev.parent, prev.anchor_rect, prev.side))?,
             },
             Anchor::Rect(surface, rect) => (surface, rect, PopupSide::Below),
+            Anchor::Center => (None, self.surface_bounds(None), PopupSide::Below),
         };
         let limit = if inline {
             self.surface_bounds(parent).size.into()
@@ -445,6 +455,12 @@ impl Gui {
             .measure_popup(node, anchor, inline, index, Some(prev))
             .unwrap_or(prev);
         let rect = match state {
+            PopupState::Inline if matches!(anchor, Anchor::Center) => {
+                let bounds = self.surface_bounds(None);
+                let size = placement.size.min(bounds.size);
+                let offset = (bounds.size - size) / 2;
+                PhysicalRect::new(bounds.origin + offset.to_vector(), size)
+            }
             PopupState::Inline => placement.place_in(self.surface_bounds(placement.parent)),
             PopupState::Pending => PhysicalRect::from_size(placement.size),
             PopupState::Placed(rect) => PhysicalRect::from_size(rect.size),

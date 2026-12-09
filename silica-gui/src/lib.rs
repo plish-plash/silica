@@ -114,6 +114,14 @@
 //! 5. after [`Gui::prepare`], which prepares every surface, renders each popup's surface with [`Gui::render_popup`],
 //!    with the same resources as the root, so with the same format.
 //!
+//! **Dialog windows** are optional too. A [`Dialog`] is a modal popup centered in the GUI's area unless the host gives
+//! dialogs windows of their own. Such a host turns them on with [`Gui::set_dialog_windows`], takes the
+//! [`DialogRequest`]s after running events ([`Gui::take_dialog_requests`]), and for each, opens a modal window whose
+//! GUI's root is [`Dialog::build`]. After running that window's events, it checks [`Gui::take_dialog_response`] on
+//! the dialog's GUI: once there is an answer, it closes the window and passes the answer to the GUI that showed the
+//! dialog with [`Gui::respond_to_dialog`], running the executor it returns. Closing the dialog's window answers
+//! [`DialogResponse::Cancelled`].
+//!
 //! **Optionally**, the host applies [`Gui::cursor`], enables its input method while [`Gui::text_input`] is `Some`
 //! (telling it the caret's area and whether a password is typed), installs a system clipboard ([`Gui::set_clipboard`];
 //! the default is private to the GUI), and gives [`Gui::accessibility_tree`] to AccessKit.
@@ -130,6 +138,7 @@ mod clipboard;
 mod command;
 mod context;
 mod context_menu;
+mod dialog;
 mod events;
 mod glyph;
 mod glyph_atlas;
@@ -169,8 +178,8 @@ pub use zeroize::Zeroizing;
 
 pub(crate) use crate::events::CurrentWidget;
 pub use crate::{
-    clipboard::*, command::*, context::*, events::*, input::*, metric_style::*, popup::*, shortcut::*, text_layout::*,
-    widget::*, window::*,
+    clipboard::*, command::*, context::*, dialog::*, events::*, input::*, metric_style::*, popup::*, shortcut::*,
+    text_layout::*, widget::*, window::*,
 };
 use crate::{
     popup::{Popup, PopupState},
@@ -278,6 +287,14 @@ pub struct Gui {
     popup_surfaces: bool,
     /// What the host should do about popup surfaces, until it takes them.
     popup_events: Vec<PopupEvent>,
+    /// The dialogs shown and not answered yet.
+    dialogs: SlotMap<DialogId, dialog::ShownDialog>,
+    /// Whether the host gives dialogs windows of their own.
+    dialog_windows: bool,
+    /// The dialogs the host should open windows for, until it takes them.
+    dialog_requests: Vec<DialogRequest>,
+    /// In a dialog's own window, the user's answer, until the host takes it.
+    dialog_response: Option<DialogResponse>,
     /// The last known pointer position, in the root surface's coordinates.
     pointer: PhysicalPoint,
     /// The surface the pointer is on: the root's, or a popup's own.
@@ -337,6 +354,10 @@ impl Gui {
             popups: Vec::new(),
             popup_surfaces: false,
             popup_events: Vec::new(),
+            dialogs: SlotMap::with_key(),
+            dialog_windows: false,
+            dialog_requests: Vec::new(),
+            dialog_response: None,
             pointer: PhysicalPoint::origin(),
             pointer_surface: None,
             pointer_inside: false,
@@ -454,6 +475,8 @@ impl Gui {
         self.default_button = None;
         self.labelled_by.clear();
         self.close_all_popups();
+        self.dialogs.clear();
+        self.dialog_requests.clear();
         self.captured = None;
         self.focused = None;
         self.root = self.nodes.insert(Node::default());

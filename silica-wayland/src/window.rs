@@ -2,7 +2,7 @@
 
 use silica_app::WindowId;
 use silica_gui::{
-    Gui, MetricRole, NodeId, PhysicalPoint, PhysicalRect, PhysicalSize, PhysicalVector, Rgba, TextInput,
+    DialogId, Gui, MetricRole, NodeId, PhysicalPoint, PhysicalRect, PhysicalSize, PhysicalVector, Rgba, TextInput,
     WindowControls, WindowFrame, render::GuiResources,
 };
 use silica_wgpu::{Presented, SurfaceTarget, TargetSize};
@@ -205,6 +205,11 @@ pub(crate) struct AppWindow {
     pub exported: Option<ZxdgExportedV2>,
     pub imported: Option<ZxdgImportedV2>,
     pub dialog: Option<XdgDialogV1>,
+    /// For the window of a [`Dialog`](silica_gui::Dialog), the window that showed it and the dialog's ID there, which
+    /// its answer goes to.
+    pub shows_dialog: Option<(WindowId, DialogId)>,
+    /// The app ID the window was opened with, which the windows of its dialogs share.
+    pub app_id: Option<String>,
     /// The buffers of the window's icon, which must outlive it.
     pub icon_buffers: Vec<Buffer>,
     scale_objects: SurfaceScale,
@@ -261,6 +266,8 @@ impl AppWindow {
             exported: None,
             imported: None,
             dialog: None,
+            shows_dialog: None,
+            app_id: None,
             icon_buffers: Vec::new(),
             scale_objects,
             role,

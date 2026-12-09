@@ -10,8 +10,8 @@ use calloop::{
 };
 use silica_app::{App, AppContext, Backend, Capabilities, MessageSender, WindowId, WindowOptions};
 use silica_gui::{
-    EventExecutor, Gui, Image, InputPurpose, KeyInput, Limit, NodeId, PhysicalSizeLimit, PopupEvent, PopupPlacement,
-    PopupSide, Themes, Variant, WindowRequest,
+    DialogId, DialogResponse, EventExecutor, Gui, Image, InputPurpose, KeyInput, Limit, NodeId, PhysicalSizeLimit,
+    PopupEvent, PopupPlacement, PopupSide, Themes, Variant, WindowRequest,
 };
 use smithay_client_toolkit::{
     activation::{ActivationState, RequestData},
@@ -334,6 +334,8 @@ impl<A: App> Runtime<A> {
     /// method, and decides whether the app exits.
     pub(crate) fn update(&mut self) {
         self.handle_window_requests();
+        self.open_dialogs();
+        self.answer_dialogs();
         for index in 0..self.state.windows.len() {
             self.state.handle_popup_events(index);
         }
@@ -362,7 +364,7 @@ impl<A: App> Runtime<A> {
         }
         for (id, request) in requests {
             match request {
-                WindowRequest::Close => self.call(|app, context| app.close_requested(context, id)),
+                WindowRequest::Close => self.close_requested(id),
                 request => {
                     if self.state.window_request(id, request) {
                         // The compositor takes the press that started the move, and its release, so the GUI is told
@@ -375,6 +377,60 @@ impl<A: App> Runtime<A> {
                     }
                 }
             }
+        }
+    }
+
+    /// The user asked to close a window: the app decides, unless it is a dialog's window, which closing cancels.
+    pub(crate) fn close_requested(&mut self, id: WindowId) {
+        match self.state.window(id).and_then(|window| window.shows_dialog) {
+            Some(dialog) => self.answer_dialog(id, dialog, DialogResponse::Cancelled),
+            None => self.call(|app, context| app.close_requested(context, id)),
+        }
+    }
+    /// Opens a window for each dialog the windows' GUIs showed, modal for the window that showed it.
+    fn open_dialogs(&mut self) {
+        let mut requests = Vec::new();
+        for window in &mut self.state.windows {
+            let id = window.id;
+            requests.extend(
+                window
+                    .gui
+                    .take_dialog_requests()
+                    .into_iter()
+                    .map(|request| (id, request)),
+            );
+        }
+        for (parent, request) in requests {
+            let mut options = WindowOptions::new(request.dialog.title());
+            options.parent = Some(parent);
+            options.modal = true;
+            options.resizable = false;
+            options.app_id = self.state.window(parent).and_then(|window| window.app_id.clone());
+            let dialog = request.dialog;
+            if let Some(window) = self.state.open_window(&options, Box::new(move |gui| dialog.build(gui))) {
+                let window = self.state.window_mut(window).expect("the window just opened");
+                window.shows_dialog = Some((parent, request.id));
+            }
+        }
+    }
+    /// Closes the dialogs' windows that were answered, and gives the answers to the windows that showed them.
+    fn answer_dialogs(&mut self) {
+        let answered: Vec<_> = self
+            .state
+            .windows
+            .iter_mut()
+            .filter_map(|window| Some((window.id, window.shows_dialog?, window.gui.take_dialog_response()?)))
+            .collect();
+        for (id, dialog, response) in answered {
+            self.answer_dialog(id, dialog, response);
+        }
+    }
+    /// Closes the window `id` of a dialog, and gives `response` to the window that showed it.
+    fn answer_dialog(&mut self, id: WindowId, (parent, dialog): (WindowId, DialogId), response: DialogResponse) {
+        self.state.remove(id);
+        if let Some(window) = self.state.window_mut(parent) {
+            let executor = window.gui.respond_to_dialog(dialog, response);
+            self.execute(parent, executor);
         }
     }
 
@@ -444,8 +500,13 @@ impl<A: App> Runtime<A> {
                 None => window.gui.handle_input(event),
             };
             self.execute(id, executor);
+            let dialog = self
+                .state
+                .window(id)
+                .is_some_and(|window| window.shows_dialog.is_some());
             if let Some(InputEvent::Keyboard(keyboard)) = unhandled
                 && let Some(key) = keyboard.key
+                && !dialog
             {
                 let key = KeyInput {
                     key,
@@ -589,6 +650,7 @@ impl<A: App> Wayland<A> {
             .expect("`Themes::with_roles` checked that every theme has the roles");
         gui.set_clipboard(Box::new(WaylandClipboard(self.selections.clone())));
         gui.set_popup_surfaces(popup_surfaces);
+        gui.set_dialog_windows(true);
         let root = build(&mut gui);
         gui.set_root(root);
         gui
@@ -610,8 +672,15 @@ impl<A: App> Wayland<A> {
         self.windows.push(window);
         self.windows.last_mut().expect("a window was just added")
     }
-    /// Removes a window, and forgets that it had the focus.
+    /// Removes a window, with the windows of the dialogs it showed, and forgets that it had the focus.
     fn remove(&mut self, id: WindowId) {
+        let dialogs: Vec<WindowId> = (self.windows.iter())
+            .filter(|window| window.shows_dialog.is_some_and(|(parent, _)| parent == id))
+            .map(|window| window.id)
+            .collect();
+        for dialog in dialogs {
+            self.remove(dialog);
+        }
         self.windows.retain(|window| window.id != id);
         if self.keyboard_focus == Some(id) {
             self.keyboard_focus = None;
@@ -1218,6 +1287,7 @@ impl<A: App> Backend<A> for Wayland<A> {
         window.content_size = options.size.map(logical);
         window.min_size = options.min_size.map(logical);
         window.title = options.title.clone();
+        window.app_id = options.app_id.clone();
         window.resizable = options.resizable;
         window.add_frame(&options.title);
         window.update_default_size();
@@ -1235,7 +1305,10 @@ impl<A: App> Backend<A> for Wayland<A> {
         self.remove(window);
     }
     fn windows(&self) -> Vec<WindowId> {
-        self.windows.iter().map(|window| window.id).collect()
+        (self.windows.iter())
+            .filter(|window| window.shows_dialog.is_none())
+            .map(|window| window.id)
+            .collect()
     }
     fn gui(&mut self, window: WindowId) -> Option<&mut Gui> {
         self.window_mut(window).map(|window| &mut window.gui)
