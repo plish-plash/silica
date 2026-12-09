@@ -1276,7 +1276,7 @@ impl<K: TextKind> Widget for TextField<K> {
     }
     /// Inserts the dropped text where it was dropped, as an edit that can be undone.
     fn accept_drop(&mut self, data: &DragData, pointer: PhysicalPoint, context: &mut InputContext) {
-        let Some(text) = data.get_text() else {
+        let Some(text) = data.text() else {
             return;
         };
         self.remove_preedit();

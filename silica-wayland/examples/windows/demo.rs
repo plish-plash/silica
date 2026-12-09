@@ -142,7 +142,9 @@ impl Demo {
             });
         files.set_selection_actions(gui, [copy, delete]);
         files.set_drag(gui, copy, |paths| {
-            DragData::files(paths.iter().map(|path| path.to_path_buf())).with_text(paths_text(paths))
+            DragData::new()
+                .with_files(paths.iter().map(|path| path.to_path_buf()))
+                .with_text(paths_text(paths))
         });
         // Opening a window acts on the app, so it is a command in the app action bar, which the title bar shows. It
         // has no icon, so its button shows its name. Adding files asks for them in the desktop's file dialog, and adds

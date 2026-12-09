@@ -120,7 +120,7 @@ fn build_gui(gui: &mut Gui) -> NodeId {
             gui.clipboard().set_text(&text);
         });
     rows.set_selection_actions(gui, [copy, remove]);
-    rows.set_drag(gui, copy, |names| DragData::text(names_text(names)));
+    rows.set_drag(gui, copy, |names| DragData::new().with_text(names_text(names)));
 
     // A splitter between the lists: drag the divider (or focus it and use the arrow keys) to share the width. The
     // rows keep their width when the window is resized, like a sidebar.

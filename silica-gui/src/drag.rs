@@ -23,8 +23,16 @@ pub enum DragKind {
 /// dropped takes the one it understands (planets dragged from a list carry themselves for another list, and their
 /// names for a text field).
 ///
-/// Build one with [`text`](Self::text), [`files`](Self::files) or [`value`](Self::value), and add more with the `with_`
-/// methods.
+/// Build one with [`new`](Self::new) and the `with_` methods, and read what it carries with [`text`](Self::text),
+/// [`files`](Self::files) and [`value`](Self::value):
+///
+/// ```
+/// # use silica_gui::*;
+/// let data = DragData::new().with_value(3_u32).with_text("Mars");
+/// assert_eq!(data.text(), Some("Mars"));
+/// assert_eq!(data.value::<u32>(), Some(&3));
+/// assert_eq!(data.files(), None);
+/// ```
 #[derive(Clone, Default)]
 pub struct DragData {
     text: Option<String>,
@@ -43,17 +51,9 @@ impl std::fmt::Debug for DragData {
 }
 
 impl DragData {
-    /// A drag of `text`.
-    pub fn text(text: impl Into<String>) -> Self {
-        DragData::default().with_text(text)
-    }
-    /// A drag of the files at `paths`.
-    pub fn files(paths: impl IntoIterator<Item = PathBuf>) -> Self {
-        DragData::default().with_files(paths)
-    }
-    /// A drag of `value`, of the app's own type, which only a drop target for that type accepts.
-    pub fn value<T: Clone + 'static>(value: T) -> Self {
-        DragData::default().with_value(value)
+    /// A drag that carries nothing yet: add what it carries with the `with_` methods.
+    pub fn new() -> Self {
+        DragData::default()
     }
     /// Carries `text` too, replacing any text before.
     pub fn with_text(mut self, text: impl Into<String>) -> Self {
@@ -65,7 +65,8 @@ impl DragData {
         self.files = Some(paths.into_iter().collect());
         self
     }
-    /// Carries `value` too, replacing any value before.
+    /// Carries `value` too, of the app's own type, which only a drop target for that type accepts, replacing any value
+    /// before.
     pub fn with_value<T: Clone + 'static>(mut self, value: T) -> Self {
         self.value = Some((TypeId::of::<T>(), Rc::new(value)));
         self
@@ -85,15 +86,15 @@ impl DragData {
         kinds
     }
     /// The text it carries, if any.
-    pub fn get_text(&self) -> Option<&str> {
+    pub fn text(&self) -> Option<&str> {
         self.text.as_deref()
     }
     /// The files it carries, if any.
-    pub fn get_files(&self) -> Option<&[PathBuf]> {
+    pub fn files(&self) -> Option<&[PathBuf]> {
         self.files.as_deref()
     }
     /// The value of type `T` it carries, if any.
-    pub fn get_value<T: 'static>(&self) -> Option<&T> {
+    pub fn value<T: 'static>(&self) -> Option<&T> {
         self.value.as_ref()?.1.downcast_ref()
     }
 }
@@ -126,7 +127,7 @@ impl DropTarget {
             kind: DragKind::Text,
             alternative,
             deliver: Rc::new(move |executor, data| {
-                if let Some(text) = data.get_text() {
+                if let Some(text) = data.text() {
                     executor.queue(&on_drop, text.to_string());
                 }
             }),
@@ -143,7 +144,7 @@ impl DropTarget {
             kind: DragKind::Files,
             alternative,
             deliver: Rc::new(move |executor, data| {
-                if let Some(files) = data.get_files() {
+                if let Some(files) = data.files() {
                     executor.queue(&on_drop, files.to_vec());
                 }
             }),
@@ -161,7 +162,7 @@ impl DropTarget {
             kind: DragKind::Value(TypeId::of::<T>()),
             alternative,
             deliver: Rc::new(move |executor, data| {
-                if let Some(value) = data.get_value::<T>() {
+                if let Some(value) = data.value::<T>() {
                     executor.queue(&on_drop, value.clone());
                 }
             }),

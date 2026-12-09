@@ -61,10 +61,10 @@ impl<A: App> Selections<A> {
         if data.kinds().iter().any(|kind| matches!(kind, DragKind::Value(_))) {
             mimes.push(value_mime());
         }
-        if data.get_files().is_some() {
+        if data.files().is_some() {
             mimes.push(URI_LIST.to_string());
         }
-        if data.get_text().is_some() {
+        if data.text().is_some() {
             mimes.extend(MIME_TYPES.iter().map(|mime| mime.to_string()));
         }
         let source = manager.create_drag_and_drop_source(&self.qh, mimes, DndAction::Copy);
@@ -86,9 +86,9 @@ impl<A: App> Selections<A> {
             return;
         };
         let text = if mime == URI_LIST {
-            drag.data.get_files().map(uri_list)
+            drag.data.files().map(uri_list)
         } else if MIME_TYPES.contains(&mime) {
-            drag.data.get_text().map(str::to_string)
+            drag.data.text().map(str::to_string)
         } else {
             None
         };
@@ -190,9 +190,9 @@ fn percent_decode(text: &str) -> Option<Vec<u8>> {
 /// What a drag's source sent as `mime`, as what the GUI takes.
 fn drag_data(mime: &str, text: String) -> Option<DragData> {
     if mime == URI_LIST {
-        Some(DragData::files(parse_uri_list(&text)))
+        Some(DragData::new().with_files(parse_uri_list(&text)))
     } else if MIME_TYPES.contains(&mime) {
-        Some(DragData::text(text))
+        Some(DragData::new().with_text(text))
     } else {
         None
     }

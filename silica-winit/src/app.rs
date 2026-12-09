@@ -466,7 +466,7 @@ impl<A: App> ApplicationHandler<UserEvent<A::Message>> for Runner<A> {
                 window.gui.drag_enter([DragKind::Files]);
                 window.gui.drag_anywhere();
             }
-            let executor = window.gui.drag_drop(DragData::files(files));
+            let executor = window.gui.drag_drop(DragData::new().with_files(files));
             self.execute(event_loop, executor);
         }
         let now = Instant::now();

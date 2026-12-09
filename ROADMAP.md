@@ -508,8 +508,10 @@ These go through the app API, so both backends have them, each in its own way.
   `NodeTables` (`silica-gui/src/tree.rs`, crate-private) holds nine maps: surfaces, metric styles, names, context menus, disabled nodes, labels, tooltips, drop targets and timers. `delete`, `delete_children` and `clear` each call it once, where they had listed every map (`delete_children` twice over). Parents and children stay on `Gui`: they are the tree, which layout borrows on its own.
 - [x] **Split `Gui::handle_input_on`** into a method per stage of dispatch.
   `handle_input_on` is the stages in order, about 40 lines where it was 200: `ignores_input` (a file dialog is shown), `route` (a `Route`: the popups to go through, the captured widget, the focus chain, whether it is typing, and a key's `KeyAction` if nothing uses it, from `key_action`), `dispatch` (the captured widget, the focus chain, the key action, the popups and the tree, the wheel, through `Dispatch` methods of the same names), then `open_context_menu_on_press` and `update_capture`. `clear_hover` shares `dispatcher` and `popups_and_root` with it.
-- [ ] **Setters that finish a widget.** A list view's `set_selection_actions`, `set_drag` and `set_drop_target` are called after `build`, because they need the built list. Find a pattern that keeps them in the builder, such as `build_with(gui, |gui, list| …)`.
-- [ ] **`DragData` names.** `DragData::new().with_text(…)` builds, and `text()` reads (now `text()` builds and `get_text()` reads).
+- [x] **Setters that finish a widget.** A list view's `set_selection_actions`, `set_drag` and `set_drop_target` are called after `build`, because they need the built list. Find a pattern that keeps them in the builder, such as `build_with(gui, |gui, list| …)`.
+  Kept as setters. The alternatives were reserving a widget's id before building it, so that commands could capture it and the builder take them, and a `build_with` closure that runs once the list exists; both read less directly than building the list, then its commands, then giving it them, and a reserved id that is never built would be an empty node. The setters' docs say why they are setters.
+- [x] **`DragData` names.** `DragData::new().with_text(…)` builds, and `text()` reads (`text()` built and `get_text()` read).
+  `DragData::new()` and `with_text`, `with_files` and `with_value` build; `text`, `files` and `value` read. The constructors `DragData::text`, `files` and `value` are gone, so a drag of several kinds reads the same as a drag of one.
 
 ---
 

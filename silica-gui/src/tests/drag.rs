@@ -22,7 +22,8 @@ fn drag_gui() -> DragGui {
         .modify_style(|style| style.min_size = Size::new(200, 150))
         .build(&mut gui, |_, _| {});
     list.set_drag(&mut gui, copy, |names| {
-        DragData::value(names.iter().map(|name| name.to_string()).collect::<Vec<_>>())
+        DragData::new()
+            .with_value(names.iter().map(|name| name.to_string()).collect::<Vec<_>>())
             .with_text(names.iter().map(|name| name.as_str()).collect::<Vec<_>>().join(", "))
     });
     let field = TextField::builder("Notes").build(&mut gui, |_, _| {});
@@ -169,7 +170,7 @@ fn a_drag_from_elsewhere_drops_what_the_host_reads() {
     // The text field takes only text.
     assert_eq!(gui.drag_motion(center(&gui, field)), None);
     assert_eq!(gui.drag_motion(center(&gui, panel)), Some(DragKind::Files));
-    gui.drag_drop(DragData::files([PathBuf::from("/tmp/a.txt")]))
+    gui.drag_drop(DragData::new().with_files([PathBuf::from("/tmp/a.txt")]))
         .execute(&mut gui, &mut ());
     assert!(!gui.is_dragging());
     assert_eq!(*dropped.borrow(), [PathBuf::from("/tmp/a.txt")]);
@@ -205,7 +206,7 @@ fn a_host_that_runs_drags_takes_them_and_they_dont_drop_back_on_their_source() {
     // The host runs the drag, so the GUI doesn't, and the press is the host's from then.
     assert!(!gui.is_dragging());
     let data = platform_drag(&mut gui).expect("a drag for the host");
-    assert_eq!(data.get_text(), Some("Venus"));
+    assert_eq!(data.text(), Some("Venus"));
     assert_eq!(platform_drag(&mut gui).map(|data| data.kinds()), None);
 
     // It comes back as a drag from elsewhere, which the list it came from doesn't take.
@@ -229,7 +230,7 @@ fn a_drag_whose_position_is_unknown_goes_to_the_only_target() {
     gui.drag_enter([DragKind::Files]);
     assert_eq!(gui.drag_anywhere(), Some(DragKind::Files));
     assert_eq!(gui.drag_target(), Some(panel));
-    gui.drag_drop(DragData::files([PathBuf::from("/tmp/a.txt")]))
+    gui.drag_drop(DragData::new().with_files([PathBuf::from("/tmp/a.txt")]))
         .execute(&mut gui, &mut ());
     assert_eq!(*dropped.borrow(), [PathBuf::from("/tmp/a.txt")]);
 
