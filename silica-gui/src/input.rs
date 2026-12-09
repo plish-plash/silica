@@ -556,7 +556,7 @@ impl Gui {
         self.handle_input_on(None, event)
     }
     /// Routes one input event on `popup`'s own surface, which the host gave it (see
-    /// [`set_popup_surfaces`](Self::set_popup_surfaces)), as [`handle_input`](Self::handle_input) does on the root's.
+    /// [`HostCapabilities::popup_surfaces`]), as [`handle_input`](Self::handle_input) does on the root's.
     /// Pointer positions are in the popup surface's coordinates. Key and text events don't belong to a surface, and are
     /// routed the same way whichever of the two gets them.
     ///

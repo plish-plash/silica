@@ -189,7 +189,10 @@ fn a_host_that_runs_drags_takes_them_and_they_dont_drop_back_on_their_source() {
         copy,
         ..
     } = drag_gui();
-    gui.set_platform_drags(true);
+    gui.set_host_capabilities(HostCapabilities {
+        platform_drags: true,
+        ..Default::default()
+    });
     let dropped = Rc::new(RefCell::new(Vec::new()));
     for node in [NodeId::from(list), panel] {
         let sink = dropped.clone();
@@ -201,9 +204,9 @@ fn a_host_that_runs_drags_takes_them_and_they_dont_drop_back_on_their_source() {
     start_dragging(&mut gui, list, 1);
     // The host runs the drag, so the GUI doesn't, and the press is the host's from then.
     assert!(!gui.is_dragging());
-    let data = gui.take_platform_drag().expect("a drag for the host");
+    let data = platform_drag(&mut gui).expect("a drag for the host");
     assert_eq!(data.get_text(), Some("Venus"));
-    assert_eq!(gui.take_platform_drag().map(|data| data.kinds()), None);
+    assert_eq!(platform_drag(&mut gui).map(|data| data.kinds()), None);
 
     // It comes back as a drag from elsewhere, which the list it came from doesn't take.
     gui.drag_enter(data.kinds());

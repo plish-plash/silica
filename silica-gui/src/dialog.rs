@@ -31,8 +31,8 @@ pub enum DialogResponse {
 /// [`show`](DialogBuilder::show) runs once, with the answer, like any event handler.
 ///
 /// The dialog is a modal popup centered in the window, unless the host gives dialogs windows of their own
-/// ([`Gui::set_dialog_windows`]), as `silica-wayland` does: the host then builds the dialog in a new window with
-/// [`build`](Self::build).
+/// ([`HostCapabilities::dialog_windows`]), as `silica-wayland` does: the host then builds the dialog in a new window
+/// with [`build`](Self::build).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Dialog {
     title: String,
@@ -76,9 +76,8 @@ impl Dialog {
     }
     /// Builds the dialog's content in `gui`, for a host that gives the dialog a window of its own: returns the root
     /// for the window, whose title is the dialog's [`title`](Self::title), so the content has no heading of its own.
-    /// When the user answers, the answer is kept for the host to take with
-    /// [`Gui::take_dialog_response`]. The host then closes the window and gives the answer to the GUI that showed the
-    /// dialog ([`Gui::respond_to_dialog`]).
+    /// When the user answers, the answer goes to the host as a [`HostRequest::DialogResponse`]. The host then closes
+    /// the window and gives the answer to the GUI that showed the dialog ([`Gui::respond_to_dialog`]).
     pub fn build(&self, gui: &mut Gui) -> NodeId {
         let (root, confirm, cancel) = self.build_content(gui, Answer::Window);
         self.focus_buttons(gui, confirm, cancel);
@@ -209,8 +208,8 @@ impl DialogBuilder<Confirmation> {
     }
 }
 
-/// A dialog's window, which a host that gives dialogs windows of their own ([`Gui::set_dialog_windows`]) opens. Take
-/// these with [`Gui::take_dialog_requests`].
+/// A dialog's window, which a host that gives dialogs windows of their own ([`HostCapabilities::dialog_windows`])
+/// opens. The host takes these as [`HostRequest::OpenDialog`]s.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DialogRequest {
     /// The dialog, to answer with [`Gui::respond_to_dialog`].
@@ -233,7 +232,7 @@ pub(crate) struct ShownDialog {
 enum Answer {
     /// To the dialog's handler, in the GUI it is a popup of.
     Inline(DialogId),
-    /// To the host, through the dialog window's GUI ([`Gui::take_dialog_response`]).
+    /// To the host, through the dialog window's GUI ([`HostRequest::DialogResponse`]).
     Window,
 }
 
@@ -241,31 +240,12 @@ impl Answer {
     fn send(self, gui: &mut Gui, response: DialogResponse) {
         match self {
             Answer::Inline(id) => gui.answer_dialog(id, response),
-            Answer::Window => gui.dialog_response = Some(response),
+            Answer::Window => gui.request_host(HostRequest::DialogResponse(response)),
         }
     }
 }
 
 impl Gui {
-    /// Whether the host gives dialogs windows of their own. If it does, every dialog shown after this is a
-    /// [`DialogRequest`] the host takes with [`take_dialog_requests`](Self::take_dialog_requests), and opens as a modal
-    /// window over this GUI's. The default is `false`: dialogs are modal popups centered in the GUI's area, and a host
-    /// that never gives them windows needs to do nothing about them.
-    pub fn set_dialog_windows(&mut self, enabled: bool) {
-        self.dialog_windows = enabled;
-    }
-    /// Takes the dialogs to open windows for since the last call, in order. Hosts that give dialogs windows take these
-    /// after each [`EventExecutor::execute`] and after app code changed the GUI. Always empty unless
-    /// [`set_dialog_windows`](Self::set_dialog_windows) is on.
-    pub fn take_dialog_requests(&mut self) -> Vec<DialogRequest> {
-        std::mem::take(&mut self.dialog_requests)
-    }
-    /// In a dialog's own window, built with [`Dialog::build`]: the user's answer, once, after they answered. Hosts ask
-    /// after each [`EventExecutor::execute`], then close the window and give the answer to the GUI that showed the
-    /// dialog ([`respond_to_dialog`](Self::respond_to_dialog)).
-    pub fn take_dialog_response(&mut self) -> Option<DialogResponse> {
-        self.dialog_response.take()
-    }
     /// Gives the answer to the dialog `id`, which this GUI showed in a window of its own: its handler is queued. Run
     /// the returned [`EventExecutor`], as after [`handle_input`](Self::handle_input). A host answers
     /// [`DialogResponse::Cancelled`] when the user closes the dialog's window. Does nothing if the dialog was answered
@@ -283,8 +263,8 @@ impl Gui {
             popup: None,
             prev_default: self.default_button(),
         });
-        if self.dialog_windows {
-            self.dialog_requests.push(DialogRequest { id, dialog });
+        if self.host.dialog_windows {
+            self.request_host(HostRequest::OpenDialog(DialogRequest { id, dialog }));
             return id;
         }
         let (root, confirm, cancel) = dialog.build_content(self, Answer::Inline(id));

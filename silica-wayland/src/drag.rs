@@ -24,7 +24,7 @@ use wayland_client::{
 
 use crate::{
     clipboard::{MIME_TYPES, Selections, pick_mime, read, write_in_background},
-    runtime::Runtime,
+    runtime::{Runtime, Wayland},
 };
 
 /// The type of a list of files, as `file://` URIs, one to a line.
@@ -198,19 +198,17 @@ fn drag_data(mime: &str, text: String) -> Option<DragData> {
     }
 }
 
-impl<A: App> Runtime<A> {
-    /// Starts the compositor's drag for each drag that started in a GUI.
-    pub(crate) fn start_drags(&mut self) {
-        let mut drags = Vec::new();
-        for window in &mut self.state.windows {
-            if let Some(data) = window.gui.take_platform_drag() {
-                drags.push((window.wl_surface().clone(), data));
-            }
-        }
-        for (origin, data) in drags {
-            self.state.selections.borrow_mut().start_drag(&origin, data);
+impl<A: App> Wayland<A> {
+    /// Starts the compositor's drag of `data`, which started in the GUI of window `id`.
+    pub(crate) fn start_drag(&mut self, id: WindowId, data: DragData) {
+        if let Some(window) = self.window(id) {
+            let origin = window.wl_surface().clone();
+            self.selections.borrow_mut().start_drag(&origin, data);
         }
     }
+}
+
+impl<A: App> Runtime<A> {
     /// The drag over a window moved to `(x, y)` in its surface's logical coordinates: tells the GUI, and tells the
     /// source which type the GUI accepts there, if any.
     fn drag_moved(&mut self, x: f64, y: f64) {

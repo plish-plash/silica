@@ -32,6 +32,16 @@ pub struct DragData {
     value: Option<(TypeId, Rc<dyn Any>)>,
 }
 
+impl std::fmt::Debug for DragData {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DragData")
+            .field("text", &self.text)
+            .field("files", &self.files)
+            .field("value", &self.value.as_ref().map(|(type_id, _)| type_id))
+            .finish()
+    }
+}
+
 impl DragData {
     /// A drag of `text`.
     pub fn text(text: impl Into<String>) -> Self {
@@ -218,8 +228,8 @@ impl Gui {
     /// it is disabled, if no widget has captured the pointer, or if a drag is already in progress. The widget the drag
     /// starts from, and the nodes around it, don't accept it: dropping something back where it came from does nothing.
     ///
-    /// The GUI runs the drag itself, inside the window, unless the host [runs drags](Self::set_platform_drags), which
-    /// lets them leave the window.
+    /// The GUI runs the drag itself, inside the window, unless the host runs drags
+    /// ([`HostCapabilities::platform_drags`]), which lets them leave the window.
     pub fn start_drag(&mut self, alternative: CommandId, data: DragData) {
         if self.drag.is_some() || self.captured.is_none() || !alternative.is_enabled(self) {
             return;
@@ -228,8 +238,8 @@ impl Gui {
         self.drag_source = self.captured.take();
         self.clear_hover();
         self.hide_tooltip();
-        if self.platform_drags {
-            self.platform_drag = Some(data);
+        if self.host.platform_drags {
+            self.request_host(HostRequest::Drag(data));
             return;
         }
         self.drag = Some(DragState {
@@ -239,22 +249,6 @@ impl Gui {
             anywhere: false,
         });
         self.update_drag_target();
-    }
-    /// Makes the host run the drags that start in the GUI, so that they can leave the window, as `silica-wayland` does
-    /// through the platform's drag and drop. The default is `false`: the GUI runs them inside its window.
-    ///
-    /// When a drag starts, the host takes it with [`take_platform_drag`](Self::take_platform_drag) and starts the
-    /// platform's drag with it, citing the press of the primary button that is still held. The GUI then sees it as a
-    /// drag from elsewhere (with [`drag_enter`](Self::drag_enter) and the rest) wherever it goes over the GUI, and the
-    /// host gives the data it took to [`drag_drop`](Self::drag_drop) if it is dropped there. The press is the
-    /// platform's from then: the GUI isn't told of its release.
-    pub fn set_platform_drags(&mut self, enabled: bool) {
-        self.platform_drags = enabled;
-    }
-    /// The drag that started in the GUI, for the host to run, if it [runs drags](Self::set_platform_drags) and one
-    /// started since it last asked. Hosts check after handling input and running events.
-    pub fn take_platform_drag(&mut self) -> Option<DragData> {
-        self.platform_drag.take()
     }
     /// How far the pointer moves from a press before a widget treats it as a drag rather than a click, in physical
     /// pixels at the current scale.

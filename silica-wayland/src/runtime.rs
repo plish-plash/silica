@@ -17,8 +17,9 @@ use calloop::{
 };
 use silica_app::{App, AppContext, Backend, Capabilities, MessageSender, WindowId, WindowOptions};
 use silica_gui::{
-    DialogId, DialogResponse, EventExecutor, FileDialogId, Gui, Image, InputPurpose, KeyInput, Limit, NodeId,
-    PhysicalSizeLimit, PopupEvent, PopupPlacement, PopupSide, Themes, Variant, WindowRequest,
+    DialogId, DialogRequest, DialogResponse, EventExecutor, FileDialogId, FileDialogRequest, Gui, HostCapabilities,
+    HostRequest, Image, InputPurpose, KeyInput, Limit, NodeId, PhysicalSizeLimit, PopupEvent, PopupPlacement,
+    PopupSide, Themes, Variant, WindowRequest,
 };
 use smithay_client_toolkit::{
     activation::{ActivationState, RequestData},
@@ -370,14 +371,7 @@ impl<A: App> Runtime<A> {
     /// After the app or the GUIs may have changed: gives popups their surfaces, applies the cursor and the input
     /// method, and decides whether the app exits.
     pub(crate) fn update(&mut self) {
-        self.handle_window_requests();
-        self.open_dialogs();
-        self.answer_dialogs();
-        self.state.show_file_dialogs();
-        for index in 0..self.state.windows.len() {
-            self.state.handle_popup_events(index);
-        }
-        self.start_drags();
+        self.handle_host_requests();
         self.state.update_cursor();
         self.state.update_text_input();
         if self.state.windows.iter().any(|window| window.gui.exit_requested()) {
@@ -388,32 +382,42 @@ impl<A: App> Runtime<A> {
         }
     }
 
-    /// Does what the windows' GUIs asked of their windows, such as a title bar's close button.
-    fn handle_window_requests(&mut self) {
+    /// Does what the windows' GUIs asked of the backend, in the order each asked: gives popups their surfaces, does
+    /// what a title bar asked of its window, opens and closes dialogs' windows, shows file dialogs and starts drags.
+    fn handle_host_requests(&mut self) {
         let mut requests = Vec::new();
         for window in &mut self.state.windows {
             let id = window.id;
-            requests.extend(
-                window
-                    .gui
-                    .take_window_requests()
-                    .into_iter()
-                    .map(|request| (id, request)),
-            );
+            requests.extend(window.gui.take_host_requests().into_iter().map(|request| (id, request)));
         }
         for (id, request) in requests {
             match request {
-                WindowRequest::Close => self.close_requested(id),
-                request => {
-                    if self.state.window_request(id, request) {
-                        // The compositor takes the press that started the move, and its release, so the GUI is told
-                        // the press ended.
-                        let release = MouseButtonEvent {
-                            button: input::BTN_LEFT,
-                            pressed: false,
-                        };
-                        self.input(id, None, vec![InputEvent::MouseButton(release)]);
+                HostRequest::Popup(event) => self.state.popup_event(id, event),
+                HostRequest::Window(request) => self.window_request(id, request),
+                HostRequest::OpenDialog(request) => self.open_dialog(id, request),
+                HostRequest::DialogResponse(response) => {
+                    if let Some(dialog) = self.state.window(id).and_then(|window| window.shows_dialog) {
+                        self.answer_dialog(id, dialog, response);
                     }
+                }
+                HostRequest::FileDialog(request) => self.state.show_file_dialog(id, request),
+                HostRequest::Drag(data) => self.state.start_drag(id, data),
+            }
+        }
+    }
+    /// Does what the GUI of window `id` asked of it, such as a title bar's close button.
+    fn window_request(&mut self, id: WindowId, request: WindowRequest) {
+        match request {
+            WindowRequest::Close => self.close_requested(id),
+            request => {
+                if self.state.window_request(id, request) {
+                    // The compositor takes the press that started the move, and its release, so the GUI is told the
+                    // press ended.
+                    let release = MouseButtonEvent {
+                        button: input::BTN_LEFT,
+                        pressed: false,
+                    };
+                    self.input(id, None, vec![InputEvent::MouseButton(release)]);
                 }
             }
         }
@@ -426,42 +430,17 @@ impl<A: App> Runtime<A> {
             None => self.call(|app, context| app.close_requested(context, id)),
         }
     }
-    /// Opens a window for each dialog the windows' GUIs showed, modal for the window that showed it.
-    fn open_dialogs(&mut self) {
-        let mut requests = Vec::new();
-        for window in &mut self.state.windows {
-            let id = window.id;
-            requests.extend(
-                window
-                    .gui
-                    .take_dialog_requests()
-                    .into_iter()
-                    .map(|request| (id, request)),
-            );
-        }
-        for (parent, request) in requests {
-            let mut options = WindowOptions::new(request.dialog.title());
-            options.parent = Some(parent);
-            options.modal = true;
-            options.resizable = false;
-            options.app_id = self.state.window(parent).and_then(|window| window.app_id.clone());
-            let dialog = request.dialog;
-            if let Some(window) = self.state.open_window(&options, Box::new(move |gui| dialog.build(gui))) {
-                let window = self.state.window_mut(window).expect("the window just opened");
-                window.shows_dialog = Some((parent, request.id));
-            }
-        }
-    }
-    /// Closes the dialogs' windows that were answered, and gives the answers to the windows that showed them.
-    fn answer_dialogs(&mut self) {
-        let answered: Vec<_> = self
-            .state
-            .windows
-            .iter_mut()
-            .filter_map(|window| Some((window.id, window.shows_dialog?, window.gui.take_dialog_response()?)))
-            .collect();
-        for (id, dialog, response) in answered {
-            self.answer_dialog(id, dialog, response);
+    /// Opens a window for the dialog that the GUI of window `parent` showed, modal for that window.
+    fn open_dialog(&mut self, parent: WindowId, request: DialogRequest) {
+        let mut options = WindowOptions::new(request.dialog.title());
+        options.parent = Some(parent);
+        options.modal = true;
+        options.resizable = false;
+        options.app_id = self.state.window(parent).and_then(|window| window.app_id.clone());
+        let dialog = request.dialog;
+        if let Some(window) = self.state.open_window(&options, Box::new(move |gui| dialog.build(gui))) {
+            let window = self.state.window_mut(window).expect("the window just opened");
+            window.shows_dialog = Some((parent, request.id));
         }
     }
     /// Closes the window `id` of a dialog, and gives `response` to the window that showed it.
@@ -486,10 +465,10 @@ impl<A: App> Runtime<A> {
             let wl_surface = window.wl_surface().clone();
             wl_surface.frame(&state.qh, FrameCallbackData(wl_surface.clone()));
             window.frame_pending = window.draw(&mut state.gpu);
-            // Layout may have moved popups and the caret.
-            state.handle_popup_events(index);
         }
-        state.update_text_input();
+        // Layout may have moved popups and the caret.
+        self.handle_host_requests();
+        self.state.update_text_input();
     }
 
     fn internal(&mut self, event: Internal) {
@@ -700,11 +679,13 @@ impl<A: App> Wayland<A> {
         gui.set_roles(self.themes.roles())
             .expect("`Themes::with_roles` checked that every theme has the roles");
         gui.set_clipboard(Box::new(WaylandClipboard(self.selections.clone())));
-        gui.set_popup_surfaces(popup_surfaces);
-        gui.set_dialog_windows(true);
-        gui.set_file_dialogs(true);
-        // The compositor runs drags, so that they can leave the window, if it has a data device.
-        gui.set_platform_drags(self.selections.borrow().data_manager.is_some());
+        gui.set_host_capabilities(HostCapabilities {
+            popup_surfaces,
+            dialog_windows: true,
+            file_dialogs: true,
+            // The compositor runs drags, so that they can leave the window, if it has a data device.
+            platform_drags: self.selections.borrow().data_manager.is_some(),
+        });
         let root = build(&mut gui);
         gui.set_root(root);
         gui
@@ -798,10 +779,12 @@ impl<A: App> Wayland<A> {
         }
     }
 
-    /// Does what a window's GUI asks for its popups: gives each new popup a surface, moves and closes them.
-    pub(crate) fn handle_popup_events(&mut self, index: usize) {
-        let events = self.windows[index].gui.take_popup_events();
-        for event in events {
+    /// Does what the GUI of window `id` asks for a popup: gives a new popup a surface, moves or closes it.
+    fn popup_event(&mut self, id: WindowId, event: PopupEvent) {
+        let Some(index) = self.windows.iter().position(|window| window.id == id) else {
+            return;
+        };
+        {
             match event {
                 PopupEvent::Opened {
                     popup,
@@ -1221,29 +1204,16 @@ impl<A: App> Wayland<A> {
             _ => false,
         }
     }
-    /// Shows the file dialogs the windows' GUIs asked for, through the portal, each belonging to its window: at once if
+    /// Shows the file dialog the GUI of window `id` asked for, through the portal, belonging to its window: at once if
     /// the window was exported, or once it is.
-    fn show_file_dialogs(&mut self) {
-        let mut requests = Vec::new();
-        for window in &mut self.windows {
-            let id = window.id;
-            requests.extend(
-                window
-                    .gui
-                    .take_file_dialog_requests()
-                    .into_iter()
-                    .map(|request| (id, request)),
-            );
-        }
-        for (id, request) in requests {
-            let handle = self.window(id).and_then(|window| window.export_handle.clone());
-            if handle.is_none() && self.export(id) {
-                if let Some(window) = self.window_mut(id) {
-                    window.waiting_file_dialogs.push(request);
-                }
-            } else {
-                crate::file_chooser::show(id, request, handle, self.internal.clone());
+    fn show_file_dialog(&mut self, id: WindowId, request: FileDialogRequest) {
+        let handle = self.window(id).and_then(|window| window.export_handle.clone());
+        if handle.is_none() && self.export(id) {
+            if let Some(window) = self.window_mut(id) {
+                window.waiting_file_dialogs.push(request);
             }
+        } else {
+            crate::file_chooser::show(id, request, handle, self.internal.clone());
         }
     }
     /// Makes `window` belong to another program's window, by the `handle` that program exported (`xdg-foreign`), as a

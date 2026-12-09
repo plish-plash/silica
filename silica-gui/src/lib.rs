@@ -99,35 +99,42 @@
 //! **On each frame**, the host calls [`Gui::prepare`] before beginning its render pass (it lays out the GUI and
 //! uploads what it draws), draws its scene, then calls [`Gui::render`] in the same pass, so the GUI is drawn on top.
 //!
-//! **Popup surfaces** are optional. Popups, such as a dropdown's menu, are drawn inside the GUI's area unless the
-//! host gives them surfaces of their own, so that they can extend past it, as a Wayland host does with `xdg_popup`s.
-//! Such a host:
+//! **What else the host does** is declared once, before the GUI shows anything, with [`Gui::set_host_capabilities`]:
+//! each of the [`HostCapabilities`] is optional, and a host that offers none, as a game may, needs to do nothing about
+//! them. What the host offers comes back as [`HostRequest`]s, which it takes with [`Gui::take_host_requests`] after
+//! [`Gui::handle_input`] and [`EventExecutor::execute`], after app code changed the GUI, and after [`Gui::prepare`],
+//! and does in the order they were asked. The calls that answer them are on [`Gui`]. Window requests (from a
+//! [`TitleBar`]) come too, for hosts that draw their own decorations.
 //!
-//! 1. turns them on with [`Gui::set_popup_surfaces`];
-//! 2. after [`Gui::handle_input`], [`EventExecutor::execute`] and [`Gui::prepare`], takes the [`PopupEvent`]s
-//!    ([`Gui::take_popup_events`]): it creates a surface for each opened popup, placed by its [`PopupPlacement`], and
+//! **Popup surfaces.** Popups, such as a dropdown's menu, are drawn inside the GUI's area unless the host gives them
+//! surfaces of their own ([`HostCapabilities::popup_surfaces`]), so that they can extend past it, as a Wayland host
+//! does with `xdg_popup`s. Such a host:
+//!
+//! 1. for each [`HostRequest::Popup`], creates a surface for each opened popup, placed by its [`PopupPlacement`], and
 //!    calls [`Gui::place_popup`] once it knows where the surface went (or [`Gui::refuse_popup`], to have the popup
 //!    drawn inside the GUI's area after all); it moves the surface when the popup moves, and destroys it when the popup
 //!    closes;
-//! 3. calls [`Gui::dismiss_popup`] when its windowing system dismisses a popup, such as when the user clicks outside a
+//! 2. calls [`Gui::dismiss_popup`] when its windowing system dismisses a popup, such as when the user clicks outside a
 //!    menu, and runs the executor it returns;
-//! 4. passes pointer events on a popup's surface to [`Gui::handle_popup_input`], in that surface's coordinates;
-//! 5. after [`Gui::prepare`], which prepares every surface, renders each popup's surface with [`Gui::render_popup`],
+//! 3. passes pointer events on a popup's surface to [`Gui::handle_popup_input`], in that surface's coordinates;
+//! 4. after [`Gui::prepare`], which prepares every surface, renders each popup's surface with [`Gui::render_popup`],
 //!    with the same resources as the root, so with the same format.
 //!
-//! **Dialog windows** are optional too. A [`Dialog`] is a modal popup centered in the GUI's area unless the host gives
-//! dialogs windows of their own. Such a host turns them on with [`Gui::set_dialog_windows`], takes the
-//! [`DialogRequest`]s after running events ([`Gui::take_dialog_requests`]), and for each, opens a modal window whose
-//! GUI's root is [`Dialog::build`]. After running that window's events, it checks [`Gui::take_dialog_response`] on
-//! the dialog's GUI: once there is an answer, it closes the window and passes the answer to the GUI that showed the
-//! dialog with [`Gui::respond_to_dialog`], running the executor it returns. Closing the dialog's window answers
+//! **Dialog windows.** A [`Dialog`] is a modal popup centered in the GUI's area unless the host gives dialogs windows
+//! of their own ([`HostCapabilities::dialog_windows`]). Such a host opens a modal window for each
+//! [`HostRequest::OpenDialog`], whose GUI's root is [`Dialog::build`]. When that window's GUI asks with a
+//! [`HostRequest::DialogResponse`], it closes the window and passes the answer to the GUI that showed the dialog with
+//! [`Gui::respond_to_dialog`], running the executor it returns. Closing the dialog's window answers
 //! [`DialogResponse::Cancelled`].
 //!
-//! **File dialogs** are the platform's, so the host shows them. A host that can turns them on with
-//! [`Gui::set_file_dialogs`], takes the [`FileDialogRequest`]s after running events
-//! ([`Gui::take_file_dialog_requests`]), shows each [`FileDialog`] for its window, and passes what the user chose to
+//! **File dialogs** are the platform's, so the host shows them ([`HostCapabilities::file_dialogs`]): for each
+//! [`HostRequest::FileDialog`], it shows the [`FileDialog`] for its window, and passes what the user chose to
 //! [`Gui::respond_to_file_dialog`] (no paths if they cancelled), running the executor it returns. Until then, the GUI
 //! ignores input. Without them, as in a game, file dialogs are cancelled as soon as they are shown.
+//!
+//! **Drags** that start in the GUI are run by the GUI inside its area, unless the host runs them
+//! ([`HostCapabilities::platform_drags`]) with the platform's drag and drop, so that they can leave the window: see
+//! [`HostRequest::Drag`].
 //!
 //! **Optionally**, the host applies [`Gui::cursor`], enables its input method while [`Gui::text_input`] is `Some`
 //! (telling it the caret's area and whether a password is typed), installs a system clipboard ([`Gui::set_clipboard`];
@@ -153,6 +160,7 @@ mod events;
 mod file_dialog;
 mod glyph;
 mod glyph_atlas;
+mod host;
 mod input;
 mod metric_style;
 mod popup;
@@ -191,8 +199,8 @@ pub use zeroize::Zeroizing;
 
 pub(crate) use crate::events::CurrentWidget;
 pub use crate::{
-    clipboard::*, command::*, context::*, dialog::*, drag::*, events::*, file_dialog::*, input::*, metric_style::*,
-    popup::*, shortcut::*, text_layout::*, widget::*, window::*,
+    clipboard::*, command::*, context::*, dialog::*, drag::*, events::*, file_dialog::*, host::*, input::*,
+    metric_style::*, popup::*, shortcut::*, text_layout::*, widget::*, window::*,
 };
 use crate::{
     popup::{Popup, PopupState},
@@ -306,18 +314,12 @@ pub struct Gui {
     labelled_by: SecondaryMap<NodeId, NodeId>,
     root: NodeId,
     popups: Vec<Popup>,
-    /// Whether the host gives popups surfaces of their own.
-    popup_surfaces: bool,
-    /// What the host should do about popup surfaces, until it takes them.
-    popup_events: Vec<PopupEvent>,
+    /// What the host does for the GUI.
+    host: HostCapabilities,
+    /// What the GUI asked of the host, until it takes it.
+    host_requests: Vec<HostRequest>,
     /// The dialogs shown and not answered yet.
     dialogs: SlotMap<DialogId, dialog::ShownDialog>,
-    /// Whether the host gives dialogs windows of their own.
-    dialog_windows: bool,
-    /// The dialogs the host should open windows for, until it takes them.
-    dialog_requests: Vec<DialogRequest>,
-    /// In a dialog's own window, the user's answer, until the host takes it.
-    dialog_response: Option<DialogResponse>,
     /// Each node's tooltip.
     tooltips: SecondaryMap<NodeId, String>,
     /// What the tooltip is doing.
@@ -329,18 +331,10 @@ pub struct Gui {
     /// The widget the last drag that started in the GUI started from, until it ends or the next press: it and the
     /// nodes around it don't take the drag back.
     drag_source: Option<NodeId>,
-    /// Whether the host runs the drags that start in the GUI.
-    platform_drags: bool,
-    /// A drag that started in the GUI, for the host to run, until it takes it.
-    platform_drag: Option<DragData>,
     /// When each widget's timer is due.
     timers: SecondaryMap<NodeId, web_time::Instant>,
     /// The file dialogs shown and not answered yet, with their handlers.
     file_dialogs: SlotMap<FileDialogId, EventFn<Vec<std::path::PathBuf>>>,
-    /// Whether the host shows file dialogs.
-    file_dialogs_shown_by_host: bool,
-    /// The file dialogs the host should show, until it takes them.
-    file_dialog_requests: Vec<FileDialogRequest>,
     /// The last known pointer position, in the root surface's coordinates.
     pointer: PhysicalPoint,
     /// The surface the pointer is on: the root's, or a popup's own.
@@ -368,8 +362,6 @@ pub struct Gui {
     frame: Option<render::Frame>,
     theme_texture: Option<Texture>,
     exit_requested: bool,
-    /// What the GUI asked of its window, until the host takes it.
-    window_requests: Vec<WindowRequest>,
     commands: SlotMap<CommandId, Command>,
     /// The commands of the app action bar, which the host shows.
     app_actions: Vec<CommandId>,
@@ -398,23 +390,16 @@ impl Gui {
             labelled_by: SecondaryMap::new(),
             root,
             popups: Vec::new(),
-            popup_surfaces: false,
-            popup_events: Vec::new(),
+            host: HostCapabilities::default(),
+            host_requests: Vec::new(),
             dialogs: SlotMap::with_key(),
-            dialog_windows: false,
-            dialog_requests: Vec::new(),
-            dialog_response: None,
             tooltips: SecondaryMap::new(),
             tooltip_state: Default::default(),
             drop_targets: SecondaryMap::new(),
             drag: None,
             drag_source: None,
-            platform_drags: false,
-            platform_drag: None,
             timers: SecondaryMap::new(),
             file_dialogs: SlotMap::with_key(),
-            file_dialogs_shown_by_host: false,
-            file_dialog_requests: Vec::new(),
             pointer: PhysicalPoint::origin(),
             pointer_surface: None,
             pointer_inside: false,
@@ -435,7 +420,6 @@ impl Gui {
             frame: None,
             theme_texture: None,
             exit_requested: false,
-            window_requests: Vec::new(),
             commands: SlotMap::with_key(),
             app_actions: Vec::new(),
         }
@@ -539,10 +523,14 @@ impl Gui {
         self.tooltip_state = Default::default();
         self.drop_targets.clear();
         self.drag = None;
-        self.platform_drag = None;
         self.drag_source = None;
-        self.file_dialog_requests.clear();
-        self.dialog_requests.clear();
+        // Popups closed above, the window's own requests and a dialog's answer still go to the host.
+        self.host_requests.retain(|request| {
+            matches!(
+                request,
+                HostRequest::Popup(_) | HostRequest::Window(_) | HostRequest::DialogResponse(_)
+            )
+        });
         self.captured = None;
         self.focused = None;
         self.root = self.nodes.insert(Node::default());

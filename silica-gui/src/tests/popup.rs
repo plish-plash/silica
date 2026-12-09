@@ -190,7 +190,10 @@ fn clear_removes_popups_and_capture() {
 #[test]
 fn popups_opened_from_a_popup_close_with_it() {
     let mut gui = test_gui();
-    gui.set_popup_surfaces(true);
+    gui.set_host_capabilities(HostCapabilities {
+        popup_surfaces: true,
+        ..Default::default()
+    });
     let item = gui.create_node(Style {
         min_size: Size::new(40, 10),
         ..Default::default()
@@ -210,7 +213,7 @@ fn popups_opened_from_a_popup_close_with_it() {
     gui.layout();
     gui.add_popup(submenu, PopupAnchor::Beside(item), true);
     // The submenu is placed against the item, on the menu's surface.
-    let events = gui.take_popup_events();
+    let events = popup_events(&mut gui);
     let Some(PopupEvent::Opened { popup, placement, .. }) = events.last() else {
         panic!("expected the submenu to open, not {events:?}");
     };
@@ -221,7 +224,7 @@ fn popups_opened_from_a_popup_close_with_it() {
     // Removing the menu closes the submenu first, as Wayland requires.
     gui.remove_popup(menu);
     assert_eq!(
-        gui.take_popup_events(),
+        popup_events(&mut gui),
         [
             PopupEvent::Closed { popup: submenu },
             PopupEvent::Closed { popup: menu }
@@ -233,11 +236,14 @@ fn popups_opened_from_a_popup_close_with_it() {
 #[test]
 fn host_gives_a_popup_a_surface() {
     let mut gui = test_gui();
-    gui.set_popup_surfaces(true);
+    gui.set_host_capabilities(HostCapabilities {
+        popup_surfaces: true,
+        ..Default::default()
+    });
     let (dropdown, menu) = open_dropdown(&mut gui);
     let size = gui.get_area(menu).unwrap().border_rect().size;
     assert_eq!(
-        gui.take_popup_events(),
+        popup_events(&mut gui),
         [PopupEvent::Opened {
             popup: menu,
             placement: PopupPlacement {
@@ -276,7 +282,7 @@ fn host_gives_a_popup_a_surface() {
         executor.execute(&mut gui, &mut ());
     }
     assert_eq!(dropdown.value(&gui), Some(2));
-    assert_eq!(gui.take_popup_events(), [PopupEvent::Closed { popup: menu }]);
+    assert_eq!(popup_events(&mut gui), [PopupEvent::Closed { popup: menu }]);
     // Events for a popup without a surface of its own go back to the host.
     let (_, unhandled) = gui.handle_popup_input(menu, motion(1, 1));
     assert_eq!(unhandled, Some(motion(1, 1)));
@@ -285,28 +291,34 @@ fn host_gives_a_popup_a_surface() {
 #[test]
 fn click_on_the_window_closes_a_popup_on_its_own_surface() {
     let mut gui = test_gui();
-    gui.set_popup_surfaces(true);
+    gui.set_host_capabilities(HostCapabilities {
+        popup_surfaces: true,
+        ..Default::default()
+    });
     let (_, menu) = open_dropdown(&mut gui);
     let size = gui.get_area(menu).unwrap().border_rect().size;
     gui.place_popup(menu, PhysicalRect::new(PhysicalPoint::new(0, 580), size));
-    gui.take_popup_events();
+    popup_events(&mut gui);
     // A press on the window, away from where the menu's surface is, is outside the menu.
     send(&mut gui, motion(5, 10));
     send(&mut gui, press());
-    assert_eq!(gui.take_popup_events(), [PopupEvent::Closed { popup: menu }]);
+    assert_eq!(popup_events(&mut gui), [PopupEvent::Closed { popup: menu }]);
     assert!(gui.get_area(menu).is_none(), "the dropdown deleted its menu");
 }
 
 #[test]
 fn dismissed_popup_tells_what_opened_it() {
     let mut gui = test_gui();
-    gui.set_popup_surfaces(true);
+    gui.set_host_capabilities(HostCapabilities {
+        popup_surfaces: true,
+        ..Default::default()
+    });
     let (dropdown, menu) = open_dropdown(&mut gui);
     let size = gui.get_area(menu).unwrap().border_rect().size;
     gui.place_popup(menu, PhysicalRect::new(PhysicalPoint::new(0, 580), size));
-    gui.take_popup_events();
+    popup_events(&mut gui);
     gui.dismiss_popup(menu).execute(&mut gui, &mut ());
-    assert_eq!(gui.take_popup_events(), [PopupEvent::Closed { popup: menu }]);
+    assert_eq!(popup_events(&mut gui), [PopupEvent::Closed { popup: menu }]);
     assert!(gui.get_area(menu).is_none(), "the dropdown deleted its menu");
     assert_eq!(
         gui.focused(),
@@ -321,31 +333,37 @@ fn dismissed_popup_tells_what_opened_it() {
 #[test]
 fn popup_on_a_surface_follows_its_anchor() {
     let mut gui = test_gui();
-    gui.set_popup_surfaces(true);
+    gui.set_host_capabilities(HostCapabilities {
+        popup_surfaces: true,
+        ..Default::default()
+    });
     let (dropdown, menu) = open_dropdown(&mut gui);
     let size = gui.get_area(menu).unwrap().border_rect().size;
     gui.place_popup(menu, PhysicalRect::new(PhysicalPoint::new(0, 580), size));
     draw(&mut gui);
-    gui.take_popup_events();
+    popup_events(&mut gui);
     // A node above the dropdown grows, so the dropdown moves down, and the host is asked to move the menu.
     let spacer = gui.children(gui.root())[0];
     gui.modify_style(spacer, |style| style.min_size = Size::new(10, 80));
     draw(&mut gui);
     let anchor_rect = gui.get_area(dropdown).unwrap().border_rect();
     assert!(matches!(
-        gui.take_popup_events().as_slice(),
+        popup_events(&mut gui).as_slice(),
         [PopupEvent::Moved { popup, placement }] if *popup == menu && placement.anchor_rect == anchor_rect
     ));
     // Nothing changed since, so nothing is sent.
     gui.request_layout(gui.root());
     draw(&mut gui);
-    assert_eq!(gui.take_popup_events(), []);
+    assert_eq!(popup_events(&mut gui), []);
 }
 
 #[test]
 fn refused_popup_is_drawn_inside_the_window() {
     let mut gui = test_gui();
-    gui.set_popup_surfaces(true);
+    gui.set_host_capabilities(HostCapabilities {
+        popup_surfaces: true,
+        ..Default::default()
+    });
     let (dropdown, menu) = open_dropdown(&mut gui);
     gui.refuse_popup(menu);
     draw(&mut gui);
@@ -354,8 +372,5 @@ fn refused_popup_is_drawn_inside_the_window() {
     assert_eq!(menu_rect.origin, PhysicalPoint::new(dropdown.min_x(), dropdown.max_y()));
     // The host is still told when it closes, since it was told it opened.
     send(&mut gui, tap(Key::Escape));
-    assert_eq!(
-        gui.take_popup_events().last(),
-        Some(&PopupEvent::Closed { popup: menu })
-    );
+    assert_eq!(popup_events(&mut gui).last(), Some(&PopupEvent::Closed { popup: menu }));
 }

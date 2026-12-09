@@ -8,9 +8,9 @@ use std::{
 
 use silica_app::{App, AppContext, Backend, Capabilities, MessageSender, WindowId, WindowOptions};
 use silica_gui::{
-    CursorIcon, DragData, DragKind, EventExecutor, FileDialogId, Gui, InputEvent, InputPurpose, KeyInput,
-    KeyboardEvent as _, Limit, NodeId, PhysicalPoint, PhysicalRect, PhysicalSizeLimit, TextInput, Themes, Variant,
-    WindowFrame, render::GuiResources,
+    CursorIcon, DragData, DragKind, EventExecutor, FileDialogId, Gui, HostCapabilities, HostRequest, InputEvent,
+    InputPurpose, KeyInput, KeyboardEvent as _, Limit, NodeId, PhysicalPoint, PhysicalRect, PhysicalSizeLimit,
+    TextInput, Themes, Variant, WindowFrame, render::GuiResources,
 };
 use silica_wgpu::TargetSize;
 use winit::{
@@ -171,7 +171,10 @@ impl AppWindow {
             .expect("`Themes::with_roles` checked that every theme has the roles");
         gui.set_scale_factor(window.scale_factor() as f32);
         gui.set_clipboard(Box::new(SystemClipboard::new()));
-        gui.set_file_dialogs(true);
+        gui.set_host_capabilities(HostCapabilities {
+            file_dialogs: true,
+            ..Default::default()
+        });
         let root = build(&mut gui);
         gui.set_root(root);
         let frame = WindowFrame::new(&mut gui, &options.title);
@@ -430,8 +433,12 @@ impl<A: App> Runner<A> {
     }
     fn update(&mut self, event_loop: &ActiveEventLoop) {
         if let Some(window) = self.shared.window.as_mut() {
-            for request in window.gui.take_file_dialog_requests() {
-                crate::file_dialog::show(&window.window, request, self.shared.proxy.clone());
+            // The window has winit's decorations and no popup surfaces, dialog windows or drags of its own, so file
+            // dialogs are all it is asked for.
+            for request in window.gui.take_host_requests() {
+                if let HostRequest::FileDialog(request) = request {
+                    crate::file_dialog::show(&window.window, request, self.shared.proxy.clone());
+                }
             }
             window.update();
         }

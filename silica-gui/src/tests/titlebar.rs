@@ -27,17 +27,17 @@ fn dragging_moves_the_window_and_double_clicking_maximizes_it() {
     send(&mut gui, press());
     // A small movement is part of a click.
     send(&mut gui, motion(x + 2, y));
-    assert_eq!(gui.take_window_requests(), []);
+    assert_eq!(window_requests(&mut gui), []);
     send(&mut gui, motion(x + 10, y));
     send(&mut gui, motion(x + 20, y));
-    assert_eq!(gui.take_window_requests(), [WindowRequest::Move]);
+    assert_eq!(window_requests(&mut gui), [WindowRequest::Move]);
     send(&mut gui, release());
 
     send(&mut gui, press());
     send(&mut gui, release());
     send(&mut gui, press());
     send(&mut gui, release());
-    assert_eq!(gui.take_window_requests(), [WindowRequest::ToggleMaximized]);
+    assert_eq!(window_requests(&mut gui), [WindowRequest::ToggleMaximized]);
 
     let secondary = |pressed| {
         InputEvent::MouseButton(Mouse {
@@ -48,7 +48,7 @@ fn dragging_moves_the_window_and_double_clicking_maximizes_it() {
     send(&mut gui, secondary(true));
     send(&mut gui, secondary(false));
     let point = PhysicalPoint::new(x + 20, y);
-    assert_eq!(gui.take_window_requests(), [WindowRequest::ShowMenu(point)]);
+    assert_eq!(window_requests(&mut gui), [WindowRequest::ShowMenu(point)]);
 }
 
 #[test]
@@ -59,7 +59,7 @@ fn the_buttons_ask_the_window() {
     click(&mut gui, maximize);
     click(&mut gui, close);
     assert_eq!(
-        gui.take_window_requests(),
+        window_requests(&mut gui),
         [
             WindowRequest::Minimize,
             WindowRequest::ToggleMaximized,

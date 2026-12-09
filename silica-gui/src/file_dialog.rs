@@ -44,7 +44,7 @@ pub struct FileFilter {
 /// nothing if they cancelled.
 ///
 /// A host that shows no file dialogs, such as a game that embeds silica, needs to do nothing about them: they are then
-/// cancelled at once (see [`Gui::set_file_dialogs`]).
+/// cancelled at once (see [`HostCapabilities::file_dialogs`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileDialog {
     kind: FileDialogKind,
@@ -224,7 +224,7 @@ impl FileDialogBuilder<SaveFile> {
     }
 }
 
-/// A file dialog the host should show. Take these with [`Gui::take_file_dialog_requests`].
+/// A file dialog the host should show. The host takes these as [`HostRequest::FileDialog`]s.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileDialogRequest {
     /// The dialog, to answer with [`Gui::respond_to_file_dialog`].
@@ -234,19 +234,6 @@ pub struct FileDialogRequest {
 }
 
 impl Gui {
-    /// Whether the host shows file dialogs. If it does, every [`FileDialog`] shown after this is a
-    /// [`FileDialogRequest`] the host takes with [`take_file_dialog_requests`](Self::take_file_dialog_requests), and
-    /// answers with [`respond_to_file_dialog`](Self::respond_to_file_dialog). The default is `false`: file dialogs are
-    /// cancelled as soon as they are shown, with a warning, so a host that has none needs to do nothing about them.
-    pub fn set_file_dialogs(&mut self, enabled: bool) {
-        self.file_dialogs_shown_by_host = enabled;
-    }
-    /// Takes the file dialogs to show since the last call, in order. Hosts take these after each
-    /// [`EventExecutor::execute`] and after app code changed the GUI. Always empty unless
-    /// [`set_file_dialogs`](Self::set_file_dialogs) is on.
-    pub fn take_file_dialog_requests(&mut self) -> Vec<FileDialogRequest> {
-        std::mem::take(&mut self.file_dialog_requests)
-    }
     /// Whether a file dialog is waiting for its answer. Until it is answered, the GUI ignores input.
     pub fn file_dialog_shown(&self) -> bool {
         !self.file_dialogs.is_empty()
@@ -266,8 +253,8 @@ impl Gui {
     fn show_file_dialog(&mut self, dialog: FileDialog, on_response: EventFn<Vec<PathBuf>>) -> FileDialogId {
         self.hide_tooltip();
         let id = self.file_dialogs.insert(on_response);
-        if self.file_dialogs_shown_by_host {
-            self.file_dialog_requests.push(FileDialogRequest { id, dialog });
+        if self.host.file_dialogs {
+            self.request_host(HostRequest::FileDialog(FileDialogRequest { id, dialog }));
         } else {
             log::warn!("this host shows no file dialogs, so \"{}\" is cancelled", dialog.title);
             if let Some(on_response) = self.file_dialogs.remove(id) {

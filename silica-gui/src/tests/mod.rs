@@ -444,3 +444,54 @@ fn set_theme_checks_the_roles() {
     gui.set_theme(Rc::new(Theme::dark().extend(&extension).unwrap()))
         .unwrap();
 }
+
+/// Takes `gui`'s host requests, and keeps those `f` picks.
+fn host_requests<T>(gui: &mut Gui, f: impl FnMut(HostRequest) -> Option<T>) -> Vec<T> {
+    gui.take_host_requests().into_iter().filter_map(f).collect()
+}
+/// Takes `gui`'s host requests, and keeps its popup events.
+fn popup_events(gui: &mut Gui) -> Vec<PopupEvent> {
+    host_requests(gui, |request| match request {
+        HostRequest::Popup(event) => Some(event),
+        _ => None,
+    })
+}
+/// Takes `gui`'s host requests, and keeps what it asked of its window.
+fn window_requests(gui: &mut Gui) -> Vec<WindowRequest> {
+    host_requests(gui, |request| match request {
+        HostRequest::Window(request) => Some(request),
+        _ => None,
+    })
+}
+/// Takes `gui`'s host requests, and keeps the dialogs it asked windows for.
+fn dialog_requests(gui: &mut Gui) -> Vec<DialogRequest> {
+    host_requests(gui, |request| match request {
+        HostRequest::OpenDialog(request) => Some(request),
+        _ => None,
+    })
+}
+/// Takes `gui`'s host requests, and keeps the first dialog response, in a dialog's window.
+fn dialog_response(gui: &mut Gui) -> Option<DialogResponse> {
+    host_requests(gui, |request| match request {
+        HostRequest::DialogResponse(response) => Some(response),
+        _ => None,
+    })
+    .into_iter()
+    .next()
+}
+/// Takes `gui`'s host requests, and keeps the file dialogs it asked for.
+fn file_dialog_requests(gui: &mut Gui) -> Vec<FileDialogRequest> {
+    host_requests(gui, |request| match request {
+        HostRequest::FileDialog(request) => Some(request),
+        _ => None,
+    })
+}
+/// Takes `gui`'s host requests, and keeps the first drag for the host to run.
+fn platform_drag(gui: &mut Gui) -> Option<DragData> {
+    host_requests(gui, |request| match request {
+        HostRequest::Drag(data) => Some(data),
+        _ => None,
+    })
+    .into_iter()
+    .next()
+}

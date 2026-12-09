@@ -6,7 +6,7 @@ use crate::*;
 
 /// Something a widget asks the window its GUI is in to do, which only the host can: the window belongs to the desktop.
 /// Widgets ask with [`InputContext::request_window`], event handlers with [`Gui::request_window`], and the host takes
-/// the requests with [`Gui::take_window_requests`] after running the events of each input.
+/// the requests as [`HostRequest::Window`]s, with [`Gui::take_host_requests`].
 ///
 /// A [`TitleBar`] asks for these. A host that doesn't decorate windows itself can ignore them.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -29,12 +29,7 @@ impl Gui {
     /// Asks the host to do something with the window, such as to close it. Widgets ask during input with
     /// [`InputContext::request_window`]; this is for event handlers, such as a title bar's close button.
     pub fn request_window(&mut self, request: WindowRequest) {
-        self.window_requests.push(request);
-    }
-    /// Takes what the GUI asked of its window since this was last called, in the order it was asked. Hosts call this
-    /// after running the events of each input.
-    pub fn take_window_requests(&mut self) -> Vec<WindowRequest> {
-        std::mem::take(&mut self.window_requests)
+        self.request_host(HostRequest::Window(request));
     }
     /// Sets the commands of the app action bar: a few app-wide actions, such as New, Open and Save, which the desktop
     /// backends show in the title bar they draw, between the title and the window controls, or along the top of the

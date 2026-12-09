@@ -95,8 +95,8 @@ impl PopupPlacement {
     }
 }
 
-/// What the host should do about a popup's surface. Hosts that give popups surfaces of their own turn these on with
-/// [`Gui::set_popup_surfaces`] and take them with [`Gui::take_popup_events`]. Every `Opened` is followed by exactly
+/// What the host should do about a popup's surface. Hosts that give popups surfaces of their own
+/// ([`HostCapabilities::popup_surfaces`]) take these as [`HostRequest::Popup`]s. Every `Opened` is followed by exactly
 /// one `Closed` for the same popup, and the popups opened from inside a popup close before it does.
 #[derive(Debug, Clone, PartialEq)]
 pub enum PopupEvent {
@@ -169,7 +169,7 @@ pub(crate) struct Popup {
 impl Gui {
     /// Shows `popup` above the rest of the GUI, at its measured size, placed against `anchor` (see [`PopupSide`]).
     ///
-    /// If the host gives popups surfaces of their own ([`set_popup_surfaces`](Self::set_popup_surfaces)), the popup
+    /// If the host gives popups surfaces of their own ([`HostCapabilities::popup_surfaces`]), the popup
     /// can extend past the GUI's area. Otherwise it is kept inside the area set by [`set_area`](Self::set_area), or
     /// inside the surface of the popup its anchor is in. Popups are laid out again whenever the tree is, so they follow
     /// their anchor and stay inside the area when it changes.
@@ -223,7 +223,7 @@ impl Gui {
         };
         // A centered popup is a dialog, which stays inside the window: on a surface of its own, it would take a grab
         // that a click outside the app ends.
-        let inline = !self.popup_surfaces || matches!(anchor, Anchor::Center);
+        let inline = !self.host.popup_surfaces || matches!(anchor, Anchor::Center);
         let Some(placement) = self.measure_popup(node, anchor, inline, self.popups.len(), None) else {
             return;
         };
@@ -243,11 +243,11 @@ impl Gui {
             frame: None,
         });
         if !inline {
-            self.popup_events.push(PopupEvent::Opened {
+            self.request_host(HostRequest::Popup(PopupEvent::Opened {
                 popup: node,
                 placement,
                 modal,
-            });
+            }));
         }
         self.layout_popup(self.popups.len() - 1);
         if modal && let Some(first) = self.focus_order().first() {
@@ -264,19 +264,6 @@ impl Gui {
         }
     }
 
-    /// Whether the host gives popups surfaces of their own. If it does, every popup opened after this is announced
-    /// with a [`PopupEvent`], and isn't drawn until the host places it or refuses it. The default is `false`: popups
-    /// are drawn inside the GUI's area, and a host that never gives them surfaces needs to do nothing about them.
-    pub fn set_popup_surfaces(&mut self, enabled: bool) {
-        self.popup_surfaces = enabled;
-    }
-    /// Takes what the host should do about popup surfaces since the last call, in order. Hosts that give popups
-    /// surfaces take these after each [`handle_input`](Self::handle_input) and [`EventExecutor::execute`], and after
-    /// [`prepare`](Self::prepare), which lays out and can move popups. Always empty unless
-    /// [`set_popup_surfaces`](Self::set_popup_surfaces) is on.
-    pub fn take_popup_events(&mut self) -> Vec<PopupEvent> {
-        std::mem::take(&mut self.popup_events)
-    }
     /// Tells the GUI where the host placed `popup`'s surface: `rect` is in physical pixels in its parent surface's
     /// coordinates (see [`PopupPlacement::parent`]), and its size is the surface's, which may be smaller than the
     /// popup's measured size if it didn't fit. The popup is then laid out to fill its surface, and drawn by
@@ -472,10 +459,11 @@ impl Gui {
         };
         silica_layout::layout(&mut self.nodes, &self.children, node, rect);
         let popup = &mut self.popups[index];
-        if popup.announced && placement != popup.placement {
-            self.popup_events.push(PopupEvent::Moved { popup: node, placement });
-        }
+        let moved = popup.announced && placement != popup.placement;
         popup.placement = placement;
+        if moved {
+            self.request_host(HostRequest::Popup(PopupEvent::Moved { popup: node, placement }));
+        }
     }
     /// Stops showing the popup at `index`, after the popups opened from inside it, topmost first. Those are told they
     /// were dismissed, and so is the popup at `index` if `dismissed`.
@@ -493,7 +481,7 @@ impl Gui {
             };
             let popup = self.popups.remove(index);
             if popup.announced {
-                self.popup_events.push(PopupEvent::Closed { popup: id });
+                self.request_host(HostRequest::Popup(PopupEvent::Closed { popup: id }));
             }
             self.leave_surface(id);
             self.give_back_focus(&popup);
@@ -514,7 +502,7 @@ impl Gui {
     pub(crate) fn close_all_popups(&mut self) {
         for popup in std::mem::take(&mut self.popups).into_iter().rev() {
             if popup.announced {
-                self.popup_events.push(PopupEvent::Closed { popup: popup.node });
+                self.request_host(HostRequest::Popup(PopupEvent::Closed { popup: popup.node }));
             }
         }
         self.pointer_surface = None;

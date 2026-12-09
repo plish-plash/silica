@@ -7,7 +7,10 @@ use super::*;
 #[test]
 fn the_host_shows_file_dialogs_and_answers_them() {
     let mut gui = test_gui();
-    gui.set_file_dialogs(true);
+    gui.set_host_capabilities(HostCapabilities {
+        file_dialogs: true,
+        ..Default::default()
+    });
     let chosen = Rc::new(RefCell::new(None));
     let id = {
         let chosen = chosen.clone();
@@ -16,7 +19,7 @@ fn the_host_shows_file_dialogs_and_answers_them() {
             .folder("/tmp")
             .show(&mut gui, move |_, path| *chosen.borrow_mut() = Some(path))
     };
-    let [request] = &gui.take_file_dialog_requests()[..] else {
+    let [request] = &file_dialog_requests(&mut gui)[..] else {
         panic!("one request");
     };
     assert_eq!(request.id, id);
@@ -40,7 +43,10 @@ fn the_host_shows_file_dialogs_and_answers_them() {
 #[test]
 fn the_window_ignores_input_until_the_dialog_is_answered() {
     let mut gui = test_gui();
-    gui.set_file_dialogs(true);
+    gui.set_host_capabilities(HostCapabilities {
+        file_dialogs: true,
+        ..Default::default()
+    });
     let clicks = Rc::new(RefCell::new(0));
     let button = {
         let clicks = clicks.clone();
@@ -73,8 +79,30 @@ fn without_a_host_file_dialogs_are_cancelled() {
             .multiple()
             .show(&mut gui, move |_, paths| *chosen.borrow_mut() = Some(paths));
     }
-    assert!(gui.take_file_dialog_requests().is_empty());
+    assert!(file_dialog_requests(&mut gui).is_empty());
     assert!(!gui.file_dialog_shown());
     EventExecutor::new().execute(&mut gui, &mut ());
     assert_eq!(chosen.take(), Some(Vec::new()));
+}
+
+#[test]
+fn host_requests_keep_the_order_they_were_asked_in() {
+    let mut gui = test_gui();
+    gui.set_host_capabilities(HostCapabilities {
+        file_dialogs: true,
+        ..Default::default()
+    });
+    gui.request_window(WindowRequest::Minimize);
+    FileDialog::open_builder("Open").show(&mut gui, |_, _| {});
+    gui.request_window(WindowRequest::Close);
+    let requests = gui.take_host_requests();
+    assert!(matches!(
+        requests[..],
+        [
+            HostRequest::Window(WindowRequest::Minimize),
+            HostRequest::FileDialog(_),
+            HostRequest::Window(WindowRequest::Close)
+        ]
+    ));
+    assert!(gui.take_host_requests().is_empty());
 }

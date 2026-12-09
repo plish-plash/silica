@@ -108,10 +108,13 @@ fn the_window_below_ignores_input() {
 #[test]
 fn a_host_can_show_dialogs_in_windows_of_their_own() {
     let (mut gui, button, answered) = dialog_gui();
-    gui.set_dialog_windows(true);
+    gui.set_host_capabilities(HostCapabilities {
+        dialog_windows: true,
+        ..Default::default()
+    });
     let id = confirm(&mut gui, false, &answered);
     assert!(gui.popups.is_empty());
-    let [request] = &gui.take_dialog_requests()[..] else {
+    let [request] = &dialog_requests(&mut gui)[..] else {
         panic!("one request");
     };
     assert_eq!((request.id, request.dialog.title()), (id, "Delete Everything"));
@@ -126,9 +129,9 @@ fn a_host_can_show_dialogs_in_windows_of_their_own() {
     let text = window.children(root)[0];
     assert_eq!(window.children(text).len(), 1);
     send(&mut window, tap(Key::Enter));
-    let response = window.take_dialog_response().unwrap();
+    let response = dialog_response(&mut window).unwrap();
     assert_eq!(response, DialogResponse::Confirmed);
-    assert_eq!(window.take_dialog_response(), None);
+    assert_eq!(dialog_response(&mut window), None);
 
     // And gives the answer back.
     gui.respond_to_dialog(id, response).execute(&mut gui, &mut ());
