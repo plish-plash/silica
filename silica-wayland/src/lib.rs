@@ -31,7 +31,11 @@
 //! and a [`TitleBar`](silica_gui::TitleBar) from the theme, which move, maximize and resize the window. Set
 //! `SILICA_DECORATIONS=client` to ask for client-side decorations on a compositor that has server-side ones.
 //!
-//! Not done yet (ROADMAP Phase 7.3 and 7.7): drag and drop, and input from more than one seat.
+//! Drag and drop goes through the compositor (`wl_data_device`): what is dragged out of a GUI can be dropped on
+//! another window or app, as text, files (`text/uri-list`) or, between the app's own windows, the app's own values, and
+//! text and files dragged from other apps can be dropped on a GUI.
+//!
+//! Not done yet (ROADMAP Phase 7.3): input from more than one seat.
 //!
 //! On platforms without Wayland, the crate is empty.
 //!
@@ -63,6 +67,7 @@
 
 mod accessibility;
 mod clipboard;
+mod drag;
 mod file_chooser;
 mod gpu;
 mod handlers;

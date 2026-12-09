@@ -5,12 +5,7 @@ use silica_gui::{PhysicalPoint, WheelDelta};
 use smithay_client_toolkit::{
     activation::{ActivationHandler, RequestData},
     compositor::CompositorHandler,
-    data_device_manager::{
-        WritePipe,
-        data_device::DataDeviceHandler,
-        data_offer::{DataOfferHandler, DragOffer},
-        data_source::DataSourceHandler,
-    },
+    data_device_manager::{WritePipe, data_source::DataSourceHandler},
     delegate_registry,
     output::{OutputHandler, OutputState},
     primary_selection::{device::PrimarySelectionDeviceHandler, selection::PrimarySelectionSourceHandler},
@@ -35,8 +30,8 @@ use smithay_client_toolkit::{
 use wayland_client::{
     Connection, QueueHandle,
     protocol::{
-        wl_data_device::WlDataDevice, wl_data_device_manager::DndAction, wl_data_source::WlDataSource,
-        wl_keyboard::WlKeyboard, wl_output, wl_pointer::WlPointer, wl_seat::WlSeat, wl_surface::WlSurface,
+        wl_data_device_manager::DndAction, wl_data_source::WlDataSource, wl_keyboard::WlKeyboard, wl_output,
+        wl_pointer::WlPointer, wl_seat::WlSeat, wl_surface::WlSurface,
     },
 };
 use wayland_protocols::wp::primary_selection::zv1::client::{
@@ -509,20 +504,7 @@ impl<A: App> ActivationHandler for Runtime<A> {
     }
 }
 
-// Selections. Drag and drop isn't supported yet (ROADMAP Phase 7.3): drags over the app's windows are refused.
-
-impl<A: App> DataDeviceHandler for Runtime<A> {
-    fn enter(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice, _: f64, _: f64, _: &WlSurface) {}
-    fn leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {}
-    fn motion(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice, _: f64, _: f64) {}
-    fn selection(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {}
-    fn drop_performed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {}
-}
-
-impl<A: App> DataOfferHandler for Runtime<A> {
-    fn source_actions(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &mut DragOffer, _: DndAction) {}
-    fn selected_action(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &mut DragOffer, _: DndAction) {}
-}
+// Selections, and the source of the app's own drags. Drags over the app's windows are handled in `drag.rs`.
 
 impl<A: App> DataSourceHandler for Runtime<A> {
     fn accept_mime(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataSource, _: Option<String>) {}
@@ -534,13 +516,24 @@ impl<A: App> DataSourceHandler for Runtime<A> {
         mime: String,
         pipe: WritePipe,
     ) {
-        self.state.selections.borrow().send_clipboard(source, &mime, pipe);
+        let selections = self.state.selections.borrow();
+        if selections.is_drag_source(source) {
+            selections.send_drag(&mime, pipe);
+        } else {
+            selections.send_clipboard(source, &mime, pipe);
+        }
     }
+    // A drag's source is cancelled when it is dropped where nothing accepts it, as well as when it is replaced.
     fn cancelled(&mut self, _: &Connection, _: &QueueHandle<Self>, source: &WlDataSource) {
-        self.state.selections.borrow_mut().clipboard_cancelled(source);
+        let mut selections = self.state.selections.borrow_mut();
+        if !selections.drag_ended(source) {
+            selections.clipboard_cancelled(source);
+        }
     }
     fn dnd_dropped(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataSource) {}
-    fn dnd_finished(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataSource) {}
+    fn dnd_finished(&mut self, _: &Connection, _: &QueueHandle<Self>, source: &WlDataSource) {
+        self.state.selections.borrow_mut().drag_ended(source);
+    }
     fn action(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataSource, _: DndAction) {}
 }
 

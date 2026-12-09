@@ -155,6 +155,8 @@ pub struct Wayland<A: App> {
     pub(crate) keyboard_focus: Option<WindowId>,
     /// The window the pointer is over, and the popup if it is over one of the window's popups.
     pub(crate) pointer_focus: Option<(WindowId, Option<NodeId>)>,
+    /// The drag over one of the windows, if any.
+    pub(crate) drag_over: Option<crate::drag::DragOver>,
     /// The cursor last set, while the pointer is over a window.
     pub(crate) cursor: Option<pointer::CursorIcon>,
     /// The window whose resize border the pointer is on, and the edge it grabs there.
@@ -254,6 +256,7 @@ pub(crate) fn run<A: App>(themes: Themes, app: A, hooks: Hooks<A>) {
         last_serial: None,
         keyboard_focus: None,
         pointer_focus: None,
+        drag_over: None,
         cursor: None,
         pointer_edge: None,
         modifiers: silica_gui::Modifiers::NONE,
@@ -374,6 +377,7 @@ impl<A: App> Runtime<A> {
         for index in 0..self.state.windows.len() {
             self.state.handle_popup_events(index);
         }
+        self.start_drags();
         self.state.update_cursor();
         self.state.update_text_input();
         if self.state.windows.iter().any(|window| window.gui.exit_requested()) {
@@ -699,6 +703,8 @@ impl<A: App> Wayland<A> {
         gui.set_popup_surfaces(popup_surfaces);
         gui.set_dialog_windows(true);
         gui.set_file_dialogs(true);
+        // The compositor runs drags, so that they can leave the window, if it has a data device.
+        gui.set_platform_drags(self.selections.borrow().data_manager.is_some());
         let root = build(&mut gui);
         gui.set_root(root);
         gui

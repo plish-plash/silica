@@ -477,6 +477,8 @@ impl Gui {
                 return None;
             }
             InputEvent::MouseButton(mouse) if mouse.is_pressed() => {
+                // A drag the platform ran has ended by the next press, wherever it was dropped.
+                self.drag_source = None;
                 let button = mouse.button();
                 let now = Instant::now();
                 let clicks = match self.last_press {

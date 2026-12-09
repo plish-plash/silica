@@ -1,24 +1,40 @@
 //! The example's app, on platforms with Wayland.
 
-use std::collections::HashMap;
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+};
 
 use silica_app::{App, AppContext, MessageSender, WindowId, WindowOptions};
 use silica_gui::*;
 
-/// The files each window lists.
-const FILES: [&str; 8] = [
-    "Budget.ods",
-    "Holiday.jpg",
-    "Map.png",
-    "Notes.txt",
-    "Recipe.md",
-    "Report.pdf",
-    "Slides.odp",
-    "Song.ogg",
-];
+/// The files each window lists at first: this crate's own source files, so that dragging them out of the list drags
+/// real files.
+fn starting_files() -> Vec<PathBuf> {
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files: Vec<PathBuf> = std::fs::read_dir(source)
+        .map(|entries| entries.filter_map(|entry| Some(entry.ok()?.path())).collect())
+        .unwrap_or_default();
+    files.sort();
+    files
+}
+
+/// The name a file is listed by.
+fn file_name(path: &Path) -> String {
+    path.file_name()
+        .unwrap_or(path.as_os_str())
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// The paths of `files` as text, one to a line, as Copy puts them on the clipboard and a drag offers them to text.
+fn paths_text(files: &[&PathBuf]) -> String {
+    let paths: Vec<_> = files.iter().map(|path| path.to_string_lossy()).collect();
+    paths.join("\n")
+}
 
 /// A window's list of files.
-type FileList = WidgetId<ListView<String, MultipleSelection>>;
+type FileList = WidgetId<ListView<PathBuf, MultipleSelection>>;
 
 /// What the windows' handlers ask the app to do.
 enum Message {
@@ -97,13 +113,15 @@ impl Demo {
         let fullscreen = Button::checkbox_builder("Fullscreen").build(gui, |mut context, on| {
             context.app::<Demo>().send(Message::SetFullscreen(on));
         });
-        let files = ListView::multiple_builder("Files", |gui, name: &String| Label::builder(name).build(gui).into())
-            .items(FILES.map(String::from))
-            .modify_style(|style| {
-                style.min_size = Size::new(0, 50);
-                style.align_self = Some(Align::Stretch);
-            })
-            .build(gui, |_, _| {});
+        let files = ListView::multiple_builder("Files", |gui, path: &PathBuf| {
+            Label::builder(&file_name(path)).build(gui).into()
+        })
+        .items(starting_files())
+        .modify_style(|style| {
+            style.min_size = Size::new(0, 50);
+            style.align_self = Some(Align::Stretch);
+        })
+        .build(gui, |_, _| {});
         // Deleting acts on the selected files, so it is a selection action, shown above the list and enabled while
         // something is selected. The list also offers it as its context menu: right-click a file, or press the Menu key
         // or Shift+F10. It is destructive, so its command has the delete role, and its button is red.
@@ -112,10 +130,25 @@ impl Demo {
             .role(CommandRole::DELETE)
             .shortcut(Shortcut::new(Modifiers::NONE, Key::Delete))
             .build(gui, move |mut context| Demo::confirm_delete(context.gui(), files));
-        files.set_selection_actions(gui, [delete]);
+        // Copy puts the selected files' paths on the clipboard as text. Dragging the files out of the list, to a file
+        // manager or another window, does the same with the pointer, and Copy is its keyboard alternative.
+        let copy = Command::builder("Copy")
+            .shortcut(Shortcut::new(Modifiers::COMMAND, Key::C))
+            .build(gui, move |mut context| {
+                let gui = context.gui();
+                let paths: Vec<PathBuf> = (files.selected_indices(gui).into_iter())
+                    .filter_map(|index| files.item(gui, index))
+                    .collect();
+                let text = paths_text(&paths.iter().collect::<Vec<_>>());
+                gui.clipboard().set_text(&text);
+            });
+        files.set_selection_actions(gui, [copy, delete]);
+        files.set_drag(gui, copy, |paths| {
+            DragData::files(paths.iter().map(|path| path.to_path_buf())).with_text(paths_text(paths))
+        });
         // Opening a window acts on the app, so it is a command in the app action bar, which the title bar shows. It
         // has no icon, so its button shows its name. Adding files asks for them in the desktop's file dialog, and adds
-        // their names to the list.
+        // them to the list. Dropping files on the list adds them too, so Add Files is its keyboard alternative.
         let new_window = Command::builder("New Window")
             .shortcut(Shortcut::new(Modifiers::COMMAND, Key::N))
             .build(gui, |mut context| context.app::<Demo>().send(Message::NewWindow));
@@ -126,25 +159,30 @@ impl Demo {
                 FileDialog::open_builder("Add Files")
                     .multiple()
                     .show(context.gui(), move |mut context, paths| {
-                        let gui = context.gui();
-                        for path in paths {
-                            let name = path
-                                .file_name()
-                                .unwrap_or(path.as_os_str())
-                                .to_string_lossy()
-                                .into_owned();
-                            files.insert(gui, files.len(gui), name);
-                        }
+                        Demo::add_files(context.gui(), files, paths)
                     });
             });
+        files.set_drop_target(
+            gui,
+            Some(DropTarget::files(add_files, move |mut context, paths| {
+                Demo::add_files(context.gui(), files, paths)
+            })),
+        );
         gui.set_app_actions([add_files, new_window]);
         let root = column(gui, &[form.into(), maximized.into(), fullscreen.into(), files.into()]);
         (root, files)
     }
-    /// Asks whether to delete the files selected in `files`, and deletes them if the user confirms.
+    /// Adds `paths` to the end of `files`.
+    fn add_files(gui: &mut Gui, files: FileList, paths: Vec<PathBuf>) {
+        for path in paths {
+            files.insert(gui, files.len(gui), path);
+        }
+    }
+    /// Asks whether to remove the files selected in `files`, and removes them from the list if the user confirms.
     fn confirm_delete(gui: &mut Gui, files: FileList) {
         let names: Vec<String> = (files.selected_indices(gui).into_iter())
             .filter_map(|index| files.item(gui, index))
+            .map(|path| file_name(&path))
             .collect();
         let builder = match &names[..] {
             [] => return,

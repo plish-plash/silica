@@ -40,8 +40,8 @@ type DragItems<T> = (CommandId, Rc<dyn Fn(&[&T]) -> DragData>);
 /// labels in the rows.
 ///
 /// A list can let its selected items be dragged out of it ([`set_drag`](WidgetId::set_drag)), to drop on something
-/// that accepts them. Dropping on a list is up to the app ([`Builder::drop_target`]), and the ring goes around the
-/// list's panel.
+/// that accepts them. Dropping on a list is up to the app ([`Builder::drop_target`], or
+/// [`set_drop_target`](WidgetId::set_drop_target) on its handle), and the ring goes around the list's panel.
 ///
 /// Every item has a row, however many there are; a list that only builds the rows in view is planned (ROADMAP, Future
 /// work). Create one with [`ListView::builder`] or [`ListView::multiple_builder`].
@@ -497,6 +497,14 @@ impl<T: 'static, M: 'static> WidgetId<ListView<T, M>> {
         };
         list.drag = Some((alternative, Rc::new(data)));
         list.state.borrow_mut().draggable = true;
+    }
+    /// Makes the list accept drops of what `target` accepts, or stops it with `None`, as [`Gui::set_drop_target`]
+    /// does, with the ring around the panel the rows scroll in, as [`Builder::drop_target`] puts it. A setter, so that
+    /// the handler and the command can use the list's handle. The list doesn't take back what was dragged out of it.
+    pub fn set_drop_target(&self, gui: &mut Gui, target: Option<DropTarget>) {
+        if let Some(frame) = gui.get_widget(*self).map(|list| list.frame) {
+            gui.set_drop_target(frame, target);
+        }
     }
     /// Enables the selection action bar's commands while something is selected, and disables them while nothing is.
     fn enable_selection_actions(&self, gui: &mut Gui) {

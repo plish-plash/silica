@@ -1,4 +1,5 @@
-//! The clipboard and the primary selection, through `wl_data_device` and the primary selection protocol.
+//! The clipboard and the primary selection, through `wl_data_device` and the primary selection protocol. Drag and drop,
+//! through the same data device, is in `drag.rs`.
 
 use std::{
     cell::RefCell,
@@ -28,7 +29,7 @@ use wayland_protocols::wp::primary_selection::zv1::client::zwp_primary_selection
 use crate::runtime::Runtime;
 
 /// The text types offered, and accepted in this order of preference.
-const MIME_TYPES: [&str; 5] = [
+pub(crate) const MIME_TYPES: [&str; 5] = [
     "text/plain;charset=utf-8",
     "UTF8_STRING",
     "text/plain",
@@ -41,16 +42,18 @@ const READ_TIMEOUT: Duration = Duration::from_millis(500);
 
 /// The app's side of both selections: the devices of the seat, and the text the app offers, if it owns a selection.
 pub(crate) struct Selections<A: App> {
-    conn: Connection,
-    qh: QueueHandle<Runtime<A>>,
-    data_manager: Option<DataDeviceManagerState>,
+    pub(crate) conn: Connection,
+    pub(crate) qh: QueueHandle<Runtime<A>>,
+    pub(crate) data_manager: Option<DataDeviceManagerState>,
     primary_manager: Option<PrimarySelectionManagerState>,
-    data_device: Option<DataDevice>,
+    pub(crate) data_device: Option<DataDevice>,
     primary_device: Option<PrimarySelectionDevice>,
     /// The serial of the latest key or button press, which setting a selection must cite.
     pub serial: Option<u32>,
     clipboard: Option<(CopyPasteSource, String)>,
     primary: Option<(PrimarySelectionSource, String)>,
+    /// The app's own drag, while the compositor runs it.
+    pub(crate) drag: Option<crate::drag::OwnDrag>,
 }
 
 pub(crate) type SharedSelections<A> = Rc<RefCell<Selections<A>>>;
@@ -72,6 +75,7 @@ impl<A: App> Selections<A> {
             serial: None,
             clipboard: None,
             primary: None,
+            drag: None,
         }
     }
     /// Gets the devices of `seat`, if there are none yet. Only the first seat has selections.
@@ -120,14 +124,14 @@ impl<A: App> Selections<A> {
 }
 
 /// Writes `text` to `fd` on a thread of its own, so that a slow reader doesn't hold up the UI.
-fn write_in_background(fd: OwnedFd, text: String) {
+pub(crate) fn write_in_background(fd: OwnedFd, text: String) {
     std::thread::spawn(move || {
         let _ = File::from(fd).write_all(text.as_bytes());
     });
 }
 
 /// Reads another app's selection from `pipe`, waiting at most [`READ_TIMEOUT`].
-fn read(conn: &Connection, pipe: ReadPipe) -> Option<String> {
+pub(crate) fn read(conn: &Connection, pipe: ReadPipe) -> Option<String> {
     let file = File::from(pipe.as_fd().try_clone_to_owned().ok()?);
     drop(pipe);
     // The other app is asked for the text only once the request reaches the compositor.
@@ -143,7 +147,7 @@ fn read(conn: &Connection, pipe: ReadPipe) -> Option<String> {
 }
 
 /// The text type to ask for among those offered.
-fn pick_mime(offered: &[String]) -> Option<String> {
+pub(crate) fn pick_mime(offered: &[String]) -> Option<String> {
     MIME_TYPES
         .iter()
         .find(|mime| offered.iter().any(|offered| offered == *mime))

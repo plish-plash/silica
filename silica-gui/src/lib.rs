@@ -324,6 +324,13 @@ pub struct Gui {
     drop_targets: SecondaryMap<NodeId, DropTarget>,
     /// The drag in progress, if any.
     drag: Option<drag::DragState>,
+    /// The widget the last drag that started in the GUI started from, until it ends or the next press: it and the
+    /// nodes around it don't take the drag back.
+    drag_source: Option<NodeId>,
+    /// Whether the host runs the drags that start in the GUI.
+    platform_drags: bool,
+    /// A drag that started in the GUI, for the host to run, until it takes it.
+    platform_drag: Option<DragData>,
     /// When each widget's timer is due.
     timers: SecondaryMap<NodeId, web_time::Instant>,
     /// The file dialogs shown and not answered yet, with their handlers.
@@ -399,6 +406,9 @@ impl Gui {
             tooltip_state: Default::default(),
             drop_targets: SecondaryMap::new(),
             drag: None,
+            drag_source: None,
+            platform_drags: false,
+            platform_drag: None,
             timers: SecondaryMap::new(),
             file_dialogs: SlotMap::with_key(),
             file_dialogs_shown_by_host: false,
@@ -527,6 +537,8 @@ impl Gui {
         self.tooltip_state = Default::default();
         self.drop_targets.clear();
         self.drag = None;
+        self.platform_drag = None;
+        self.drag_source = None;
         self.file_dialog_requests.clear();
         self.dialog_requests.clear();
         self.captured = None;
