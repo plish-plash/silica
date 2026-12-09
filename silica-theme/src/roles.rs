@@ -323,11 +323,20 @@ impl SurfaceRole {
 impl VisualRole {
     /// An ordinary button. Every role whose name starts with `button.` falls back to it.
     pub const BUTTON: VisualRole = VisualRole("button");
-    /// A button for the affirmative action, such as OK or Save.
-    pub const BUTTON_CONFIRM: VisualRole = VisualRole("button.confirm");
-    /// A button for a destructive action, such as Delete. It must never be the default action of a dialog.
+    /// A button for a destructive action, such as Delete ([`CommandRole::DELETE`]). It must never be the default
+    /// action of a dialog.
     pub const BUTTON_DELETE: VisualRole = VisualRole("button.delete");
-    /// The default button, which Enter triggers, in the accent color.
+    /// A button for an action that is risky but not destructive, such as Overwrite or Disconnect
+    /// ([`CommandRole::WARNING`]). Optional: it falls back to [`BUTTON`](Self::BUTTON).
+    pub const BUTTON_WARNING: VisualRole = VisualRole("button.warning");
+    /// A button for an action that makes something new, such as New or Add ([`CommandRole::CREATE`]). Optional: it
+    /// falls back to [`BUTTON`](Self::BUTTON).
+    pub const BUTTON_CREATE: VisualRole = VisualRole("button.create");
+    /// A button for an action that sends something out of the app, such as Send, Publish or Share
+    /// ([`CommandRole::SEND`]). Optional: it falls back to [`BUTTON`](Self::BUTTON).
+    pub const BUTTON_SEND: VisualRole = VisualRole("button.send");
+    /// The default button, which Enter triggers: the affirmative action of a dialog, such as OK or Save, in green in
+    /// the built-in themes.
     pub const BUTTON_DEFAULT: VisualRole = VisualRole("button.default");
     /// A button without a frame until it is hovered, such as an item in a menu.
     pub const BUTTON_FLAT: VisualRole = VisualRole("button.flat");
@@ -406,23 +415,35 @@ impl VisualRole {
     ];
 }
 
-/// What a push button does, which its look shows by color: a [`VisualRole`] named `button.something`, such as
-/// [`CONFIRM`](Self::CONFIRM), [`DELETE`](Self::DELETE) or an app's own `button.publish`.
+/// What a [`Command`](../silica_gui/struct.Command.html) does, which the buttons built from it show by color: a
+/// [`VisualRole`] named `button.something`, such as [`DELETE`](Self::DELETE), [`CREATE`](Self::CREATE) or an app's own
+/// `button.publish`.
 ///
-/// A button without a role is drawn as [`VisualRole::BUTTON`]. The roles of the other kinds of button (`button.tab`,
-/// `button.checkbox`, `button.segment`, `button.dropdown`, `button.handle`, `button.flat`, `button.titlebar`) come from
-/// the widget that creates the button, and `button.default` from being a window's default button rather than from a
-/// role, so none of them, nor the roles named after them, can be a button role.
+/// Most commands have no role, and their buttons are drawn as [`VisualRole::BUTTON`], gray in the built-in themes. A
+/// role is for the few actions worth telling apart at a glance. Only buttons take the role's color: menu items look
+/// the same whatever their command's role. Every role but [`DELETE`](Self::DELETE) is optional in a theme, falling back
+/// along its name to `button`.
+///
+/// The roles of the other kinds of button (`button.tab`, `button.checkbox`, `button.segment`, `button.dropdown`,
+/// `button.handle`, `button.flat`, `button.titlebar`) come from the widget that creates the button, and
+/// `button.default` from being a window's default button rather than from a role, so none of them, nor the roles named
+/// after them, can be a command role.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub struct ButtonRole(VisualRole);
+pub struct CommandRole(VisualRole);
 
-impl ButtonRole {
-    /// The affirmative action, such as OK or Save.
-    pub const CONFIRM: ButtonRole = ButtonRole(VisualRole::BUTTON_CONFIRM);
-    /// A destructive action, such as Delete. A button with this role, or one named after it (`button.delete.forever`),
-    /// can't be a window's default button.
-    pub const DELETE: ButtonRole = ButtonRole(VisualRole::BUTTON_DELETE);
-    /// The visual roles of other kinds of button, which a button role can't be or be named after.
+impl CommandRole {
+    /// A destructive action, such as Delete, in red in the built-in themes. A button with this role, or one named
+    /// after it (`button.delete.forever`), can't be a window's default button.
+    pub const DELETE: CommandRole = CommandRole(VisualRole::BUTTON_DELETE);
+    /// An action that is risky but not destructive, such as Overwrite, Force Quit or Disconnect, in orange in the
+    /// built-in themes.
+    pub const WARNING: CommandRole = CommandRole(VisualRole::BUTTON_WARNING);
+    /// An action that makes something new, such as New, Add or Compose, in teal in the built-in themes.
+    pub const CREATE: CommandRole = CommandRole(VisualRole::BUTTON_CREATE);
+    /// An action that sends something out of the app, such as Send, Publish or Share, in indigo in the built-in
+    /// themes.
+    pub const SEND: CommandRole = CommandRole(VisualRole::BUTTON_SEND);
+    /// The visual roles of other kinds of button, which a command role can't be or be named after.
     const RESERVED: &[&str] = &[
         "button.default",
         "button.flat",
@@ -434,27 +455,27 @@ impl ButtonRole {
         "button.titlebar",
     ];
 
-    /// A button role named `name`, such as an app's own `button.publish`, which falls back along its name to
+    /// A command role named `name`, such as an app's own `button.publish`, which falls back along its name to
     /// `button`, as visual roles do.
     ///
     /// # Panics
     ///
     /// Panics, at compile time when used in a constant, if `name` doesn't start with `button.`, or is the role of
-    /// another kind of button or named after one (see [`ButtonRole`]).
+    /// another kind of button or named after one (see [`CommandRole`]).
     pub const fn new(name: &'static str) -> Self {
         assert!(
             starts_with(name, "button.") && name.len() > "button.".len(),
-            "a button role's name starts with `button.`"
+            "a command role's name starts with `button.`"
         );
         let mut index = 0;
         while index < Self::RESERVED.len() {
             assert!(
                 !is_or_under(name, Self::RESERVED[index]),
-                "a button role can't be the role of another kind of button"
+                "a command role can't be the role of another kind of button"
             );
             index += 1;
         }
-        ButtonRole(VisualRole::new(name))
+        CommandRole(VisualRole::new(name))
     }
     /// The visual role the button is drawn with, for a [`RoleSet`](crate::RoleSet).
     pub const fn visual(self) -> VisualRole {
@@ -465,9 +486,9 @@ impl ButtonRole {
         is_or_under(self.0.name(), "button.delete")
     }
 }
-impl fmt::Debug for ButtonRole {
+impl fmt::Debug for CommandRole {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write!(f, "ButtonRole({:?})", self.0.name())
+        write!(f, "CommandRole({:?})", self.0.name())
     }
 }
 

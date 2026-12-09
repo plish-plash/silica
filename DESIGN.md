@@ -153,8 +153,8 @@ Borders carry meaning, so they come only from **surfaces** and **separators**. N
 - A surface's border, for layout, is the border of its image: the part of its nine-slice outside the middle.
 
 ### Color and contrast
-- **Color shows a button's role.** A role such as `button.confirm` or `button.delete` tints the button's fill, and its border slightly. The **default button** (the one Enter triggers) is drawn in the accent color, whatever its role, but it isn't a role: it is a property of the window (or, later, the dialog), so there is one. A delete button is never the default (principle 9), and silica refuses to make one the default.
-- **The accent color** is for the default button, focus and selection. Check marks use the text color, not the accent, and selected segments the selection color.
+- **Buttons are gray; color shows what a few of them do.** Color belongs to commands, not buttons: a command's role (`button.delete`, `button.warning`, `button.create`, `button.send`, or an app's own) tints the fill of the buttons built from it, and their border slightly, so the few actions worth telling apart at a glance stand out, and a plain push button can't be colored for decoration. Menu items look the same whatever their command's role. The **default button** (the one Enter triggers), a dialog's affirmative action, is drawn as `button.default`, green in the built-in themes, whatever its role, but it isn't a role: it is a property of the window (or, later, the dialog), so there is one. A delete button is never the default (principle 9), and silica refuses to make one the default.
+- **The accent color** is for focus and selection. Check marks use the text color, not the accent, and selected segments the selection color.
 - Text meets WCAG's 4.5:1 contrast against its background, including on a selection.
 - **Each control as a whole stands out:** its border or its background meets 3:1 against what is around it (WCAG 1.4.11), though not necessarily both. Depth alone, in particular, doesn't have to.
 

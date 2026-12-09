@@ -847,15 +847,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn button_roles_are_button_visuals() {
-        const PUBLISH: ButtonRole = ButtonRole::new("button.publish");
+    fn command_roles_are_button_visuals() {
+        const PUBLISH: CommandRole = CommandRole::new("button.publish");
         assert_eq!(PUBLISH.visual(), VisualRole::new("button.publish"));
-        assert!(!PUBLISH.is_destructive() && !ButtonRole::CONFIRM.is_destructive());
-        assert!(ButtonRole::DELETE.is_destructive());
-        assert!(ButtonRole::new("button.delete.forever").is_destructive());
-        assert!(!ButtonRole::new("button.deleted").is_destructive());
+        assert!(!PUBLISH.is_destructive() && !CommandRole::CREATE.is_destructive());
+        assert!(CommandRole::DELETE.is_destructive());
+        assert!(CommandRole::new("button.delete.forever").is_destructive());
+        assert!(!CommandRole::new("button.deleted").is_destructive());
         // Named like a reserved role, but not after it.
-        ButtonRole::new("button.tabular");
+        CommandRole::new("button.tabular");
         for name in [
             "track",
             "button",
@@ -865,7 +865,7 @@ mod tests {
             "button.tab.small",
         ] {
             assert!(
-                std::panic::catch_unwind(|| ButtonRole::new(name)).is_err(),
+                std::panic::catch_unwind(|| CommandRole::new(name)).is_err(),
                 "{name} isn't a button role"
             );
         }
@@ -1071,8 +1071,10 @@ mod tests {
             let normal = VisualState::default();
             for role in [
                 VisualRole::BUTTON,
-                VisualRole::BUTTON_CONFIRM,
                 VisualRole::BUTTON_DELETE,
+                VisualRole::BUTTON_WARNING,
+                VisualRole::BUTTON_CREATE,
+                VisualRole::BUTTON_SEND,
                 VisualRole::BUTTON_DEFAULT,
                 VisualRole::BUTTON_TAB,
             ] {
@@ -1127,7 +1129,7 @@ metrics:
 fonts:
   font.code: { size: 13, line_height: 20 }
 visuals:
-  button.publish: button.confirm
+  button.publish: button.send
 surfaces:
   sidebar: { light: panel, dark: field }
 "##,
@@ -1154,7 +1156,7 @@ surfaces:
             assert_eq!(theme.font(FontRole::new("font.code")).unwrap().size, 13.0);
             assert_eq!(
                 theme.visual(VisualRole::new("button.publish")),
-                theme.visual(VisualRole::BUTTON_CONFIRM)
+                theme.visual(VisualRole::BUTTON_SEND)
             );
             let sidebar = match theme.variant() {
                 Variant::Light => SurfaceRole::PANEL,

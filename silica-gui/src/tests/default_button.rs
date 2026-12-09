@@ -62,8 +62,9 @@ fn there_is_one_default_button() {
 #[should_panic(expected = "the default button's role can't be destructive")]
 fn a_delete_button_cant_be_the_default() {
     let mut gui = test_gui();
-    let delete = Button::builder("Delete")
-        .role(ButtonRole::DELETE)
+    let command = Command::builder("Delete")
+        .role(CommandRole::DELETE)
         .build(&mut gui, |_| {});
+    let delete = Button::command_builder(command).build(&mut gui);
     gui.set_default_button(Some(delete));
 }

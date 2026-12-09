@@ -144,9 +144,11 @@ impl Demo {
     fn dialog_window(gui: &mut Gui, names: &[String]) -> NodeId {
         let cancel =
             Button::builder("Cancel").build(gui, |mut context| context.app::<Demo>().send(Message::CloseDialog));
-        let delete = Button::builder("Delete")
-            .role(ButtonRole::DELETE)
+        // A destructive command, so its button is red.
+        let delete = Command::builder("Delete")
+            .role(CommandRole::DELETE)
             .build(gui, |mut context| context.app::<Demo>().send(Message::DeleteFiles));
+        let delete = Button::command_builder(delete).build(gui);
         let buttons = row(gui, &[cancel.into(), delete.into()]);
         if let [name] = names {
             let question = Label::builder(&format!("Delete {name}? This can't be undone.")).build(gui);

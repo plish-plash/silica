@@ -187,13 +187,15 @@ enum ButtonEvent<K> {
 /// ```no_run
 /// # use silica_gui::*;
 /// # fn example(gui: &mut Gui) -> WidgetId<Button> {
-/// Button::builder("Delete")
-///     .role(ButtonRole::DELETE)
-///     .build(gui, |mut context| {
-///         context.gui().request_exit();
-///     })
+/// Button::builder("Quit").build(gui, |mut context| {
+///     context.gui().request_exit();
+/// })
 /// # }
 /// ```
+///
+/// Push buttons are gray. A command button takes the color of its command's [`CommandRole`], if it has one, such as
+/// red for [`CommandRole::DELETE`], and the default button ([`Gui::set_default_button`]) is drawn as
+/// [`VisualRole::BUTTON_DEFAULT`].
 ///
 /// Only a content button has children. A labeled button's only content is its label:
 ///
@@ -226,7 +228,8 @@ pub struct ButtonBuilder<K> {
     name: Option<String>,
     /// The sides where a segment is joined to its neighbors.
     joined: Sides,
-    role: Option<ButtonRole>,
+    /// The role of a command button's command.
+    role: Option<CommandRole>,
     toggled: bool,
     /// The command a command button runs, whose name, icon and shortcut it takes when it is built.
     command: Option<CommandId>,
@@ -292,8 +295,8 @@ impl<K> ButtonBuilder<K> {
     }
     fn finish<W: 'static>(self, gui: &mut Gui, mut button: Button<W>) -> WidgetId<Button<W>> {
         button.kind = self.kind;
-        button.role = self.role.map_or(self.kind.default_role(), ButtonRole::visual);
-        button.destructive = self.role.is_some_and(ButtonRole::is_destructive);
+        button.role = self.role.map_or(self.kind.default_role(), CommandRole::visual);
+        button.destructive = self.role.is_some_and(CommandRole::is_destructive);
         button.shortcut = self.command.and_then(|command| command.shortcut(gui));
         button.joined = self.joined;
         let mut node = self.node;
@@ -361,21 +364,7 @@ impl<K> Builder for ButtonBuilder<K> {
 /// The children are the button's content, such as an icon.
 impl ContainerBuilder for ButtonBuilder<ContentButton> {}
 
-/// The role of a push button, with or without a label.
-macro_rules! push_role {
-    () => {
-        /// Sets what the button does, which its look shows by color, such as [`ButtonRole::CONFIRM`],
-        /// [`ButtonRole::DELETE`] or an app's own role. Without one, the button is drawn as [`VisualRole::BUTTON`].
-        ///
-        /// The default button, which Enter triggers, isn't a role: see [`Gui::set_default_button`].
-        pub fn role(mut self, role: ButtonRole) -> Self {
-            self.role = Some(role);
-            self
-        }
-    };
-}
 impl ButtonBuilder<PushButton> {
-    push_role!();
     /// Shows `role` before the label, centered with it. The label still names the button.
     pub fn icon(mut self, role: IconRole) -> Self {
         self.icon = Some(role);
@@ -404,7 +393,6 @@ impl ButtonBuilder<CheckBox> {
     }
 }
 impl ButtonBuilder<CommandButton> {
-    push_role!();
     /// Shows the command's icon alone, in a [`MetricRole::CONTROL_HEIGHT`] square, if it has one, as the app action bar
     /// does. The command's name still names it.
     pub(crate) fn icon_only(mut self) -> Self {
@@ -412,8 +400,9 @@ impl ButtonBuilder<CommandButton> {
         self
     }
     /// Creates the push button, which runs its command each time it is activated. It shows the command's name, with
-    /// its icon before it if it has one, is enabled and disabled with the command, and tells assistive technology the
-    /// command's shortcut. It is a push button like any other, with the same handle.
+    /// its icon before it if it has one, is drawn in the color of the command's role, if it has one, is enabled and
+    /// disabled with the command, and tells assistive technology the command's shortcut. It is a push button like any
+    /// other, with the same handle.
     ///
     /// # Panics
     ///
@@ -421,6 +410,7 @@ impl ButtonBuilder<CommandButton> {
     pub fn build(mut self, gui: &mut Gui) -> WidgetId<Button> {
         let (command, name) = self.command_and_name(gui);
         self.icon = command.icon(gui);
+        self.role = command.role(gui);
         if self.icon_only && self.icon.is_some() {
             self.name = Some(name);
             self.node = self.node.metric_style(MetricStyle::square(MetricRole::CONTROL_HEIGHT));
@@ -432,7 +422,8 @@ impl ButtonBuilder<CommandButton> {
         widget
     }
     /// Joins the button to its neighbors on the `joined` sides, drawn as [`VisualRole::BUTTON_SEGMENT`] like a
-    /// segment of a segmented control: the main part of a split button.
+    /// segment of a segmented control, or in its command's role (whose look needs an inner image): the main part of a
+    /// split button.
     pub(crate) fn segment(mut self, joined: Sides) -> Self {
         self.kind = ButtonKind::Segment;
         self.joined = joined;
@@ -505,7 +496,6 @@ fn hide_from_accessibility(gui: &mut Gui, label: WidgetId<Label>) {
     }
 }
 impl ButtonBuilder<ContentButton> {
-    push_role!();
     /// Creates the push button, which calls `on_clicked` each time it is activated. It is a push button like a labeled
     /// one, with the same handle.
     pub fn build<F>(self, gui: &mut Gui, on_clicked: F) -> WidgetId<Button>
@@ -725,6 +715,11 @@ impl<K: 'static> Button<K> {
     pub(crate) fn state(&self) -> ButtonState {
         self.state
     }
+    /// The visual role the button is drawn with, unless it is the default button.
+    #[cfg(test)]
+    pub(crate) fn visual_role(&self) -> VisualRole {
+        self.role
+    }
     #[cfg(test)]
     pub(crate) fn joined(&self) -> Sides {
         self.joined
@@ -848,7 +843,7 @@ impl<K: 'static> Widget for Button<K> {
         }
         let toggled_look = active_tab || (self.kind == ButtonKind::Segment && self.toggled);
         let state = VisualState::new(self.state.into(), toggled_look);
-        // The default button is in the accent color, whatever its role.
+        // The default button has its own look, whatever its role.
         let role = if self.is_default {
             VisualRole::BUTTON_DEFAULT
         } else {

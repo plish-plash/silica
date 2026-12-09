@@ -1,6 +1,6 @@
-//! A showcase of every built-in widget: push, confirm and delete buttons, a split button, text fields, a spin box, a
-//! dropdown, segmented controls, a progress bar, tabs, a check box and a slider. Each one reports what happened in the
-//! label at the top.
+//! A showcase of every built-in widget: push buttons, buttons of commands with roles, a split button, text fields, a
+//! spin box, a dropdown, segmented controls, a progress bar, tabs, a check box and a slider. Each one reports what
+//! happened in the label at the top.
 //!
 //! Run it with:
 //!
@@ -30,7 +30,7 @@ fn build_gui(gui: &mut Gui) -> NodeId {
     // A progress bar, which the slider in the tabs below moves. In the column, it stretches to the full width.
     let progress = ProgressBar::builder("Progress").value(0.3).build(gui);
     // The default button, which Enter triggers, is a property of the window rather than a role, so there is one. It is
-    // drawn in the accent color. Try Enter in the password field, which doesn't use the key itself, unlike the text
+    // drawn in green. Try Enter in the password field, which doesn't use the key itself, unlike the text
     // field above it, whose `on_submit` does.
     let default_button = Button::builder("Default Button")
         .modify_style(|style| style.grow = true)
@@ -56,6 +56,25 @@ fn build_gui(gui: &mut Gui) -> NodeId {
     );
     let export = command(gui, "Export", None);
     let split = SplitButton::builder(save).variations([save_as, export]).build(gui);
+    // Buttons are gray, but those of a command with a role, for the few actions worth telling apart at a glance, take
+    // its color: making something new, sending something out of the app, a risky action and a destructive one.
+    let role_buttons: Vec<NodeId> = [
+        ("New", CommandRole::CREATE),
+        ("Send", CommandRole::SEND),
+        ("Overwrite", CommandRole::WARNING),
+        ("Delete", CommandRole::DELETE),
+    ]
+    .into_iter()
+    .map(|(name, role)| {
+        let command = Command::builder(name).role(role).build(gui, move |mut context| {
+            label.set_text(context.gui(), &format!("Ran {name}"));
+        });
+        Button::command_builder(command)
+            .modify_style(|style| style.grow = true)
+            .build(gui)
+            .into()
+    })
+    .collect();
     // The theme spaces the layout, by what each space separates.
     Gui::node_builder()
         .modify_style(|style| style.direction = Direction::Column)
@@ -76,22 +95,7 @@ fn build_gui(gui: &mut Gui) -> NodeId {
                             label.set_text(context.gui(), "Pressed Normal Button");
                         }),
                 )
-                .child(
-                    Button::builder("Confirm Button")
-                        .modify_style(|style| style.grow = true)
-                        .role(ButtonRole::CONFIRM)
-                        .build(gui, move |mut context| {
-                            label.set_text(context.gui(), "Pressed Confirm Button");
-                        }),
-                )
-                .child(
-                    Button::builder("Delete Button")
-                        .modify_style(|style| style.grow = true)
-                        .role(ButtonRole::DELETE)
-                        .build(gui, move |mut context| {
-                            label.set_text(context.gui(), "Pressed Delete Button");
-                        }),
-                )
+                .children(role_buttons)
                 .build(gui),
         )
         // The default button, a disabled button, whose label is dimmed, and the split button.

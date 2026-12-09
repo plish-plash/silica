@@ -50,7 +50,6 @@ fn build_gui(gui: &mut Gui) -> NodeId {
     // Icons dim with the button they are on.
     let save = Button::builder("Save")
         .icon(IconRole::DOCUMENT_SAVE)
-        .role(ButtonRole::CONFIRM)
         .build(gui, move |mut context| status.set_text(context.gui(), "Saved."));
     let disabled = Button::builder("Delete")
         .icon(IconRole::EDIT_DELETE)

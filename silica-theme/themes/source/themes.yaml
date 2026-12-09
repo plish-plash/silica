@@ -161,46 +161,33 @@ themes:
         press: { multiply: 0.9 }
         disabled: { opacity: 0.5, flat: true }
       visuals:
+        # Buttons have inner images, so that they can be joined, as a split button's parts are.
         button:
-          normal:
-            image: button
-            colors: { base: gray 1.0, offsets: light }
-          hover:
-            image: button
-            colors: { base: gray 1.0, offsets: light_hover }
-          press:
-            image: button_inset
-            colors: { base: gray 1.0, offsets: light_inset }
-        button.confirm:
-          normal:
-            image: button
-            colors: { base: green 1.0, offsets: light }
-          hover:
-            image: button
-            colors: { base: green 1.0, offsets: light_hover }
-          press:
-            image: button_inset
-            colors: { base: green 1.0, offsets: light_inset }
-        button.delete:
-          normal:
-            image: button
-            colors: { base: red 1.0, offsets: light }
-          hover:
-            image: button
-            colors: { base: red 1.0, offsets: light_hover }
-          press:
-            image: button_inset
-            colors: { base: red 1.0, offsets: light_inset }
+          normal: { image: button, inner: button_inner, colors: { base: gray 1.0, offsets: light } }
+          hover: { image: button, inner: button_inner, colors: { base: gray 1.0, offsets: light_hover } }
+          press: { image: button_inset, inner: button_inner_inset, colors: { base: gray 1.0, offsets: light_inset } }
+        # The default button, which Enter triggers: a dialog's affirmative action.
         button.default:
-          normal:
-            image: button
-            colors: { base: blue 1.0, offsets: light }
-          hover:
-            image: button
-            colors: { base: blue 1.0, offsets: light_hover }
-          press:
-            image: button_inset
-            colors: { base: blue 1.0, offsets: light_inset }
+          normal: { image: button, inner: button_inner, colors: { base: green 1.0, offsets: light } }
+          hover: { image: button, inner: button_inner, colors: { base: green 1.0, offsets: light_hover } }
+          press: { image: button_inset, inner: button_inner_inset, colors: { base: green 1.0, offsets: light_inset } }
+        # The command roles: destructive, risky, making something new, and sending something out of the app.
+        button.delete:
+          normal: { image: button, inner: button_inner, colors: { base: red 1.0, offsets: light } }
+          hover: { image: button, inner: button_inner, colors: { base: red 1.0, offsets: light_hover } }
+          press: { image: button_inset, inner: button_inner_inset, colors: { base: red 1.0, offsets: light_inset } }
+        button.warning:
+          normal: { image: button, inner: button_inner, colors: { base: orange 1.0, offsets: light } }
+          hover: { image: button, inner: button_inner, colors: { base: orange 1.0, offsets: light_hover } }
+          press: { image: button_inset, inner: button_inner_inset, colors: { base: orange 1.0, offsets: light_inset } }
+        button.create:
+          normal: { image: button, inner: button_inner, colors: { base: teal 1.0, offsets: light } }
+          hover: { image: button, inner: button_inner, colors: { base: teal 1.0, offsets: light_hover } }
+          press: { image: button_inset, inner: button_inner_inset, colors: { base: teal 1.0, offsets: light_inset } }
+        button.send:
+          normal: { image: button, inner: button_inner, colors: { base: indigo 1.0, offsets: light } }
+          hover: { image: button, inner: button_inner, colors: { base: indigo 1.0, offsets: light_hover } }
+          press: { image: button_inset, inner: button_inner_inset, colors: { base: indigo 1.0, offsets: light_inset } }
         button.flat:
           normal: { color: "#00000000" }
           hover: { color: blue 0.84 }
@@ -251,7 +238,7 @@ themes:
           normal:
             image: track
             colors: { fill: gray 0.92 }
-        # The bar of a progress bar, over the track: flat and outlined, in the default button's fill and border.
+        # The bar of a progress bar, over the track: flat and outlined, in blue.
         progress:
           normal:
             image: progress
@@ -355,47 +342,33 @@ themes:
         press: { multiply: 0.9 }
         disabled: { opacity: 0.5, flat: true }
       visuals:
+        # Buttons have inner images, so that they can be joined, as a split button's parts are.
         button:
-          normal:
-            image: button
-            colors: { base: gray 0.2, offsets: dark }
-          hover:
-            image: button
-            colors: { base: gray 0.2, offsets: dark_hover }
-          press:
-            image: button_inset
-            colors: { base: gray 0.2, offsets: dark }
-        button.confirm:
-          normal:
-            image: button
-            colors: { base: green 0.2, offsets: dark }
-          hover:
-            image: button
-            colors: { base: green 0.2, offsets: dark_hover }
-          press:
-            image: button_inset
-            colors: { base: green 0.2, offsets: dark }
-        button.delete:
-          normal:
-            image: button
-            colors: { base: red 0.2, offsets: dark }
-          hover:
-            image: button
-            colors: { base: red 0.2, offsets: dark_hover }
-          press:
-            image: button_inset
-            colors: { base: red 0.2, offsets: dark }
+          normal: { image: button, inner: button_inner, colors: { base: gray 0.2, offsets: dark } }
+          hover: { image: button, inner: button_inner, colors: { base: gray 0.2, offsets: dark_hover } }
+          press: { image: button_inset, inner: button_inner_inset, colors: { base: gray 0.2, offsets: dark } }
+        # The default button, which Enter triggers: a dialog's affirmative action.
         button.default:
-          normal:
-            image: button
-            colors: { base: blue 0.2, offsets: dark }
-          hover:
-            image: button
-            colors: { base: blue 0.2, offsets: dark_hover }
-          press:
-            image: button_inset
-            colors: { base: blue 0.2, offsets: dark }
-        # Hovered, as far from the popup's fill as in the light theme: the selection color.
+          normal: { image: button, inner: button_inner, colors: { base: green 0.2, offsets: dark } }
+          hover: { image: button, inner: button_inner, colors: { base: green 0.2, offsets: dark_hover } }
+          press: { image: button_inset, inner: button_inner_inset, colors: { base: green 0.2, offsets: dark } }
+        # The command roles: destructive, risky, making something new, and sending something out of the app.
+        button.delete:
+          normal: { image: button, inner: button_inner, colors: { base: red 0.2, offsets: dark } }
+          hover: { image: button, inner: button_inner, colors: { base: red 0.2, offsets: dark_hover } }
+          press: { image: button_inset, inner: button_inner_inset, colors: { base: red 0.2, offsets: dark } }
+        button.warning:
+          normal: { image: button, inner: button_inner, colors: { base: orange 0.2, offsets: dark } }
+          hover: { image: button, inner: button_inner, colors: { base: orange 0.2, offsets: dark_hover } }
+          press: { image: button_inset, inner: button_inner_inset, colors: { base: orange 0.2, offsets: dark } }
+        button.create:
+          normal: { image: button, inner: button_inner, colors: { base: teal 0.2, offsets: dark } }
+          hover: { image: button, inner: button_inner, colors: { base: teal 0.2, offsets: dark_hover } }
+          press: { image: button_inset, inner: button_inner_inset, colors: { base: teal 0.2, offsets: dark } }
+        button.send:
+          normal: { image: button, inner: button_inner, colors: { base: indigo 0.2, offsets: dark } }
+          hover: { image: button, inner: button_inner, colors: { base: indigo 0.2, offsets: dark_hover } }
+          press: { image: button_inset, inner: button_inner_inset, colors: { base: indigo 0.2, offsets: dark } }
         button.flat:
           normal: { color: "#00000000" }
           hover: { color: blue 0.36 }
@@ -444,7 +417,7 @@ themes:
           normal:
             image: track
             colors: { fill: gray 0.28 }
-        # The bar of a progress bar, over the track: flat and outlined, in the default button's fill and border.
+        # The bar of a progress bar, over the track: flat and outlined, in blue.
         progress:
           normal:
             image: progress

@@ -72,54 +72,98 @@ visuals:
     normal:
       rect: { min: [36, 0], max: [68, 32] }
       insets: 14
+      inner: { min: [70, 0], max: [102, 32] }
       colors: { fill: "#333333", border: "#868686", highlight: "#636363", shadow: "#161616" }
     hover:
       rect: { min: [36, 0], max: [68, 32] }
       insets: 14
+      inner: { min: [70, 0], max: [102, 32] }
       colors: { fill: "#3d3d3d", border: "#868686", highlight: "#636363", shadow: "#161616" }
     press:
       rect: { min: [34, 34], max: [66, 66] }
       insets: 14
+      inner: { min: [0, 34], max: [32, 66] }
       colors: { fill: "#333333", border: "#868686", highlight: "#636363", shadow: "#161616" }
-  button.confirm:
+  button.default:
     normal:
       rect: { min: [36, 0], max: [68, 32] }
       insets: 14
+      inner: { min: [70, 0], max: [102, 32] }
       colors: { fill: "#173d14", border: "#6a9366", highlight: "#486f44", shadow: "#001e00" }
     hover:
       rect: { min: [36, 0], max: [68, 32] }
       insets: 14
+      inner: { min: [70, 0], max: [102, 32] }
       colors: { fill: "#22471e", border: "#6a9366", highlight: "#486f44", shadow: "#001e00" }
     press:
       rect: { min: [34, 34], max: [66, 66] }
       insets: 14
+      inner: { min: [0, 34], max: [32, 66] }
       colors: { fill: "#173d14", border: "#6a9366", highlight: "#486f44", shadow: "#001e00" }
   button.delete:
     normal:
       rect: { min: [36, 0], max: [68, 32] }
       insets: 14
+      inner: { min: [70, 0], max: [102, 32] }
       colors: { fill: "#541e29", border: "#b1727a", highlight: "#8a4f58", shadow: "#31000d" }
     hover:
       rect: { min: [36, 0], max: [68, 32] }
       insets: 14
+      inner: { min: [70, 0], max: [102, 32] }
       colors: { fill: "#602933", border: "#b1727a", highlight: "#8a4f58", shadow: "#31000d" }
     press:
       rect: { min: [34, 34], max: [66, 66] }
       insets: 14
+      inner: { min: [0, 34], max: [32, 66] }
       colors: { fill: "#541e29", border: "#b1727a", highlight: "#8a4f58", shadow: "#31000d" }
-  button.default:
+  button.warning:
     normal:
       rect: { min: [36, 0], max: [68, 32] }
       insets: 14
-      colors: { fill: "#003756", border: "#558db1", highlight: "#32698b", shadow: "#001835" }
+      inner: { min: [70, 0], max: [102, 32] }
+      colors: { fill: "#522406", border: "#ae775b", highlight: "#885539", shadow: "#300400" }
     hover:
       rect: { min: [36, 0], max: [68, 32] }
       insets: 14
-      colors: { fill: "#004262", border: "#558db1", highlight: "#32698b", shadow: "#001835" }
+      inner: { min: [70, 0], max: [102, 32] }
+      colors: { fill: "#5e2e13", border: "#ae775b", highlight: "#885539", shadow: "#300400" }
     press:
       rect: { min: [34, 34], max: [66, 66] }
       insets: 14
-      colors: { fill: "#003756", border: "#558db1", highlight: "#32698b", shadow: "#001835" }
+      inner: { min: [0, 34], max: [32, 66] }
+      colors: { fill: "#522406", border: "#ae775b", highlight: "#885539", shadow: "#300400" }
+  button.create:
+    normal:
+      rect: { min: [36, 0], max: [68, 32] }
+      insets: 14
+      inner: { min: [70, 0], max: [102, 32] }
+      colors: { fill: "#003f38", border: "#46968c", highlight: "#1b7269", shadow: "#00201b" }
+    hover:
+      rect: { min: [36, 0], max: [68, 32] }
+      insets: 14
+      inner: { min: [70, 0], max: [102, 32] }
+      colors: { fill: "#004a43", border: "#46968c", highlight: "#1b7269", shadow: "#00201b" }
+    press:
+      rect: { min: [34, 34], max: [66, 66] }
+      insets: 14
+      inner: { min: [0, 34], max: [32, 66] }
+      colors: { fill: "#003f38", border: "#46968c", highlight: "#1b7269", shadow: "#00201b" }
+  button.send:
+    normal:
+      rect: { min: [36, 0], max: [68, 32] }
+      insets: 14
+      inner: { min: [70, 0], max: [102, 32] }
+      colors: { fill: "#292d5b", border: "#7a82b6", highlight: "#585f91", shadow: "#0f0e39" }
+    hover:
+      rect: { min: [36, 0], max: [68, 32] }
+      insets: 14
+      inner: { min: [70, 0], max: [102, 32] }
+      colors: { fill: "#333866", border: "#7a82b6", highlight: "#585f91", shadow: "#0f0e39" }
+    press:
+      rect: { min: [34, 34], max: [66, 66] }
+      insets: 14
+      inner: { min: [0, 34], max: [32, 66] }
+      colors: { fill: "#292d5b", border: "#7a82b6", highlight: "#585f91", shadow: "#0f0e39" }
   button.flat:
     normal: { color: "#00000000" }
     hover: { color: "#004262" }

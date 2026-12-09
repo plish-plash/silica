@@ -108,3 +108,37 @@ fn assistive_technology_hears_the_arrow_and_the_shortcuts() {
     assert_eq!(gui.children(items[0]).len(), 3);
     assert_eq!(gui.children(items[1]).len(), 2);
 }
+
+#[test]
+fn a_command_role_colors_both_parts_but_not_the_menu() {
+    let mut gui = test_gui();
+    let delete = Command::builder("Delete")
+        .role(CommandRole::DELETE)
+        .build(&mut gui, |_| {});
+    let forever = Command::builder("Delete Forever")
+        .role(CommandRole::DELETE)
+        .build(&mut gui, |_| {});
+    let split = SplitButton::builder(delete).variation(forever).build(&mut gui);
+    let plain = Button::command_builder(forever).build(&mut gui);
+    column_gui(&mut gui, &[split.into(), plain.into()]);
+    fn widget<W: 'static>(gui: &Gui, node: impl Into<NodeId>) -> &W {
+        let widget = gui.nodes[node.into()].widget.as_ref().unwrap();
+        widget.as_any().downcast_ref::<W>().unwrap()
+    }
+    let main = gui.children(split)[0];
+    assert_eq!(widget::<Button>(&gui, main).visual_role(), VisualRole::BUTTON_DELETE);
+    assert_eq!(widget::<Button>(&gui, plain).visual_role(), VisualRole::BUTTON_DELETE);
+    let arrow = arrow(&gui, split);
+    assert_eq!(
+        widget::<SplitArrow>(&gui, arrow).visual_role(),
+        VisualRole::BUTTON_DELETE
+    );
+
+    // Menu items look the same whatever their command's role.
+    click(&mut gui, arrow);
+    let item = gui.children(gui.popups[0].node)[0];
+    assert_eq!(
+        widget::<Button<MenuItem>>(&gui, item).visual_role(),
+        VisualRole::BUTTON_FLAT
+    );
+}

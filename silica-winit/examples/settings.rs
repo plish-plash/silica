@@ -16,7 +16,8 @@
 //! - offer a choice of a few options with a segmented control;
 //! - group related settings under a title with group boxes;
 //! - change a label from a handler, and request layout when its size may change;
-//! - use the `Confirm` style for the main action and the `Delete` style for a destructive one;
+//! - make the main action the default button, which Enter triggers, and give a destructive command the delete role,
+//!   which colors its button;
 //! - give the main action a keyboard shortcut (Ctrl+S, or Command+S on macOS);
 //! - give each check box its label, which is part of it, so clicking the label toggles it, and put it in a form row
 //!   without a label of the form's;
@@ -156,14 +157,16 @@ fn build_gui(gui: &mut Gui) -> NodeId {
             autosave_value.set_text(gui, &minutes_text(minutes));
             unsaved(gui);
         });
+    // Clearing the history is destructive, so its command has the delete role, and its button is red.
     let clear_history =
-        Button::builder("Clear Recent Files")
-            .role(ButtonRole::DELETE)
+        Command::builder("Clear Recent Files")
+            .role(CommandRole::DELETE)
             .build(gui, move |mut context| {
                 let gui = context.gui();
                 status.set_text(gui, "Recent files cleared.");
                 status.set_color(gui, None);
             });
+    let clear_history = Button::command_builder(clear_history).build(gui);
     let display_name =
         TextField::builder("Display name")
             .text(&initial.display_name)
@@ -222,7 +225,7 @@ fn build_gui(gui: &mut Gui) -> NodeId {
         .build(gui);
 
     // Dialog buttons, at the end of the row. Saving is a command, so its shortcut, the platform's usual one, works
-    // anywhere in the window, and the button that shows it uses the Confirm style.
+    // anywhere in the window, and the button that shows it is the default button, which Enter triggers too.
     let spacer = Gui::node_builder().modify_style(|style| style.grow = true).build(gui);
     let close = Button::builder("Close").build(gui, |mut context| context.gui().request_exit());
     let save_command = Command::builder("Save")
@@ -234,9 +237,8 @@ fn build_gui(gui: &mut Gui) -> NodeId {
             status.set_text(gui, "Settings saved.");
             status.set_color(gui, Some(STATUS_OK));
         });
-    let save = Button::command_builder(save_command)
-        .role(ButtonRole::CONFIRM)
-        .build(gui);
+    let save = Button::command_builder(save_command).build(gui);
+    gui.set_default_button(Some(save));
     let buttons = Gui::node_builder()
         .modify_style(|style| style.cross_align = Align::Center)
         .metric_style(MetricStyle::new().gap(MetricRole::SPACING_RELATED))

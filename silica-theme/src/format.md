@@ -101,10 +101,12 @@ All metrics except `button.padding`, `field.padding`, `segment.overlap`, `list.r
 
 | Visual role | Used for |
 |---|---|
-| `button` | Ordinary buttons. Every role below starting with `button.` falls back to it. |
-| `button.confirm` | Buttons for the affirmative action, such as OK or Save. |
-| `button.delete` | Buttons for destructive actions, such as Delete. |
-| `button.default` | The default button, which Enter triggers, in the accent color. It is drawn for whichever button is the default, whatever its own role. |
+| `button` | Ordinary buttons. Every role below starting with `button.` falls back to it. A look with an `inner` image (see `button.segment`) can be joined, as the parts of a split button are; so can the command roles' looks. |
+| `button.delete` | Buttons of destructive commands, such as Delete (`CommandRole::DELETE`). |
+| `button.warning` | Optional: buttons of risky commands that aren't destructive, such as Overwrite (`CommandRole::WARNING`). |
+| `button.create` | Optional: buttons of commands that make something new, such as New or Add (`CommandRole::CREATE`). |
+| `button.send` | Optional: buttons of commands that send something out of the app, such as Send or Publish (`CommandRole::SEND`). |
+| `button.default` | The default button, which Enter triggers: a dialog's affirmative action, such as OK or Save. It is drawn for whichever button is the default, whatever its own role. |
 | `button.flat` | Buttons without a frame until hovered: menu items. |
 | `button.tab` | Tabs. Toggled on is the active tab, which joins the panel below: its look is drawn over the panel's top border too, so it must be open at the bottom, with the panel's fill. |
 | `button.checkbox` | The box of a check box, which shows `checkmark` when on rather than a toggled look. |
@@ -301,7 +303,7 @@ colors:
 metrics:
   sidebar.width: 240
 visuals:
-  button.publish: button.confirm
+  button.publish: button.send
 ```
 
 Extending fails, naming the role, if a reference names no role or references form a cycle. To make sure every role an app uses is defined, the app lists them in a `RoleSet` and checks its themes with `Themes::with_roles`, which names every missing role.

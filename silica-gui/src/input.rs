@@ -936,7 +936,7 @@ impl Gui {
     }
     /// Makes `button` the default button, the one Enter triggers, or removes the default with `None`. There is one
     /// default button, so this replaces the one before. The default button is drawn as
-    /// [`VisualRole::BUTTON_DEFAULT`], in the accent color, whatever its role.
+    /// [`VisualRole::BUTTON_DEFAULT`] (green in the built-in themes), whatever its role.
     ///
     /// Enter triggers it when nothing used the key first: a focused list, multi-line text field or other button uses
     /// Enter itself, but a single-line text field without an [`on_submit`](TextFieldBuilder::on_submit) handler
@@ -955,8 +955,8 @@ impl Gui {
     ///
     /// # Panics
     ///
-    /// Panics if the button's role is destructive ([`ButtonRole::is_destructive`]): a destructive action is never the
-    /// default (DESIGN.md, principle 9).
+    /// Panics if the button's command role is destructive ([`CommandRole::is_destructive`]): a destructive action is
+    /// never the default (DESIGN.md, principle 9).
     pub fn set_default_button(&mut self, button: Option<WidgetId<Button>>) {
         if let Some(old) = self.default_button.take()
             && let Some(widget) = self.get_widget_mut(old)

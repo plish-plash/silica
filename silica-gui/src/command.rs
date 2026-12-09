@@ -7,7 +7,7 @@ new_key_type! {
     pub struct CommandId;
 }
 
-/// An action defined once, with its name, an optional icon and shortcut, whether it is enabled, and its handler.
+/// An action defined once, with its name, an optional icon, shortcut and role, whether it is enabled, and its handler.
 ///
 /// Controls are built from a command ([`Button::command_builder`]), and take everything from it: they show its name and
 /// icon, they are enabled and disabled with it, and they report its shortcut to assistive technology. Its shortcut
@@ -19,6 +19,7 @@ pub struct Command {
     name: String,
     icon: Option<IconRole>,
     shortcut: Option<Shortcut>,
+    role: Option<CommandRole>,
     enabled: bool,
     on_run: EventFn<()>,
     /// The nodes enabled and disabled with the command. Deleted nodes stay until the next change prunes them.
@@ -33,6 +34,7 @@ impl Command {
             name: name.to_string(),
             icon: None,
             shortcut: None,
+            role: None,
             enabled: true,
         }
     }
@@ -44,6 +46,7 @@ pub struct CommandBuilder {
     name: String,
     icon: Option<IconRole>,
     shortcut: Option<Shortcut>,
+    role: Option<CommandRole>,
     enabled: bool,
 }
 
@@ -57,6 +60,15 @@ impl CommandBuilder {
     /// without Ctrl, Alt or the logo key don't work while a text field has the focus, since they are typing.
     pub fn shortcut(mut self, shortcut: Shortcut) -> Self {
         self.shortcut = Some(shortcut);
+        self
+    }
+    /// Sets what the command does, which the buttons built from it show by color, such as [`CommandRole::DELETE`] or
+    /// an app's own role. Menu items built from it look like any other. Without one, its buttons are drawn as
+    /// [`VisualRole::BUTTON`]. Most commands have none: a role is for the few actions worth telling apart at a glance.
+    ///
+    /// The default button, which Enter triggers, isn't a role: see [`Gui::set_default_button`].
+    pub fn role(mut self, role: CommandRole) -> Self {
+        self.role = Some(role);
         self
     }
     /// Sets whether the command starts enabled. The default is `true`.
@@ -88,6 +100,7 @@ impl CommandBuilder {
             name: self.name,
             icon: self.icon,
             shortcut: self.shortcut,
+            role: self.role,
             enabled: self.enabled,
             on_run: EventFn::new(move |context, ()| on_run(context)),
             controls: Vec::new(),
@@ -107,6 +120,10 @@ impl CommandId {
     /// The command's shortcut, if it has one.
     pub fn shortcut(&self, gui: &Gui) -> Option<Shortcut> {
         gui.commands.get(*self).and_then(|command| command.shortcut)
+    }
+    /// The command's role, if it has one.
+    pub fn role(&self, gui: &Gui) -> Option<CommandRole> {
+        gui.commands.get(*self).and_then(|command| command.role)
     }
     /// Whether the command is enabled: its controls can be used and its shortcut works. `false` if it isn't in `gui`.
     pub fn is_enabled(&self, gui: &Gui) -> bool {

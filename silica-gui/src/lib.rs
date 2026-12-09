@@ -42,13 +42,12 @@
 //!
 //! fn build_gui(gui: &mut Gui) -> NodeId {
 //!     let status = Label::builder("Not saved yet").build(gui);
-//!     let save =
-//!         Button::builder("Save")
-//!             .role(ButtonRole::CONFIRM)
-//!             .build(gui, move |mut context| {
-//!                 // Runs after input dispatch, with mutable access to the whole GUI.
-//!                 status.set_text(context.gui(), "Saved");
-//!             });
+//!     let save = Button::builder("Save").build(gui, move |mut context| {
+//!         // Runs after input dispatch, with mutable access to the whole GUI.
+//!         status.set_text(context.gui(), "Saved");
+//!     });
+//!     // Enter presses it, and the theme draws it as the default button.
+//!     gui.set_default_button(Some(save));
 //!     // The theme spaces the layout, by what each space separates.
 //!     Gui::node_builder()
 //!         .modify_style(|style| style.direction = Direction::Column)
@@ -157,7 +156,7 @@ pub use silica_layout::*;
 /// Theme data, re-exported for its value types, such as [`Look`](silica_theme::Look).
 pub use silica_theme;
 pub use silica_theme::{
-    ButtonRole, ColorRole, Extension, ExtensionError, Font, FontRole, FontSystem, IconRole, Interaction, Metric,
+    ColorRole, CommandRole, Extension, ExtensionError, Font, FontRole, FontSystem, IconRole, Interaction, Metric,
     MetricRole, MissingRoles, PartColors, RoleSet, SurfaceRole, SystemFonts, Theme, Themes, Variant, VariantMismatch,
     VisualRole, VisualState,
 };

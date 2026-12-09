@@ -183,7 +183,7 @@ A theme is data: a configuration file, a texture atlas of templates and fonts, l
 |---|---|---|
 | Color | `background`, `foreground`, `accent`, `separator` | an `Rgba` |
 | Surface | `panel`, `popup`, `field` | a nine-slice template and the colors of its parts; its border is the node's border in layout |
-| Visual | `button`, `button.confirm`, `button.tab`, `track`, `focus`, `checkmark` | a nine-slice or image template and the colors of its parts, for each state |
+| Visual | `button`, `button.delete`, `button.tab`, `track`, `focus`, `checkmark` | a nine-slice or image template and the colors of its parts, for each state |
 | Metric | `control.height`, `field.padding` | a number, or side offsets, in logical units |
 | Font | `font.body`, `font.title` | a size and line height in logical units, and a weight |
 
@@ -216,7 +216,7 @@ colors:
     dark: "#d29922"
   status.ok: accent            # follows the base theme's accent color
 visuals:
-  button.publish: button.confirm
+  button.publish: button.send
 ```
 
 **Validation.** The app declares the roles it uses as a role set in code, and passes the role set when the theme loads. Loading fails, naming each missing role, if the base theme and its extensions don't define (or fall back to a definition of) every role in the set. A role can therefore never be missing while the UI is running.
@@ -338,7 +338,8 @@ The step-by-step guide is the `custom_widget` example ([source](silica-winit/exa
 | Toggled on is never shown by staying pressed, and there are no toggle buttons. | A control that looks pressed looks like it is being pressed. A toggle button does what a check box does, and silica has one widget for each job; a few related on/off settings shown together are a segmented control with multiple selection. |
 | A choice of a few options is a segmented control (joined buttons), not radio buttons. | All the options are visible in one compact control, which reuses the buttons' look and keyboard behavior (one Tab stop, the arrow keys select). A choice from many options is a dropdown. |
 | A tab view can switch pages itself; the inactive pages are hidden, not detached. | Hidden pages keep their space, so the panel doesn't change size when the tab changes, and they stay in the tree, so they keep their state and are deleted with the tab view. Apps that compute the content use a tab view that calls a handler instead. |
-| The default button is a property of the window (`Gui::set_default_button`), drawn in the accent color as `button.default`, not a role; a push button's role is a `ButtonRole`, a `button.*` visual role that isn't another kind of button's. Replaces the earlier decision that the default button is a role. | As a role, any number of buttons could be default, a delete button could be, and any visual role (a track) could be a button's look. A property allows one default and can refuse a destructive one (a `ButtonRole` named after `button.delete`), and the role type keeps buttons to button looks. Being the default isn't what a button does, which its role says, but where Enter goes. |
+| The default button is a property of the window (`Gui::set_default_button`), drawn as `button.default`, not a role; a push button's role is a `ButtonRole`, a `button.*` visual role that isn't another kind of button's. Replaces the earlier decision that the default button is a role. | As a role, any number of buttons could be default, a delete button could be, and any visual role (a track) could be a button's look. A property allows one default and can refuse a destructive one (a role named after `button.delete`), and the role type keeps buttons to button looks. Being the default isn't what a button does, which its role says, but where Enter goes. |
+| Roles belong to commands (`CommandBuilder::role`, a `CommandRole`), not buttons: plain push buttons are always gray, and only the buttons built from a command with a role take its color. The confirm role is gone: the default button, green in the built-in themes, is the affirmative action. Replaces the button role above. | A dialog's confirm button is its default button, so the two were one thing drawn two ways. Tying color to commands keeps it for what a button does, the same wherever the command appears (a toolbar, a split button), and leaves no way to color a button for decoration. Menu items don't take the color: a menu of colored rows would be noise, and the menu already names each action. |
 | `Button<K>` is generic over its kind (`Button` for push buttons, `Button<CheckBox>`), rather than one `Button` for every kind or a separate type per kind. | With one type, every handle had every kind's methods: `set_toggled` made a push button a toggle button, which the design rules out. A type parameter keeps the kinds' shared code and theme roles in one widget, as `SegmentedControl<M>` and `ListView<T, M>` do for their modes, while each kind's handle and handler context has only its own methods. |
 | `TextField<K>` is generic over its kind (`TextField` for plain text, `TextField<Password>`), and a password field gives the app its text as a `Zeroizing<String>`. | A password field clears its own copies of its text, but the strings it gives the app are the app's. With its own type, every copy that leaves silica is cleared when the app drops it, without the app having to remember, and plain fields keep a `String`. |
 | Corners are square by default, and rounded only on button-like widgets. | Rounded corners are one of the three cues that mark something as a button, so nothing else may use them. |

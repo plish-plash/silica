@@ -112,6 +112,10 @@ impl SplitButtonBuilder {
                 gui,
                 SplitArrow {
                     state: ButtonState::Normal,
+                    role: self
+                        .command
+                        .role(gui)
+                        .map_or(VisualRole::BUTTON_SEGMENT, CommandRole::visual),
                     show,
                     variations: self.variations,
                     menu: None,
@@ -132,6 +136,8 @@ impl Builder for SplitButtonBuilder {
 /// A split button's arrow, which opens a menu of the variations below the split button.
 pub(crate) struct SplitArrow {
     state: ButtonState,
+    /// What it is drawn as: the main button's command role, like the main button, or a segment.
+    role: VisualRole,
     /// Opens the menu.
     show: EventFn<(), SplitArrow>,
     variations: Vec<CommandId>,
@@ -140,6 +146,11 @@ pub(crate) struct SplitArrow {
 }
 
 impl SplitArrow {
+    /// The visual role the arrow is drawn with.
+    #[cfg(test)]
+    pub(crate) fn visual_role(&self) -> VisualRole {
+        self.role
+    }
     /// The sides where the arrow is joined to the button: its left.
     const JOINED: Sides = Sides {
         left: true,
@@ -168,7 +179,7 @@ impl Widget for SplitArrow {
         );
         // It keeps its normal look while the menu is open: the menu shows that it is.
         let state = VisualState::new(self.state.into(), false);
-        let foreground = context.draw_visual_joined(VisualRole::BUTTON_SEGMENT, state, rect, Self::JOINED);
+        let foreground = context.draw_visual_joined(self.role, state, rect, Self::JOINED);
         context.set_foreground(foreground);
     }
     fn focusable(&self) -> bool {
