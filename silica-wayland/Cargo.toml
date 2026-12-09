@@ -15,6 +15,7 @@ accesskit_unix = { workspace = true, features = ["async-io"] }
 calloop.workspace = true
 euclid.workspace = true
 log.workspace = true
+percent-encoding.workspace = true
 pollster.workspace = true
 raw-window-handle.workspace = true
 smithay-client-toolkit = { workspace = true, features = ["calloop", "xkbcommon"] }

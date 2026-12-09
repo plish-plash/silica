@@ -10,8 +10,8 @@ use calloop::{
 };
 use silica_app::{App, AppContext, Backend, Capabilities, MessageSender, WindowId, WindowOptions};
 use silica_gui::{
-    DialogId, DialogResponse, EventExecutor, Gui, Image, InputPurpose, KeyInput, Limit, NodeId, PhysicalSizeLimit,
-    PopupEvent, PopupPlacement, PopupSide, Themes, Variant, WindowRequest,
+    DialogId, DialogResponse, EventExecutor, FileDialogId, Gui, Image, InputPurpose, KeyInput, Limit, NodeId,
+    PhysicalSizeLimit, PopupEvent, PopupPlacement, PopupSide, Themes, Variant, WindowRequest,
 };
 use smithay_client_toolkit::{
     activation::{ActivationState, RequestData},
@@ -63,6 +63,8 @@ pub(crate) enum Internal {
     Action(WindowId, ActionRequest),
     /// The desktop's light or dark preference changed.
     Variant(Variant),
+    /// What the user chose in a window's file dialog: nothing if they cancelled.
+    FileDialog(WindowId, FileDialogId, Vec<std::path::PathBuf>),
 }
 
 /// What a [`ShellApp`](crate::ShellApp) adds to an [`App`]: the callbacks for outputs, closed shell surfaces and the
@@ -336,6 +338,7 @@ impl<A: App> Runtime<A> {
         self.handle_window_requests();
         self.open_dialogs();
         self.answer_dialogs();
+        self.state.show_file_dialogs();
         for index in 0..self.state.windows.len() {
             self.state.handle_popup_events(index);
         }
@@ -466,6 +469,12 @@ impl<A: App> Runtime<A> {
                     self.execute(id, executor);
                 }
             }
+            Internal::FileDialog(id, dialog, paths) => {
+                if let Some(window) = self.state.window_mut(id) {
+                    let executor = window.gui.respond_to_file_dialog(dialog, paths);
+                    self.execute(id, executor);
+                }
+            }
             Internal::Variant(variant) => {
                 self.state.variant = variant;
                 let theme = self.state.themes.get(variant).clone();
@@ -540,6 +549,12 @@ impl<A: App> Runtime<A> {
     }
     /// A window's `xdg-foreign` handle arrived.
     pub(crate) fn window_exported(&mut self, id: WindowId, handle: String) {
+        if let Some(window) = self.state.window_mut(id) {
+            window.export_handle = Some(handle.clone());
+            for request in std::mem::take(&mut window.waiting_file_dialogs) {
+                crate::file_chooser::show(id, request, Some(handle.clone()), self.state.internal.clone());
+            }
+        }
         let callbacks = std::mem::take(&mut self.state.export_callbacks);
         let (ready, waiting): (Vec<_>, Vec<_>) = callbacks.into_iter().partition(|(window, _)| *window == id);
         self.state.export_callbacks = waiting;
@@ -651,6 +666,7 @@ impl<A: App> Wayland<A> {
         gui.set_clipboard(Box::new(WaylandClipboard(self.selections.clone())));
         gui.set_popup_surfaces(popup_surfaces);
         gui.set_dialog_windows(true);
+        gui.set_file_dialogs(true);
         let root = build(&mut gui);
         gui.set_root(root);
         gui
@@ -1135,9 +1151,23 @@ impl<A: App> Wayland<A> {
         window: WindowId,
         then: impl FnOnce(&mut A, &mut AppContext<A>, Option<String>) + 'static,
     ) {
+        if let Some(handle) = self.window(window).and_then(|open| open.export_handle.clone()) {
+            self.call_soon(Some(handle), Box::new(then));
+            return;
+        }
+        if self.export(window) {
+            self.export_callbacks.push((window, Box::new(then)));
+        } else {
+            self.call_soon(None, Box::new(then));
+        }
+    }
+    /// Exports `window` through `xdg-foreign`, unless it was already: [`Runtime::window_exported`] gets the handle.
+    /// Returns `false` if it can't be: the window is closed or isn't an ordinary window, or the compositor doesn't
+    /// support the protocol.
+    fn export(&mut self, window: WindowId) -> bool {
         let exporter = self.protocols.exporter.clone();
         let qh = self.qh.clone();
-        let exported = match (self.window_mut(window), exporter) {
+        match (self.window_mut(window), exporter) {
             (Some(open), Some(exporter)) if matches!(open.role, Role::Toplevel(_)) => {
                 if open.exported.is_none() {
                     open.exported = Some(exporter.export_toplevel(open.wl_surface(), &qh, ExportData(window)));
@@ -1145,11 +1175,31 @@ impl<A: App> Wayland<A> {
                 true
             }
             _ => false,
-        };
-        if exported {
-            self.export_callbacks.push((window, Box::new(then)));
-        } else {
-            self.call_soon(None, Box::new(then));
+        }
+    }
+    /// Shows the file dialogs the windows' GUIs asked for, through the portal, each belonging to its window: at once if
+    /// the window was exported, or once it is.
+    fn show_file_dialogs(&mut self) {
+        let mut requests = Vec::new();
+        for window in &mut self.windows {
+            let id = window.id;
+            requests.extend(
+                window
+                    .gui
+                    .take_file_dialog_requests()
+                    .into_iter()
+                    .map(|request| (id, request)),
+            );
+        }
+        for (id, request) in requests {
+            let handle = self.window(id).and_then(|window| window.export_handle.clone());
+            if handle.is_none() && self.export(id) {
+                if let Some(window) = self.window_mut(id) {
+                    window.waiting_file_dialogs.push(request);
+                }
+            } else {
+                crate::file_chooser::show(id, request, handle, self.internal.clone());
+            }
         }
     }
     /// Makes `window` belong to another program's window, by the `handle` that program exported (`xdg-foreign`), as a

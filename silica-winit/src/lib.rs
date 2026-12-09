@@ -33,6 +33,7 @@
 
 mod app;
 mod clipboard;
+mod file_dialog;
 mod input;
 mod surface;
 

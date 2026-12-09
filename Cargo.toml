@@ -42,9 +42,13 @@ log = "0.4"
 # Text layout and editing. Its `system` feature (system fonts) is only enabled by silica-theme's.
 parley = { version = "0.14", default-features = false }
 png = "0.18"
+# silica-wayland decodes the file URIs the file chooser portal answers with.
+percent-encoding = "2.3"
 pollster = "1.0"
 # silica-wayland hands wgpu its Wayland surfaces with it.
 raw-window-handle = "0.6"
+# silica-winit shows each platform's file dialogs with it.
+rfd = { version = "0.18", default-features = false }
 # Only the atlas tool rasterizes SVGs; silica itself never does.
 resvg = "0.51"
 serde = "1.0"

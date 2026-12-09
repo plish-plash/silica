@@ -579,6 +579,16 @@ impl Gui {
         surface: Option<NodeId>,
         event: InputEvent<K, M>,
     ) -> (EventExecutor, Option<InputEvent<K, M>>) {
+        // While a file dialog is shown, the GUI ignores input, but for what ends what was going on: the pointer
+        // leaving, a button's release and the modifiers.
+        let ends = match &event {
+            InputEvent::MouseOut | InputEvent::ModifiersChanged(_) => true,
+            InputEvent::MouseButton(button) => !button.is_pressed(),
+            _ => false,
+        };
+        if self.file_dialog_shown() && !ends {
+            return (EventExecutor::new(), None);
+        }
         let Some(kind) = self.input_kind(surface, &event) else {
             return (EventExecutor::new(), Some(event));
         };

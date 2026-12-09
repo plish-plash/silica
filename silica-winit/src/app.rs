@@ -4,8 +4,9 @@ use std::sync::{Arc, Mutex};
 
 use silica_app::{App, AppContext, Backend, Capabilities, MessageSender, WindowId, WindowOptions};
 use silica_gui::{
-    CursorIcon, EventExecutor, Gui, InputEvent, InputPurpose, KeyInput, KeyboardEvent as _, Limit, NodeId,
-    PhysicalPoint, PhysicalRect, PhysicalSizeLimit, TextInput, Themes, Variant, WindowFrame, render::GuiResources,
+    CursorIcon, EventExecutor, FileDialogId, Gui, InputEvent, InputPurpose, KeyInput, KeyboardEvent as _, Limit,
+    NodeId, PhysicalPoint, PhysicalRect, PhysicalSizeLimit, TextInput, Themes, Variant, WindowFrame,
+    render::GuiResources,
 };
 use silica_wgpu::TargetSize;
 use winit::{
@@ -110,10 +111,12 @@ fn with_activation_token(_: &ActiveEventLoop, attributes: WindowAttributes) -> W
     attributes
 }
 
-/// What the event loop's user events carry: AccessKit's events, and the app's messages.
+/// What the event loop's user events carry: AccessKit's events, the app's messages, and what the user chose in a file
+/// dialog.
 pub(crate) enum UserEvent<M> {
     AccessKit(accesskit_winit::Event),
     App(M),
+    FileDialog(FileDialogId, Vec<std::path::PathBuf>),
 }
 
 impl<M> From<accesskit_winit::Event> for UserEvent<M> {
@@ -164,6 +167,7 @@ impl AppWindow {
             .expect("`Themes::with_roles` checked that every theme has the roles");
         gui.set_scale_factor(window.scale_factor() as f32);
         gui.set_clipboard(Box::new(SystemClipboard::new()));
+        gui.set_file_dialogs(true);
         let root = build(&mut gui);
         gui.set_root(root);
         let frame = WindowFrame::new(&mut gui, &options.title);
@@ -362,7 +366,9 @@ impl<A: App> Backend<A> for Context<'_, A::Message> {
                 .send_event(UserEvent::App(message))
                 .map_err(|closed| match closed.0 {
                     UserEvent::App(message) => message,
-                    UserEvent::AccessKit(_) => unreachable!("only the app's message was sent"),
+                    UserEvent::AccessKit(_) | UserEvent::FileDialog(..) => {
+                        unreachable!("only the app's message was sent")
+                    }
                 })
         })
     }
@@ -416,6 +422,9 @@ impl<A: App> Runner<A> {
     }
     fn update(&mut self, event_loop: &ActiveEventLoop) {
         if let Some(window) = self.shared.window.as_mut() {
+            for request in window.gui.take_file_dialog_requests() {
+                crate::file_dialog::show(&window.window, request, self.shared.proxy.clone());
+            }
             window.update();
         }
         let exit_requested = self
@@ -441,6 +450,12 @@ impl<A: App> ApplicationHandler<UserEvent<A::Message>> for Runner<A> {
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: UserEvent<A::Message>) {
         match event {
             UserEvent::App(message) => self.call(event_loop, |app, context| app.message(context, message)),
+            UserEvent::FileDialog(id, paths) => {
+                if let Some(window) = self.shared.window.as_mut() {
+                    let executor = window.gui.respond_to_file_dialog(id, paths);
+                    self.execute(event_loop, executor);
+                }
+            }
             UserEvent::AccessKit(event) => {
                 let Some(window) = self.shared.window.as_mut() else {
                     return;

@@ -14,6 +14,8 @@ accesskit_winit.workspace = true
 log.workspace = true
 arboard = { workspace = true, features = ["wayland-data-control"] }
 pollster.workspace = true
+# Linux file dialogs through the portal, belonging to Wayland windows through `xdg-foreign`.
+rfd = { workspace = true, features = ["xdg-portal", "wayland"] }
 winit.workspace = true
 
 [features]

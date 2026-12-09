@@ -97,12 +97,6 @@ impl Demo {
         let fullscreen = Button::checkbox_builder("Fullscreen").build(gui, |mut context, on| {
             context.app::<Demo>().send(Message::SetFullscreen(on));
         });
-        // Opening a window acts on the app, so it is a command in the app action bar, which the title bar shows. It
-        // has no icon, so its button shows its name.
-        let new_window = Command::builder("New Window")
-            .shortcut(Shortcut::new(Modifiers::COMMAND, Key::N))
-            .build(gui, |mut context| context.app::<Demo>().send(Message::NewWindow));
-        gui.set_app_actions([new_window]);
         let files = ListView::multiple_builder("Files", |gui, name: &String| Label::builder(name).build(gui).into())
             .items(FILES.map(String::from))
             .modify_style(|style| {
@@ -118,6 +112,31 @@ impl Demo {
             .shortcut(Shortcut::new(Modifiers::NONE, Key::Delete))
             .build(gui, move |mut context| Demo::confirm_delete(context.gui(), files));
         files.set_selection_actions(gui, [delete]);
+        // Opening a window acts on the app, so it is a command in the app action bar, which the title bar shows. It
+        // has no icon, so its button shows its name. Adding files asks for them in the desktop's file dialog, and adds
+        // their names to the list.
+        let new_window = Command::builder("New Window")
+            .shortcut(Shortcut::new(Modifiers::COMMAND, Key::N))
+            .build(gui, |mut context| context.app::<Demo>().send(Message::NewWindow));
+        let add_files = Command::builder("Add Files…")
+            .icon(IconRole::LIST_ADD)
+            .shortcut(Shortcut::new(Modifiers::COMMAND, Key::O))
+            .build(gui, move |mut context| {
+                FileDialog::open_builder("Add Files")
+                    .multiple()
+                    .show(context.gui(), move |mut context, paths| {
+                        let gui = context.gui();
+                        for path in paths {
+                            let name = path
+                                .file_name()
+                                .unwrap_or(path.as_os_str())
+                                .to_string_lossy()
+                                .into_owned();
+                            files.insert(gui, files.len(gui), name);
+                        }
+                    });
+            });
+        gui.set_app_actions([add_files, new_window]);
         let root = column(gui, &[form.into(), maximized.into(), fullscreen.into(), files.into()]);
         (root, files)
     }

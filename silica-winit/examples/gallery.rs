@@ -1,6 +1,6 @@
 //! A showcase of every built-in widget: push buttons, buttons of commands with roles, a split button, text fields, a
 //! spin box, a dropdown, segmented controls, a progress bar, tabs, a check box and a slider. Each one reports what
-//! happened in the label at the top.
+//! happened in the label at the top. The split button's Save As… asks where to save in the platform's file dialog.
 //!
 //! Run it with:
 //!
@@ -49,11 +49,22 @@ fn build_gui(gui: &mut Gui) -> NodeId {
         })
     };
     let save = command(gui, "Save", Some(Shortcut::new(Modifiers::COMMAND, Key::S)));
-    let save_as = command(
-        gui,
-        "Save As",
-        Some(Shortcut::new(Modifiers::COMMAND.with(Modifiers::SHIFT), Key::S)),
-    );
+    // Save As asks where to save in the platform's file dialog, so its name ends with an ellipsis.
+    let save_as = Command::builder("Save As…")
+        .icon(IconRole::DOCUMENT_SAVE)
+        .shortcut(Shortcut::new(Modifiers::COMMAND.with(Modifiers::SHIFT), Key::S))
+        .build(gui, move |mut context| {
+            FileDialog::save_builder("Save As")
+                .file_name("Untitled.txt")
+                .filter("Text", &["*.txt"])
+                .show(context.gui(), move |mut context, path| {
+                    let text = match path {
+                        Some(path) => format!("Saved as {}", path.display()),
+                        None => "Didn't save".to_string(),
+                    };
+                    label.set_text(context.gui(), &text);
+                });
+        });
     let export = command(gui, "Export", None);
     let split = SplitButton::builder(save).variations([save_as, export]).build(gui);
     // Buttons are gray, but those of a command with a role, for the few actions worth telling apart at a glance, take

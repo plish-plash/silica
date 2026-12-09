@@ -2,8 +2,8 @@
 
 use silica_app::WindowId;
 use silica_gui::{
-    DialogId, Gui, MetricRole, NodeId, PhysicalPoint, PhysicalRect, PhysicalSize, PhysicalVector, Rgba, TextInput,
-    WindowControls, WindowFrame, render::GuiResources,
+    DialogId, FileDialogRequest, Gui, MetricRole, NodeId, PhysicalPoint, PhysicalRect, PhysicalSize, PhysicalVector,
+    Rgba, TextInput, WindowControls, WindowFrame, render::GuiResources,
 };
 use silica_wgpu::{Presented, SurfaceTarget, TargetSize};
 use smithay_client_toolkit::{
@@ -203,6 +203,10 @@ pub(crate) struct AppWindow {
     /// The text input last given to the input method, while it is enabled.
     pub ime: Option<TextInput>,
     pub exported: Option<ZxdgExportedV2>,
+    /// The handle the window was exported with, once the compositor gave it.
+    pub export_handle: Option<String>,
+    /// The file dialogs waiting for [`export_handle`](Self::export_handle), to belong to the window.
+    pub waiting_file_dialogs: Vec<FileDialogRequest>,
     pub imported: Option<ZxdgImportedV2>,
     pub dialog: Option<XdgDialogV1>,
     /// For the window of a [`Dialog`](silica_gui::Dialog), the window that showed it and the dialog's ID there, which
@@ -267,6 +271,8 @@ impl AppWindow {
             imported: None,
             dialog: None,
             shows_dialog: None,
+            export_handle: None,
+            waiting_file_dialogs: Vec::new(),
             app_id: None,
             icon_buffers: Vec::new(),
             scale_objects,

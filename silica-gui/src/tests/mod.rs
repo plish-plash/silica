@@ -8,6 +8,7 @@ mod default_button;
 mod dialog;
 mod enabled;
 mod events;
+mod file_dialog;
 mod focus;
 mod form;
 mod group;

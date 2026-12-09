@@ -48,6 +48,22 @@ swaymsg floating enable
 Sway offers no maximize or minimize, so only the close button shows. Headless sway renders with wgpu's GL backend,
 whose surfaces can't be transparent, so the resize border is a grab zone inside the frame's edge rather than outside it.
 
+## File dialogs
+
+File dialogs come from the XDG desktop portal, which shows them on the display it runs on. The desktop session's portal
+would open them on the desktop, so run examples that show file dialogs with `portal.sh`, which starts a private portal
+(with `xdg-desktop-portal-gtk`) in its own D-Bus session, on the headless sway:
+
+```sh
+tools/headless/portal.sh windows &    # Ctrl+O, Add Files…
+tools/headless/portal.sh gallery &    # Ctrl+Shift+S, Save As…
+```
+
+It refuses to run unless the headless sway's env file is sourced, and gives the portal its own data, config and cache
+directories, so files chosen aren't added to the desktop's recent files. It needs `xdg-desktop-portal`,
+`xdg-desktop-portal-gtk` and `dbus`. `wtype`'s modifiers don't reach GTK's dialog, so type a path into its location
+field (type `/`) and click its buttons rather than using Ctrl+A or Escape.
+
 ## Accessibility
 
 `atspi.sh` runs an example with a private AT-SPI accessibility bus, and prints the tree that screen readers see: each

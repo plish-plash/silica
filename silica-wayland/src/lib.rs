@@ -63,6 +63,7 @@
 
 mod accessibility;
 mod clipboard;
+mod file_chooser;
 mod gpu;
 mod handlers;
 mod input;

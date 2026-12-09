@@ -122,6 +122,12 @@
 //! dialog with [`Gui::respond_to_dialog`], running the executor it returns. Closing the dialog's window answers
 //! [`DialogResponse::Cancelled`].
 //!
+//! **File dialogs** are the platform's, so the host shows them. A host that can turns them on with
+//! [`Gui::set_file_dialogs`], takes the [`FileDialogRequest`]s after running events
+//! ([`Gui::take_file_dialog_requests`]), shows each [`FileDialog`] for its window, and passes what the user chose to
+//! [`Gui::respond_to_file_dialog`] (no paths if they cancelled), running the executor it returns. Until then, the GUI
+//! ignores input. Without them, as in a game, file dialogs are cancelled as soon as they are shown.
+//!
 //! **Optionally**, the host applies [`Gui::cursor`], enables its input method while [`Gui::text_input`] is `Some`
 //! (telling it the caret's area and whether a password is typed), installs a system clipboard ([`Gui::set_clipboard`];
 //! the default is private to the GUI), and gives [`Gui::accessibility_tree`] to AccessKit.
@@ -140,6 +146,7 @@ mod context;
 mod context_menu;
 mod dialog;
 mod events;
+mod file_dialog;
 mod glyph;
 mod glyph_atlas;
 mod input;
@@ -178,8 +185,8 @@ pub use zeroize::Zeroizing;
 
 pub(crate) use crate::events::CurrentWidget;
 pub use crate::{
-    clipboard::*, command::*, context::*, dialog::*, events::*, input::*, metric_style::*, popup::*, shortcut::*,
-    text_layout::*, widget::*, window::*,
+    clipboard::*, command::*, context::*, dialog::*, events::*, file_dialog::*, input::*, metric_style::*, popup::*,
+    shortcut::*, text_layout::*, widget::*, window::*,
 };
 use crate::{
     popup::{Popup, PopupState},
@@ -295,6 +302,12 @@ pub struct Gui {
     dialog_requests: Vec<DialogRequest>,
     /// In a dialog's own window, the user's answer, until the host takes it.
     dialog_response: Option<DialogResponse>,
+    /// The file dialogs shown and not answered yet, with their handlers.
+    file_dialogs: SlotMap<FileDialogId, EventFn<Vec<std::path::PathBuf>>>,
+    /// Whether the host shows file dialogs.
+    file_dialogs_shown_by_host: bool,
+    /// The file dialogs the host should show, until it takes them.
+    file_dialog_requests: Vec<FileDialogRequest>,
     /// The last known pointer position, in the root surface's coordinates.
     pointer: PhysicalPoint,
     /// The surface the pointer is on: the root's, or a popup's own.
@@ -358,6 +371,9 @@ impl Gui {
             dialog_windows: false,
             dialog_requests: Vec::new(),
             dialog_response: None,
+            file_dialogs: SlotMap::with_key(),
+            file_dialogs_shown_by_host: false,
+            file_dialog_requests: Vec::new(),
             pointer: PhysicalPoint::origin(),
             pointer_surface: None,
             pointer_inside: false,
@@ -476,6 +492,8 @@ impl Gui {
         self.labelled_by.clear();
         self.close_all_popups();
         self.dialogs.clear();
+        self.file_dialogs.clear();
+        self.file_dialog_requests.clear();
         self.dialog_requests.clear();
         self.captured = None;
         self.focused = None;

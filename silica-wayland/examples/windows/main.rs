@@ -4,7 +4,8 @@
 //!
 //! - Event handlers can't open windows, so they send the app messages, which `App::message` acts on through the
 //!   `AppContext`.
-//! - New Window (Ctrl+N) is a command in the app action bar, in the title bar or along the top of the window.
+//! - New Window (Ctrl+N) is a command in the app action bar, in the title bar or along the top of the window. So is Add
+//!   Files… (Ctrl+O), which asks for files in the desktop's file dialog, through its portal.
 //! - Delete… (Delete) is a selection action of the file list, above it, and the list's context menu: right-click a
 //!   file, or press the Menu key or Shift+F10. Like the dropdown list, the menu can extend past the window. It asks for
 //!   confirmation in a `Dialog`, which the backend shows in a modal window.
