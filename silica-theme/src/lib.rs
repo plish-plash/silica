@@ -780,6 +780,14 @@ impl Themes {
             _ => &self.light,
         }
     }
+    /// Only the theme for `variant` ([`get`](Self::get)), as one theme that no preference changes, with the same roles.
+    pub fn only(&self, variant: Variant) -> Self {
+        Themes {
+            light: self.get(variant).clone(),
+            dark: None,
+            roles: self.roles,
+        }
+    }
     /// Every theme: the one theme, or both of a pair.
     pub fn iter(&self) -> impl Iterator<Item = &Rc<Theme>> {
         std::iter::once(&self.light).chain(&self.dark)

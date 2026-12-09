@@ -34,6 +34,7 @@ cargo run -p silica-winit --example custom_widget   # the custom widget guide: a
 cargo run -p silica-winit --example messages  # an app on silica-app's App trait: a stopwatch ticked by a thread
 cargo run -p silica-wayland --example windows # the Wayland backend: several windows, a popup past the window, a context menu, a modal dialog
 cargo run -p silica-wayland --example panel   # a layer-shell panel on each output, with a notification bubble
+SILICA_THEME=dark cargo run -p silica-winit --example gallery   # any example in the dark (or light) theme only
 
 cargo run -p silica-atlas -- silica-theme/themes/source/themes.yaml   # regenerate the built-in themes' atlas and config.yaml files
 ```

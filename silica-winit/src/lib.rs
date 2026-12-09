@@ -49,6 +49,8 @@ pub use crate::{clipboard::*, input::*};
 /// dark one, such as [`Themes::built_in`], which follow the system's preference and switch when it changes (where the
 /// platform reports it; light otherwise). Frames are drawn only when something changed, not continuously.
 ///
+/// Set `SILICA_THEME=light` or `SILICA_THEME=dark` to use only that theme of a pair ([`silica_app::theme_override`]).
+///
 /// The app can have one window at a time, and its popups stay inside it. Unless the program installed a logger, the
 /// default one is installed ([`silica_app::install_logger`]).
 ///
@@ -58,7 +60,8 @@ pub use crate::{clipboard::*, input::*};
 pub fn run_app<A: App>(themes: impl Into<Themes>, app: A) {
     silica_app::install_logger();
     let event_loop = winit::event_loop::EventLoop::with_user_event().build().unwrap();
-    let mut runner = app::Runner::new(themes.into(), event_loop.create_proxy(), app);
+    let themes = silica_app::theme_override(themes.into());
+    let mut runner = app::Runner::new(themes, event_loop.create_proxy(), app);
     event_loop.run_app(&mut runner).unwrap();
 }
 

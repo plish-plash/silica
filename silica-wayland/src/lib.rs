@@ -89,6 +89,8 @@ pub use crate::runtime::{Runtime, Wayland};
 /// dark one, such as [`Themes::built_in`], which follow the desktop's preference and switch when it changes (light if
 /// the desktop has no XDG desktop portal). Frames are drawn only when something changed, not continuously.
 ///
+/// Set `SILICA_THEME=light` or `SILICA_THEME=dark` to use only that theme of a pair ([`silica_app::theme_override`]).
+///
 /// Unless the program installed a logger, the default one is installed ([`silica_app::install_logger`]). The
 /// `XDG_ACTIVATION_TOKEN` the app was started with, which activates its first window, is removed from the environment,
 /// so call this before starting threads that read the environment.

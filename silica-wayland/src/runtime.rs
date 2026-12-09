@@ -174,6 +174,7 @@ pub struct Runtime<A: App> {
 /// Connects to the compositor and runs `app` until it exits.
 pub(crate) fn run<A: App>(themes: Themes, app: A, hooks: Hooks<A>) {
     silica_app::install_logger();
+    let themes = silica_app::theme_override(themes);
     let activation_token = std::env::var("XDG_ACTIVATION_TOKEN").ok();
     if activation_token.is_some() {
         // SAFETY: the app is starting, before the backend starts any thread. The token is for this process only, so

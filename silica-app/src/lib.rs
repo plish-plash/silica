@@ -70,7 +70,7 @@
 
 use std::{any::Any, convert::Infallible, fmt, sync::Arc};
 
-use silica_gui::{EventExecutor, Gui, KeyInput, LogicalSize, NodeId};
+use silica_gui::{EventExecutor, Gui, KeyInput, LogicalSize, NodeId, Themes, Variant};
 
 /// A desktop app, which a backend runs (`silica_winit::run_app` or `silica_wayland::run_app`).
 ///
@@ -371,6 +371,23 @@ impl<S: 'static> App for SingleWindow<S> {
     }
     fn execute(&mut self, executor: EventExecutor, gui: &mut Gui) {
         executor.execute(gui, &mut self.state);
+    }
+}
+
+/// Applies the `SILICA_THEME` environment variable to `themes`: `light` or `dark` uses only the pair's theme of that
+/// variant, whatever the system prefers, to check how an app looks in both. Without it (or with another value, which is
+/// logged), `themes` are kept. Backends call this when they start an app.
+pub fn theme_override(themes: Themes) -> Themes {
+    let Some(value) = std::env::var_os("SILICA_THEME") else {
+        return themes;
+    };
+    match value.to_str() {
+        Some("light") => themes.only(Variant::Light),
+        Some("dark") => themes.only(Variant::Dark),
+        _ => {
+            log::warn!("SILICA_THEME should be `light` or `dark`, not {value:?}");
+            themes
+        }
     }
 }
 
