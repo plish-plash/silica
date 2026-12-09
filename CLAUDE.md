@@ -26,7 +26,7 @@ cargo check -p silica-gui --all-targets   # one crate on its own, without featur
 
 cargo run -p silica-winit --example gallery   # widget showcase
 cargo run -p silica-winit --example text      # scroll area with long text
-cargo run -p silica-winit --example list      # list views, as rows and as a grid
+cargo run -p silica-winit --example list      # list views, as rows and as a grid, in splitters side by side and stacked
 cargo run -p silica-winit --example icons     # the built-in icons on buttons, and a picture
 cargo run -p silica-winit --example settings  # a small preferences window
 cargo run -p silica-winit --example embed     # a host with its own loop and scene, embedding the GUI

@@ -511,7 +511,8 @@ To be fixed later; not tied to a phase.
 
 - [x] A vertical slider has 0 at the top, but the Down arrow lowers its value, so the handle moves up. Down and Page Down should move the handle down.
   A vertical slider now has 0 at the bottom, so dragging up, Up and Page Up raise the value and move the handle up. A scrollbar keeps 0 at the top, since its value is the scroll position.
-- [ ] The handle of a splitter whose panes are stacked (`splitter.handle.column`) sits 1 pixel above the divider's line. Visuals without insets are centered as a whole image, including the shadow row below the outline, so the outline is off center by the shadow; making the image taller doesn't help. Center on the outline instead, for example by offsetting such visuals by their shadow.
+- [x] The handle of a splitter whose panes are stacked (`splitter.handle.column`) sits 1 pixel above the divider's line. Visuals without insets are centered as a whole image, including the shadow row below the outline, so the outline is off center by the shadow; making the image taller doesn't help. Center on the outline instead, for example by offsetting such visuals by their shadow.
+  The image is 9 units tall with an empty top row, which balances the shadow row at the bottom, so its 7-unit outline (as wide as the side-by-side handle's) is centered on the line, checked at scales 1, 1.5 and 2. The `list` example has a splitter of each kind.
 
 ## Future work
 

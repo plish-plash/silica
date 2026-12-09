@@ -247,10 +247,10 @@ visuals:
       colors: { fill: "#3d3d3d", border: "#868686", highlight: "#636363", shadow: "#161616" }
   splitter.handle.column:
     normal:
-      rect: { min: [0, 322], max: [48, 334] }
+      rect: { min: [0, 322], max: [48, 340] }
       colors: { fill: "#333333", border: "#868686", highlight: "#636363", shadow: "#161616" }
     hover:
-      rect: { min: [0, 322], max: [48, 334] }
+      rect: { min: [0, 322], max: [48, 340] }
       colors: { fill: "#3d3d3d", border: "#868686", highlight: "#636363", shadow: "#161616" }
   list.row:
     normal: { color: "#00000000" }

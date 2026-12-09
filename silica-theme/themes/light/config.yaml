@@ -247,10 +247,10 @@ visuals:
       colors: { fill: "#e4e4e4", border: "#7a7a7a", highlight: "#ffffff", shadow: "#424242" }
   splitter.handle.column:
     normal:
-      rect: { min: [0, 322], max: [48, 334] }
+      rect: { min: [0, 322], max: [48, 340] }
       colors: { fill: "#d7d7d7", border: "#7a7a7a", highlight: "#ffffff", shadow: "#424242" }
     hover:
-      rect: { min: [0, 322], max: [48, 334] }
+      rect: { min: [0, 322], max: [48, 340] }
       colors: { fill: "#e4e4e4", border: "#7a7a7a", highlight: "#ffffff", shadow: "#424242" }
   list.row:
     normal: { color: "#00000000" }

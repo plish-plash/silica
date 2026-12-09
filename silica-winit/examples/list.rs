@@ -1,5 +1,5 @@
 //! List views: the same items as rows and as a grid, side by side in a splitter, with commands that add an item and
-//! remove the selected ones.
+//! remove the selected ones, and notes below them in another splitter.
 //!
 //! Run it with:
 //!
@@ -16,7 +16,7 @@
 //!   bar, enabled while something is selected, which are also the list's context menu (right-click a row, or press the
 //!   Menu key or Shift+F10);
 //! - activate an item with a double-click or Enter;
-//! - share the space between two panes with a splitter.
+//! - share the space between two panes with a splitter, side by side or stacked.
 
 use silica_app::WindowOptions;
 use silica_gui::*;
@@ -97,8 +97,15 @@ fn build_gui(gui: &mut Gui) -> NodeId {
 
     // A splitter between the lists: drag the divider (or focus it and use the arrow keys) to share the width. The
     // rows keep their width when the window is resized, like a sidebar.
-    let lists = Splitter::builder("Planet list", rows, grid)
-        .position(240)
+    let lists = Splitter::builder("Planet list", rows, grid).position(240).build(gui);
+    // Below the lists, a field for notes, in a splitter whose panes are stacked: drag its divider to share the height.
+    let notes = TextField::builder("Notes")
+        .multi_line(3)
+        .text("Notes about the planets")
+        .build(gui, |_, _| {});
+    let panes = Splitter::builder("Notes", lists, notes)
+        .vertical(true)
+        .position(280)
         .modify_style(|style| style.grow = true)
         .build(gui);
     Gui::node_builder()
@@ -108,7 +115,7 @@ fn build_gui(gui: &mut Gui) -> NodeId {
                 .gap(MetricRole::SPACING_UNRELATED)
                 .padding(MetricRole::WINDOW_PADDING),
         )
-        .child(lists)
+        .child(panes)
         .child(status)
         .build(gui)
 }
