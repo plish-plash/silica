@@ -69,7 +69,7 @@ A theme must define these roles, or roles they fall back to. Apps can use roles 
 | `spacing.section` | The space between sections of a window or page, such as a title, a tab view and a row of buttons. |
 | `window.padding` | The space between a window's edge and its content. |
 | `panel.padding` | The space between a panel, such as a tab page, and its content. |
-| `control.height` | The height of buttons, text fields and dropdowns, and the size of check boxes, the dropdown arrow and the handles of sliders and scrollbars. |
+| `control.height` | The height of buttons, text fields and dropdowns, the size of check boxes, the dropdown arrow and the handles of sliders, and the minimum length of a scrollbar's handle. |
 | `button.min_width` | The minimum width of a button. |
 | `button.padding` | Side offsets: the space around a button's or dropdown's label. |
 | `field.min_width` | The minimum width of a text field. |
@@ -83,6 +83,7 @@ A theme must define these roles, or roles they fall back to. Apps can use roles 
 | `group.gap` | The space between the widgets in a group box. |
 | `list.row_padding` | Side offsets: the space between a list view's row (or grid cell) and its content. |
 | `splitter.width` | The thickness of a splitter's divider, which can be grabbed anywhere along it. Its line is a `separator.width` thick, in the `separator` color. |
+| `scrollbar.width` | The thickness of a scroll area's scrollbars, and the size of the empty square where two of them meet. |
 | `icon.size` | The size of an icon's square. Icons are drawn at their size in the atlas, in the middle of it. |
 | `separator.width` | The thickness of a separator. |
 | `titlebar.padding` | Side offsets: the space between a window's title bar, when silica draws it, and its title and buttons. |
@@ -93,7 +94,7 @@ All metrics except `button.padding`, `field.padding`, `segment.overlap`, `list.r
 
 | Surface role | Used for |
 |---|---|
-| `panel` | A group of related controls: the page of a tab view, the frame of a scroll area. |
+| `panel` | A group of related controls: the page of a tab view, or any container an app gives it, such as one around a scroll area that needs a border. |
 | `popup` | Something shown above the rest of the window: a dropdown's menu. |
 | `popup.tooltip` | Optional. A tooltip, around its text (with `field.padding` between them): a short description of a widget, shown while the pointer rests on it. Without it, `popup`. |
 | `field` | Where the user enters a value: text fields. |
@@ -121,6 +122,7 @@ All metrics except `button.padding`, `field.padding`, `segment.overlap`, `list.r
 | `grip.column` | Grip lines on a handle that is dragged up and down, such as a vertical slider's. Falls back to `grip`. |
 | `arrow.up.small`, `arrow.down.small` | The arrows on a spin box's up and down buttons, which are half a control tall, at their size in the atlas, centered. |
 | `track` | The track of a slider or scrollbar, behind the handle, over the whole slider. |
+| `track.scrollbar` | The track of a scrollbar, behind the handle, over the whole scrollbar: square, since it isn't something to press and it lines the edge of the scrolled content. Falls back to `track`. |
 | `group.title` | The title of a group box: a small panel with square corners, since it isn't a button, joined to the panel below it. Like the active tab, its look is drawn over the panel's top border too, so it must be open at the bottom, with the panel's fill. |
 | `splitter.handle` | The handle in the middle of the divider of a splitter whose panes are side by side, at its size in the atlas, centered, over the divider's line. |
 | `splitter.handle.column` | The handle of a splitter whose panes are stacked. Falls back to `splitter.handle`. |
@@ -128,7 +130,7 @@ All metrics except `button.padding`, `field.padding`, `segment.overlap`, `list.r
 | `track.progress` | The background of a progress bar, over the whole bar. Falls back to `track`. |
 | `progress` | The bar of a progress bar, over its track from the start, as long as the progress, but at least as long as it is tall. Flat, since it isn't something to press. |
 | `focus` | The focus indicator of widgets with rounded corners, drawn over the focused widget's border box. |
-| `focus.square` | The focus indicator of something with square corners and no border of its own, such as a list's current row or a scroll area inside its panel, drawn at its edge. Falls back to `focus`. |
+| `focus.square` | The focus indicator of something with square corners and no border of its own, such as a list's current row or a scroll area, drawn at its edge. Falls back to `focus`. |
 | `focus.square.field` | The focus indicator of a text field or spin box, drawn over the field's frame, so inside its border. Falls back to `focus.square`. |
 | `drop` | The ring around what something dragged would be dropped on, while it is over something that accepts it: shaped like `focus`, over the same rectangle, in another color. |
 | `drop.square` | The drop ring around something with square corners, shaped like `focus.square`. Falls back to `drop`. |

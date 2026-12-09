@@ -29,7 +29,11 @@ impl ScrollState {
     }
 }
 
-/// Content larger than the space it is shown in, with scrollbars, in a frame drawn as a [`SurfaceRole::PANEL`].
+/// Content larger than the space it is shown in, with scrollbars.
+///
+/// A scroll area has no border of its own, since it is almost always placed where something else already draws one:
+/// filling a window, a tab page or a splitter's pane. Where it stands among other controls, put it in a container with
+/// a surface, such as a [`SurfaceRole::PANEL`].
 ///
 /// The scroll area is the frame. Inside it, a viewport offsets and clips the content, beside the scrollbars. The scroll
 /// position is a fraction from 0 to 1 along each axis, shared with the scrollbars. The mouse wheel scrolls it when the
@@ -59,7 +63,7 @@ impl ScrollArea {
 }
 impl Widget for ScrollArea {
     fn input(&mut self, input: &GuiInput, context: &mut InputContext) -> InputAction {
-        // The frame has a background, so clicks don't fall through it to what is behind.
+        // The viewport and the scrollbars cover the frame, so clicks don't fall through it to what is behind.
         if input.event.is_pointer() && input.pointer_over(context.area().border_rect()) {
             InputAction::Block
         } else {
@@ -310,11 +314,10 @@ impl WidgetId<ScrollArea> {
     }
 }
 
-/// Builds a [`ScrollArea`] with one or two scrollbars, in a frame drawn as a [`SurfaceRole::PANEL`]. Create one with
-/// [`ScrollArea::builder`].
+/// Builds a [`ScrollArea`] with one or two scrollbars. Create one with [`ScrollArea::builder`].
 ///
 /// The builder's style is the scroll area's, the frame, which is the node placed in the parent: its size, margin and
-/// whether it grows include the scrollbars and the panel's border. The builder arranges what is inside the frame, so
+/// whether it grows include the scrollbars. The builder arranges what is inside the frame, so
 /// the style's direction, alignments and gap are replaced. The viewport grows to fill the frame, and stacks the
 /// builder's children (the scrolled content) in a column; for any other arrangement, give it one child arranged as you
 /// like.
@@ -387,7 +390,7 @@ impl ScrollAreaBuilder {
             )
             .into();
         let scrollbar = |gui: &mut Gui, vertical: bool| -> NodeId {
-            Slider::node_builder()
+            Slider::scrollbar_node_builder(vertical)
                 .build_widget(gui, Slider::new_scrollbar(vertical, scroll.clone()))
                 .into()
         };
@@ -402,7 +405,7 @@ impl ScrollAreaBuilder {
             .child(first)
             .child(second)
         };
-        let frame = self.node.surface(SurfaceRole::PANEL);
+        let frame = self.node;
         let frame = match (horizontal, vertical) {
             (true, true) => {
                 let vertical = scrollbar(gui, true);
@@ -411,7 +414,7 @@ impl ScrollAreaBuilder {
                     .build(gui);
                 // An empty square below the vertical scrollbar, so the horizontal one ends where the content does.
                 let corner = NodeBuilder::new()
-                    .metric_style(MetricStyle::square(MetricRole::CONTROL_HEIGHT))
+                    .metric_style(MetricStyle::square(MetricRole::SCROLLBAR_WIDTH))
                     .build(gui);
                 let horizontal = scrollbar(gui, false);
                 gui.modify_style(horizontal, |style| style.grow = true);

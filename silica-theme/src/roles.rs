@@ -207,7 +207,7 @@ impl MetricRole {
     /// The space between a panel, such as a tab page, and its content.
     pub const PANEL_PADDING: MetricRole = MetricRole("panel.padding");
     /// The height of controls that sit in a row (buttons, text fields, dropdowns), and the size of square ones (check
-    /// boxes, the handles of sliders and scrollbars).
+    /// boxes, the handles of sliders), and the minimum length of a scrollbar's handle.
     pub const CONTROL_HEIGHT: MetricRole = MetricRole("control.height");
     /// The minimum width of a button.
     pub const BUTTON_MIN_WIDTH: MetricRole = MetricRole("button.min_width");
@@ -235,6 +235,9 @@ impl MetricRole {
     pub const LIST_ROW_PADDING: MetricRole = MetricRole("list.row_padding");
     /// The thickness of a splitter's divider, which can be grabbed anywhere along it.
     pub const SPLITTER_WIDTH: MetricRole = MetricRole("splitter.width");
+    /// The thickness of a scroll area's scrollbars. Their handles are at least
+    /// [`CONTROL_HEIGHT`](Self::CONTROL_HEIGHT) long.
+    pub const SCROLLBAR_WIDTH: MetricRole = MetricRole("scrollbar.width");
     /// The size of an icon's square: icons are drawn at their own size in the middle of it.
     pub const ICON_SIZE: MetricRole = MetricRole("icon.size");
     /// The width of the edge of a segment's inner image on each side, as side offsets: its border, and at the bottom
@@ -272,6 +275,7 @@ impl MetricRole {
         Self::GROUP_GAP,
         Self::LIST_ROW_PADDING,
         Self::SPLITTER_WIDTH,
+        Self::SCROLLBAR_WIDTH,
         Self::ICON_SIZE,
         Self::TITLEBAR_PADDING,
         Self::TITLEBAR_BUTTON_SIZE,
@@ -304,7 +308,7 @@ impl Metric {
 }
 
 impl SurfaceRole {
-    /// A group of related controls, such as the page of a tab view or the frame of a scroll area.
+    /// A group of related controls, such as the page of a tab view.
     pub const PANEL: SurfaceRole = SurfaceRole("panel");
     /// Something shown above the rest of the window, such as a dropdown's menu.
     pub const POPUP: SurfaceRole = SurfaceRole("popup");
@@ -375,6 +379,9 @@ impl VisualRole {
     pub const ARROW_DOWN_SMALL: VisualRole = VisualRole("arrow.down.small");
     /// The track a slider or scrollbar handle moves along, drawn behind the handle over the whole slider.
     pub const TRACK: VisualRole = VisualRole("track");
+    /// The track of a scrollbar, behind the handle, over the whole scrollbar. Square, since it isn't something to press
+    /// and sits at the edge of the scrolled content. Falls back to [`TRACK`](Self::TRACK).
+    pub const TRACK_SCROLLBAR: VisualRole = VisualRole("track.scrollbar");
     /// The title of a group box: a small panel with square corners, joined to the panel below it. Like the active tab
     /// ([`BUTTON_TAB`](Self::BUTTON_TAB) toggled on), its look is drawn over the panel's top border too, so it must be
     /// open at the bottom, with the panel's fill. It isn't a button, so it has square corners and no hover or press
@@ -396,7 +403,7 @@ impl VisualRole {
     /// navigation.
     pub const FOCUS: VisualRole = VisualRole("focus");
     /// The focus indicator of something with square corners and no border of its own, such as a list's current row or
-    /// a scroll area inside its panel: at its edge. Falls back to [`FOCUS`](Self::FOCUS).
+    /// a scroll area: at its edge. Falls back to [`FOCUS`](Self::FOCUS).
     pub const FOCUS_SQUARE: VisualRole = VisualRole("focus.square");
     /// The focus indicator of a text field (or a spin box), drawn over the field's frame, so inside its border. Falls
     /// back to [`FOCUS_SQUARE`](Self::FOCUS_SQUARE).

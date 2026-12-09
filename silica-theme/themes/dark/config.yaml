@@ -30,6 +30,7 @@ metrics:
   group.gap: 8
   list.row_padding: [4, 8]
   splitter.width: 8
+  scrollbar.width: 16
   icon.size: 16
   spin.button_width: 16
   segment.overlap: [1, 1, 2, 1]
@@ -236,7 +237,12 @@ visuals:
     normal:
       rect: { min: [44, 356], max: [76, 388] }
       insets: 14
-      colors: { fill: "#292929" }
+      colors: { fill: "#161616" }
+  track.scrollbar:
+    normal:
+      rect: { min: [78, 356], max: [84, 362] }
+      insets: 2
+      colors: { fill: "#161616" }
   progress:
     normal:
       rect: { min: [62, 272], max: [94, 304] }

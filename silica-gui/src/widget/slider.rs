@@ -62,9 +62,18 @@ impl Slider {
             grab: None,
         }
     }
-    /// The node builder of a slider or scrollbar, at least [`MetricRole::CONTROL_HEIGHT`] in each direction.
-    pub(crate) fn node_builder() -> NodeBuilder {
+    /// The node builder of a slider, at least [`MetricRole::CONTROL_HEIGHT`] in each direction.
+    fn node_builder() -> NodeBuilder {
         NodeBuilder::new().metric_style(MetricStyle::square(MetricRole::CONTROL_HEIGHT))
+    }
+    /// The node builder of a scrollbar: [`MetricRole::SCROLLBAR_WIDTH`] thick, and long enough for its handle.
+    pub(crate) fn scrollbar_node_builder(vertical: bool) -> NodeBuilder {
+        let (width, length) = (MetricRole::SCROLLBAR_WIDTH, MetricRole::CONTROL_HEIGHT);
+        NodeBuilder::new().metric_style(if vertical {
+            MetricStyle::min_size(width, length)
+        } else {
+            MetricStyle::min_size(length, width)
+        })
     }
 
     /// The length of the handle along the track. It is at least [`MetricRole::CONTROL_HEIGHT`] in `theme`.
@@ -299,8 +308,13 @@ impl Widget for Slider {
     fn draw(&mut self, context: &mut DrawContext) {
         let area = context.area();
         let handle_rect = self.handle_rect(area, context.theme());
-        // The track is in its normal look, or disabled with the slider.
-        context.draw_visual(VisualRole::TRACK, VisualState::default(), area.content_rect);
+        // The track is in its normal look, or disabled with the slider. A scrollbar's is square.
+        let track = if self.scroll.is_some() {
+            VisualRole::TRACK_SCROLLBAR
+        } else {
+            VisualRole::TRACK
+        };
+        context.draw_visual(track, VisualState::default(), area.content_rect);
         let handle_state = VisualState::new(self.state.into(), false);
         context.draw_visual(VisualRole::BUTTON_HANDLE, handle_state, handle_rect);
         // A slider's handle has grip lines across the way it moves, in the handle's state so that they dim with it, and

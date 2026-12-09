@@ -34,6 +34,7 @@ atlas:
     button_inner: { svg: button_inner.svg, insets: 7 }
     button_inner_inset: { svg: button_inner_inset.svg, insets: 7 }
     track: { svg: track.svg, insets: 7 }
+    track_square: { svg: track_square.svg, insets: 1 }
     progress: { svg: progress.svg, insets: 7 }
     splitter_handle: { svg: splitter_handle.svg }
     grip: { svg: grip.svg }
@@ -124,6 +125,7 @@ themes:
         group.gap: 8
         list.row_padding: [4, 8]
         splitter.width: 8
+        scrollbar.width: 16
         icon.size: 16
         spin.button_width: 16
         # The width of the inner image's edge on each side: its border, and at the bottom its shadow too. Each segment is
@@ -239,10 +241,16 @@ themes:
             image: button_inset
             inner: button_inner_inset
             colors: { fill: blue 0.84, border: gray 0.58, highlight: gray 1.0, shadow: gray 0.72 }
+        # Tracks are recessed, so they have a field's fill: 0.05 darker than the background, in both themes.
         track:
           normal:
             image: track
-            colors: { fill: gray 0.92 }
+            colors: { fill: gray 0.9 }
+        # A scrollbar's track: the slider's, with square corners.
+        track.scrollbar:
+          normal:
+            image: track_square
+            colors: { fill: gray 0.9 }
         # The bar of a progress bar, over the track: flat and outlined, in blue.
         progress:
           normal:
@@ -438,7 +446,11 @@ themes:
         track:
           normal:
             image: track
-            colors: { fill: gray 0.28 }
+            colors: { fill: gray 0.2 }
+        track.scrollbar:
+          normal:
+            image: track_square
+            colors: { fill: gray 0.2 }
         # The bar of a progress bar, over the track: flat and outlined, in blue.
         progress:
           normal:

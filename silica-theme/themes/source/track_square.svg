@@ -1,0 +1,5 @@
+<svg width="3" height="3" viewBox="0 0 3 3" xmlns="http://www.w3.org/2000/svg">
+  <!-- The track of a scrollbar: a flat rectangle with square corners, which lines the edge of the scrolled content. Used
+       as a nine-slice with insets of 1. A single shape. -->
+  <rect id="fill" width="3" height="3" fill="#d7d7d7"/>
+</svg>

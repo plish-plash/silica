@@ -151,7 +151,8 @@ Borders carry meaning, so they come only from **surfaces** and **separators**. N
 - **Popups and menus** are raised with square corners, like panels.
 - **Group boxes** are a widget: like a tab view with one tab, except that the title is a small panel with square corners rather than a button. It joins the panel below it as the active tab does.
 - **Separators** are widgets, drawn as a flat line in their own color role, not borders on a node.
-- **Tracks** of sliders and scrollbars are a flat rectangle with the rounded corners of the handle, so a handle at either end lines up with it. They are part of the slider, not a surface.
+- **Tracks** of sliders and scrollbars are flat and part of the slider, not a surface. A slider's track has the rounded corners of its handle, so the handle lines up with it at either end. A scrollbar's track is square, since it lines the edge of the scrolled content rather than standing on its own.
+- **Scroll areas have no border of their own.** They almost always fill something that already has one (a window, a tab page, a splitter's pane), so a frame would double it. One that stands among other controls goes in a panel.
 - A surface's border, for layout, is the border of its image: the part of its nine-slice outside the middle.
 
 ### Color and contrast
