@@ -14,7 +14,10 @@ fn titlebar_gui(gui: &mut Gui) -> (WidgetId<TitleBar>, [NodeId; 3]) {
     gui.set_root(root);
     gui.layout();
     let children = gui.children(bar);
-    (bar, [children[1], children[2], children[3]])
+    let [.., minimize, maximize, close] = children[..] else {
+        unreachable!()
+    };
+    (bar, [minimize, maximize, close])
 }
 
 #[test]
@@ -79,4 +82,17 @@ fn the_buttons_ask_the_window() {
     );
     assert_eq!(gui.get_style(minimize).unwrap().visibility, Visibility::Collapsed);
     assert_eq!(gui.get_style(close).unwrap().visibility, Visibility::Visible);
+}
+
+#[test]
+fn the_title_is_centered_on_the_title_bar_where_it_fits() {
+    let rect = |x, width| PhysicalRect::new(PhysicalPoint::new(x, 0), PhysicalSize::new(width, 20));
+    let bar = rect(0, 400);
+    // Room on both sides: centered on the bar, though the title's space isn't (app actions before it).
+    assert_eq!(title_x(bar, rect(100, 200), 100), 150);
+    // Too close to the buttons after it: as far toward the middle as it fits.
+    assert_eq!(title_x(bar, rect(200, 150), 100), 200);
+    assert_eq!(title_x(bar, rect(20, 200), 100), 120);
+    // Wider than its space: at its start, where the ellipsis has shortened it to fit.
+    assert_eq!(title_x(bar, rect(100, 50), 100), 100);
 }

@@ -231,7 +231,8 @@ impl MetricRole {
     pub const GROUP_PADDING: MetricRole = MetricRole("group.padding");
     /// The space between the widgets in a group box.
     pub const GROUP_GAP: MetricRole = MetricRole("group.gap");
-    /// The space between a list view's row (or grid cell) and its content: side offsets.
+    /// The space between a list view's row (or grid cell) and its content, and around its selection action bar: side
+    /// offsets.
     pub const LIST_ROW_PADDING: MetricRole = MetricRole("list.row_padding");
     /// The thickness of a splitter's divider, which can be grabbed anywhere along it.
     pub const SPLITTER_WIDTH: MetricRole = MetricRole("splitter.width");
@@ -247,6 +248,10 @@ impl MetricRole {
     pub const SEGMENT_OVERLAP: MetricRole = MetricRole("segment.overlap");
     /// The space between a window's title bar, when silica draws it, and its title and buttons, as side offsets.
     pub const TITLEBAR_PADDING: MetricRole = MetricRole("titlebar.padding");
+    /// The space between a window's edges and the app action bar along its top, when silica draws no title bar, as
+    /// side offsets. The space below the bar is usually none, since the app's content has its own
+    /// [`WINDOW_PADDING`](Self::WINDOW_PADDING).
+    pub const APP_ACTIONS_PADDING: MetricRole = MetricRole("app_actions.padding");
     /// The width and height of the buttons on a window's title bar, when silica draws it.
     pub const TITLEBAR_BUTTON_SIZE: MetricRole = MetricRole("titlebar.button_size");
     /// How far outside a window's frame, when silica draws it, the pointer can grab its edge to resize it. The border
@@ -278,6 +283,7 @@ impl MetricRole {
         Self::SCROLLBAR_WIDTH,
         Self::ICON_SIZE,
         Self::TITLEBAR_PADDING,
+        Self::APP_ACTIONS_PADDING,
         Self::TITLEBAR_BUTTON_SIZE,
         Self::WINDOW_RESIZE_BORDER,
     ];
@@ -288,6 +294,7 @@ impl MetricRole {
         Self::SEGMENT_OVERLAP,
         Self::LIST_ROW_PADDING,
         Self::TITLEBAR_PADDING,
+        Self::APP_ACTIONS_PADDING,
     ];
 }
 

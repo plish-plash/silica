@@ -1,3 +1,5 @@
+use std::{cell::Cell, rc::Rc};
+
 use crate::*;
 
 /// How far the pointer must move while pressed on a title bar before the window starts moving, in logical pixels, so
@@ -32,7 +34,7 @@ impl Default for WindowControls {
 }
 
 /// The title bar that a backend draws for a window when the desktop doesn't draw one (client-side decorations): the
-/// window's title, then buttons to minimize, maximize and close it.
+/// app action bar, the window's title, centered, and buttons to minimize, maximize and close it.
 ///
 /// It is drawn as a [`SurfaceRole::TITLEBAR`], with the title in [`FontRole::HEADING`] and the buttons as
 /// [`VisualRole::BUTTON_TITLEBAR`], so it follows the theme, and assistive technology sees a title bar named by the
@@ -40,11 +42,12 @@ impl Default for WindowControls {
 /// window, a double click maximizes or restores it, and a click with the secondary button shows the desktop's window
 /// menu.
 ///
-/// A title that doesn't fit ends in an ellipsis: the title bar's measured width doesn't include it, so a window sized
-/// to its content isn't widened by its title.
+/// The title is centered on the whole title bar where it can be, and otherwise kept clear of the buttons on either side
+/// by [`MetricRole::SPACING_UNRELATED`]. A title that doesn't fit there ends in an ellipsis: the title bar's measured
+/// width doesn't include it, so a window sized to its content isn't widened by its title.
 ///
-/// The app action bar goes between the title and the window controls ([`Gui::set_app_actions`]); apps can't put
-/// anything else in it.
+/// The app action bar goes at the start, before the title ([`Gui::set_app_actions`]); apps can't put anything else in
+/// it.
 ///
 /// Create one with [`TitleBar::builder`]. Apps don't: the backend puts it above the app's content, with a
 /// [`WindowFrame`].
@@ -54,8 +57,10 @@ pub struct TitleBar {
     maximize: WidgetId<Button<WindowControl>>,
     close: WidgetId<Button<WindowControl>>,
     maximize_icon: WidgetId<Icon>,
-    /// The app action bar, and the space after it, while there are app actions.
-    actions: Vec<NodeId>,
+    /// The app action bar, while there are app actions.
+    actions: Option<NodeId>,
+    /// The title bar's border box at the last layout, which the title is centered on.
+    bounds: Rc<Cell<PhysicalRect>>,
     /// Where the primary button was pressed, until it is released or the window starts moving.
     press: Option<PhysicalPoint>,
 }
@@ -119,6 +124,10 @@ impl Widget for TitleBar {
             _ => InputAction::Pass,
         }
     }
+    fn layout(&mut self, area: &Area, _context: &mut LayoutContext) {
+        // Before the title's own layout, which follows its parent's.
+        self.bounds.set(area.border_rect());
+    }
     fn draw(&mut self, _context: &mut DrawContext) {}
     fn accessibility(
         &self,
@@ -157,29 +166,21 @@ impl WidgetId<TitleBar> {
         gui.set_name(button, name);
         icon.set_icon(gui, role);
     }
-    /// Shows the app action bar with `commands` between the title and the window controls, or none if it is empty.
+    /// Shows the app action bar with `commands` at the start, before the title, or none if it is empty.
     pub(crate) fn set_actions(&self, gui: &mut Gui, commands: &[CommandId]) {
         let Some(bar) = gui.get_widget_mut(*self) else {
             return;
         };
-        for node in std::mem::take(&mut bar.actions) {
+        if let Some(node) = bar.actions.take() {
             gui.delete(node);
         }
         if commands.is_empty() {
             return;
         }
         let actions = ActionBar::build_kind(gui, ActionBar::node_builder(), ActionBarKind::App, commands);
-        // The window controls are a group of their own.
-        let space = NodeBuilder::new()
-            .metric_style(MetricStyle {
-                min_width: Some(MetricRole::SPACING_UNRELATED),
-                ..Default::default()
-            })
-            .build(gui);
-        gui.insert_child(*self, 1, actions);
-        gui.insert_child(*self, 2, space);
+        gui.insert_child(*self, 0, actions);
         if let Some(bar) = gui.get_widget_mut(*self) {
-            bar.actions = vec![actions.into(), space];
+            bar.actions = Some(actions.into());
         }
     }
     /// Shows only the buttons in `controls`. Does nothing if the title bar has been deleted.
@@ -221,9 +222,20 @@ impl TitleBarBuilder {
     }
     /// Creates the title bar.
     pub fn build(self, gui: &mut Gui) -> WidgetId<TitleBar> {
+        let bounds = Rc::new(Cell::new(PhysicalRect::zero()));
         let title = NodeBuilder::new()
             .grow()
-            .build_widget(gui, TitleText::new(gui.font_system(), &self.title));
+            .build_widget(gui, TitleText::new(gui.font_system(), &self.title, bounds.clone()));
+        // The title is a group of its own, apart from the buttons on either side.
+        let space = |gui: &mut Gui| -> NodeId {
+            NodeBuilder::new()
+                .metric_style(MetricStyle {
+                    min_width: Some(MetricRole::SPACING_UNRELATED),
+                    ..Default::default()
+                })
+                .build(gui)
+        };
+        let (before, after) = (space(gui), space(gui));
         let control = |gui: &mut Gui, name: &str, icon: IconRole, request: WindowRequest| {
             let button = Button::window_control_builder(name)
                 .build(gui, move |mut context| context.gui().request_window(request));
@@ -247,11 +259,19 @@ impl TitleBarBuilder {
                 maximize,
                 close,
                 maximize_icon,
-                actions: Vec::new(),
+                actions: None,
+                bounds,
                 press: None,
             },
         );
-        for child in [NodeId::from(title), minimize.into(), maximize.into(), close.into()] {
+        for child in [
+            before,
+            title.into(),
+            after,
+            minimize.into(),
+            maximize.into(),
+            close.into(),
+        ] {
             gui.add_child(bar, child);
         }
         bar.set_controls(gui, self.controls);
@@ -264,9 +284,12 @@ impl Builder for TitleBarBuilder {
     }
 }
 
-/// A title bar's title: one line, ending in an ellipsis if it doesn't fit, and measured as zero wide so that it never
-/// widens the title bar. Hidden from assistive technology, since the title bar is named by it.
+/// A title bar's title: one line, centered on the title bar where it fits, ending in an ellipsis if it doesn't fit at
+/// all, and measured as zero wide so that it never widens the title bar. Hidden from assistive technology, since the
+/// title bar is named by it.
 struct TitleText {
+    /// The title bar's border box, which the title is centered on.
+    bounds: Rc<Cell<PhysicalRect>>,
     font_system: FontSystem,
     /// The whole title.
     text: TextLayout,
@@ -278,8 +301,9 @@ struct TitleText {
 }
 
 impl TitleText {
-    fn new(font_system: &FontSystem, title: &str) -> Self {
+    fn new(font_system: &FontSystem, title: &str, bounds: Rc<Cell<PhysicalRect>>) -> Self {
         TitleText {
+            bounds,
             font_system: font_system.clone(),
             text: TextLayout::new(title),
             shaped: None,
@@ -314,6 +338,13 @@ impl TitleText {
     }
 }
 
+/// Where a title `width` wide starts: centered on the title bar `bar`, or moved toward the middle of the title's own
+/// space `space` as far as it takes to fit in it, and at its start if it doesn't fit at all.
+pub(crate) fn title_x(bar: PhysicalRect, space: PhysicalRect, width: i32) -> i32 {
+    let centered = bar.center().x - width / 2;
+    centered.min(space.max_x() - width).max(space.min_x())
+}
+
 impl Widget for TitleText {
     fn theme_changed(&mut self, theme: &Theme) {
         self.font_system = theme.font_system().clone();
@@ -342,7 +373,8 @@ impl Widget for TitleText {
     fn draw(&mut self, context: &mut DrawContext) {
         let rect = context.area().content_rect;
         let text = self.shortened.as_ref().map_or(&self.text, |(_, shortened)| shortened);
-        let origin = PhysicalPoint::new(rect.min_x(), rect.min_y() + (rect.height() - text.size().height) / 2);
+        let x = title_x(self.bounds.get(), rect, text.size().width);
+        let origin = PhysicalPoint::new(x, rect.min_y() + (rect.height() - text.size().height) / 2);
         let renderer = context.renderer();
         let color = renderer.foreground();
         // Even the ellipsis alone may not fit.

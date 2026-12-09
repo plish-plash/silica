@@ -64,6 +64,37 @@ fn the_selection_action_bar_follows_the_selection() {
 }
 
 #[test]
+fn the_selection_action_bar_is_padded_like_the_rows() {
+    let mut gui = test_gui();
+    let remove = command(&mut gui, "Remove");
+    let list = ListView::builder("Items", |gui: &mut Gui, name: &String| {
+        Label::builder(name).build(gui).into()
+    })
+    .items(vec!["A".to_string()])
+    .build(&mut gui, |_, _| {});
+    list.set_selection_actions(&mut gui, [remove]);
+    column_gui(&mut gui, &[list.into()]);
+    let [top, _, bottom, left] = gui
+        .theme()
+        .metric_sides(MetricRole::LIST_ROW_PADDING)
+        .unwrap()
+        .sides
+        .map(|side| side as i32);
+    let list_rect = gui.get_area(list).unwrap().content_rect;
+    let bar = gui.children(list)[0];
+    let button = gui.get_area(gui.children(bar)[0]).unwrap().border_rect();
+    let row = gui.get_widget(list).unwrap().row(0);
+    let row_rect = gui.get_area(row).unwrap().border_rect();
+    let label = gui.get_area(gui.children(row)[0]).unwrap().content_rect;
+    // The button is inset from the list's edge as far as a row's content is, so they line up.
+    assert_eq!(button.min_x(), list_rect.min_x() + left);
+    assert_eq!(button.min_x(), label.min_x());
+    // The bar is padded above and below like a row, so the first row starts that far below the button.
+    assert_eq!(button.min_y(), list_rect.min_y() + top);
+    assert_eq!(row_rect.min_y() - button.max_y(), bottom);
+}
+
+#[test]
 fn an_undecorated_frame_shows_the_app_actions_along_the_top() {
     let mut gui = test_gui();
     let content = NodeBuilder::new().build(&mut gui);
@@ -78,6 +109,18 @@ fn an_undecorated_frame_shows_the_app_actions_along_the_top() {
     assert_eq!(gui.root(), frame.node());
     let children = gui.children(frame.node()).to_vec();
     assert_eq!(children[1], content);
+    // At the start, padded from the window's edges but not from the content, which has padding of its own.
+    gui.layout();
+    let [top, _, bottom, left] = gui
+        .theme()
+        .metric_sides(MetricRole::APP_ACTIONS_PADDING)
+        .unwrap()
+        .sides
+        .map(|side| side as i32);
+    let button = gui.get_area(gui.children(children[0])[0]).unwrap().border_rect();
+    assert_eq!(button.origin, PhysicalPoint::new(left, top));
+    let content_rect = gui.get_area(content).unwrap().border_rect();
+    assert_eq!(content_rect.min_y() - button.max_y(), bottom);
     // A button showing the command's icon alone.
     let buttons = gui.children(children[0]).to_vec();
     assert_eq!(buttons.len(), 1);
@@ -105,7 +148,8 @@ fn a_decorated_frame_shows_the_app_actions_in_its_title_bar() {
     let open = command(&mut gui, "Open");
     gui.set_app_actions([new, open]);
     frame.update(&mut gui);
-    let bar = gui.children(titlebar)[1];
+    // At the start, before the title.
+    let bar = gui.children(titlebar)[0];
     assert_eq!(gui.children(bar).len(), 2);
     // Without decorations, the bar moves out of the title bar.
     frame.set_decorated(&mut gui, false);

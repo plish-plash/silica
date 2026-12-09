@@ -81,16 +81,17 @@ A theme must define these roles, or roles they fall back to. Apps can use roles 
 | `spin.button_width` | The width of a spin box's up and down buttons. |
 | `group.padding` | The space between a group box's panel and its content. |
 | `group.gap` | The space between the widgets in a group box. |
-| `list.row_padding` | Side offsets: the space between a list view's row (or grid cell) and its content. |
+| `list.row_padding` | Side offsets: the space between a list view's row (or grid cell) and its content, and around a list view's selection action bar, so that its buttons line up with the rows' content. |
 | `splitter.width` | The thickness of a splitter's divider, which can be grabbed anywhere along it. Its line is a `separator.width` thick, in the `separator` color. |
 | `scrollbar.width` | The thickness of a scroll area's scrollbars, and the size of the empty square where two of them meet. |
 | `icon.size` | The size of an icon's square. Icons are drawn at their size in the atlas, in the middle of it. |
 | `separator.width` | The thickness of a separator. |
 | `titlebar.padding` | Side offsets: the space between a window's title bar, when silica draws it, and its title and buttons. |
+| `app_actions.padding` | Side offsets: the space between a window's edges and the app action bar along its top, when silica draws no title bar. Usually `window.padding` but nothing at the bottom, since the app's content has its own padding below it. |
 | `titlebar.button_size` | The width and height of the buttons on a title bar silica draws. |
 | `window.resize_border` | How far outside the frame of a window that silica decorates the pointer can grab its edge to resize it. The border is invisible, and only floating windows have it. |
 
-All metrics except `button.padding`, `field.padding`, `segment.overlap`, `list.row_padding` and `titlebar.padding` must be one number. Minimum sizes are a floor: an app can make a widget larger, but not smaller.
+All metrics except `button.padding`, `field.padding`, `segment.overlap`, `list.row_padding`, `titlebar.padding` and `app_actions.padding` must be one number. Minimum sizes are a floor: an app can make a widget larger, but not smaller.
 
 | Surface role | Used for |
 |---|---|

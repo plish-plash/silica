@@ -434,7 +434,8 @@ impl<T: 'static, M: 'static> WidgetId<ListView<T, M>> {
     /// Gives the list a selection action bar with a button for each of `commands`, which act on the selected items,
     /// replacing the one it had; `[]` removes it. The list starts without one.
     ///
-    /// The bar sits above the list, [`MetricRole::SPACING_RELATED`] from it, and the list enables the commands only
+    /// The bar sits above the rows, padded like each row ([`MetricRole::LIST_ROW_PADDING`]) so that it reads as part of
+    /// the list and its buttons line up with the rows' content, and the list enables the commands only
     /// while something is selected, so their buttons show what can be done with a selection and their shortcuts don't
     /// act on nothing. They are this list's: another control or list that enables them would disagree with it. The
     /// commands of a bar this replaces are enabled again.
@@ -469,11 +470,13 @@ impl<T: 'static, M: 'static> WidgetId<ListView<T, M>> {
         if commands.is_empty() {
             return;
         }
-        let bar = ActionBar::build_kind(gui, ActionBar::node_builder(), ActionBarKind::Toolbar, &commands);
+        let node = ActionBar::node_builder().metric_style(
+            MetricStyle::new()
+                .gap(MetricRole::SPACING_RELATED)
+                .padding(MetricRole::LIST_ROW_PADDING),
+        );
+        let bar = ActionBar::build_kind(gui, node, ActionBarKind::Toolbar, &commands);
         gui.insert_child(*self, 0, bar);
-        let mut metric_style = gui.metric_style(*self);
-        metric_style.gap = Some(MetricRole::SPACING_RELATED);
-        gui.set_metric_style(*self, metric_style);
         if let Some(list) = gui.get_widget_mut(*self) {
             list.selection_bar = Some(bar.into());
             list.selection_actions = commands;

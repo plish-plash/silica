@@ -32,8 +32,8 @@ impl Gui {
         self.request_host(HostRequest::Window(request));
     }
     /// Sets the commands of the app action bar: a few app-wide actions, such as New, Open and Save, which the desktop
-    /// backends show in the title bar they draw, between the title and the window controls, or along the top of the
-    /// window where they draw none (DESIGN.md, principle 12). Each shows its command's icon alone where it has one,
+    /// backends show at the start of the title bar they draw, before the title, or at the start of a bar along the top
+    /// of the window where they draw none (DESIGN.md, principle 12). Each shows its command's icon alone where it has one,
     /// named by the command. Pass `[]` for none, the default.
     ///
     /// At most [`ActionBar::MAX_APP_ACTIONS`] commands, so that it stays a few common actions; more doesn't compile:
@@ -65,8 +65,9 @@ impl Gui {
 /// window's decorations, a frame with a [`TitleBar`].
 ///
 /// - **Decorated** (client-side decorations): a [`SurfaceRole::WINDOW`] with the title bar above the content, and the
-///   app action bar in the title bar, between the title and the window controls.
-/// - **Undecorated**, with app actions: the app action bar along the top of the window, at its end, above the content.
+///   app action bar at the start of the title bar, before the title.
+/// - **Undecorated**, with app actions: the app action bar along the top of the window, at its start, above the
+///   content, [`MetricRole::APP_ACTIONS_PADDING`] from the window's edges.
 /// - **Undecorated**, without: the content alone.
 ///
 /// It makes the GUI's root its own node when it needs one, and the content the root again when it doesn't. Create one
@@ -160,15 +161,14 @@ impl WindowFrame {
             self.titlebar = Some(titlebar);
             NodeId::from(titlebar)
         } else {
-            // Along the top, where the title bar would have them, at its end, as far from the edges as the app's
-            // content usually is.
-            let node = ActionBar::node_builder()
-                .modify_style(|style| style.main_align = Align::End)
-                .metric_style(
-                    MetricStyle::new()
-                        .gap(MetricRole::SPACING_RELATED)
-                        .padding(MetricRole::WINDOW_PADDING),
-                );
+            // Along the top, where the title bar would have them, at its start. The padding keeps them as far from the
+            // window's edges as the app's content usually is, and leaves the space below them to the content's own
+            // padding, so it isn't doubled.
+            let node = ActionBar::node_builder().metric_style(
+                MetricStyle::new()
+                    .gap(MetricRole::SPACING_RELATED)
+                    .padding(MetricRole::APP_ACTIONS_PADDING),
+            );
             ActionBar::build_kind(gui, node, ActionBarKind::App, &self.actions).into()
         };
         gui.modify_style(self.content, |style| style.grow = true);

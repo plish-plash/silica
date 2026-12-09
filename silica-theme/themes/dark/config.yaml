@@ -35,7 +35,8 @@ metrics:
   spin.button_width: 16
   segment.overlap: [1, 1, 2, 1]
   separator.width: 1
-  titlebar.padding: [4, 4, 4, 12]
+  titlebar.padding: 4
+  app_actions.padding: [16, 16, 0, 16]
   titlebar.button_size: 28
   window.resize_border: 8
 fonts:
