@@ -320,7 +320,7 @@ impl Widget for TitleText {
         self.text.invalidate();
         self.shortened = None;
     }
-    fn measure(&mut self, _available_space: PhysicalSizeLimit, context: &mut MeasureContext) -> PhysicalSize {
+    fn measure(&mut self, _available_space: PhysicalSizeLimit, context: &mut LayoutContext) -> PhysicalSize {
         let font = crate::theme::font(context.theme(), FontRole::HEADING);
         let size = self.text.layout(&self.font_system, font, context.scale(), None);
         if self.shaped != Some((font, context.scale())) {
@@ -329,7 +329,7 @@ impl Widget for TitleText {
         }
         PhysicalSize::new(0, size.height)
     }
-    fn layout(&mut self, area: &Area) {
+    fn layout(&mut self, area: &Area, _context: &mut LayoutContext) {
         let width = area.content_rect.width();
         if self.text.size().width <= width {
             self.shortened = None;

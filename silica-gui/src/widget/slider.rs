@@ -66,15 +66,6 @@ impl Slider {
     fn node_builder() -> NodeBuilder {
         NodeBuilder::new().metric_style(MetricStyle::square(MetricRole::CONTROL_HEIGHT))
     }
-    /// The node builder of a scrollbar: [`MetricRole::SCROLLBAR_WIDTH`] thick, and long enough for its handle.
-    pub(crate) fn scrollbar_node_builder(vertical: bool) -> NodeBuilder {
-        let (width, length) = (MetricRole::SCROLLBAR_WIDTH, MetricRole::CONTROL_HEIGHT);
-        NodeBuilder::new().metric_style(if vertical {
-            MetricStyle::min_size(width, length)
-        } else {
-            MetricStyle::min_size(length, width)
-        })
-    }
 
     /// The length of the handle along the track. It is at least [`MetricRole::CONTROL_HEIGHT`] in `theme`.
     fn handle_size(&self, area: &Area, theme: &Theme) -> i32 {
@@ -235,6 +226,21 @@ impl Builder for SliderBuilder {
 }
 
 impl Widget for Slider {
+    fn measure(&mut self, _available_space: PhysicalSizeLimit, context: &mut LayoutContext) -> PhysicalSize {
+        // A slider's size comes from its metric style. A scrollbar is [`MetricRole::SCROLLBAR_WIDTH`] thick while it is
+        // shown, and takes no space while the content fits; the scroll area is long enough for its handle.
+        match &self.scroll {
+            Some(scroll) if scroll.shown(self.vertical) => {
+                let width = ScrollState::bar_width(context);
+                if self.vertical {
+                    PhysicalSize::new(width, 0)
+                } else {
+                    PhysicalSize::new(0, width)
+                }
+            }
+            _ => PhysicalSize::zero(),
+        }
+    }
     fn input(&mut self, input: &GuiInput, context: &mut InputContext) -> InputAction {
         let area = context.area();
         let state_input = self.state.handle_input(input, area.content_rect);

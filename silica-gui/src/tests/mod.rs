@@ -278,7 +278,7 @@ impl Probe {
     }
 }
 impl Widget for Probe {
-    fn measure(&mut self, _available_space: PhysicalSizeLimit, _context: &mut MeasureContext) -> PhysicalSize {
+    fn measure(&mut self, _available_space: PhysicalSizeLimit, _context: &mut LayoutContext) -> PhysicalSize {
         self.size
     }
     fn input(&mut self, input: &GuiInput, context: &mut InputContext) -> InputAction {

@@ -18,7 +18,8 @@
 //! - activate an item with a double-click or Enter;
 //! - drag the selected planets into the notes, which inserts their names where they are dropped, with Copy (Ctrl+C) and
 //!   paste as the keyboard's way to do the same;
-//! - share the space between two panes with a splitter, side by side or stacked.
+//! - share the space between two panes with a splitter, side by side or stacked;
+//! - frame lists that stand among other controls with a panel.
 
 use silica_app::WindowOptions;
 use silica_gui::*;
@@ -124,7 +125,13 @@ fn build_gui(gui: &mut Gui) -> NodeId {
 
     // A splitter between the lists: drag the divider (or focus it and use the arrow keys) to share the width. The
     // rows keep their width when the window is resized, like a sidebar.
-    let lists = Splitter::builder("Planet list", rows, grid).position(240).build(gui);
+    let lists = Splitter::builder("Planet list", rows, grid)
+        .position(240)
+        .grow()
+        .build(gui);
+    // Lists have no border of their own, since they usually fill something that does. Here they stand above the notes,
+    // so they go in a panel, which frames them.
+    let lists = Gui::column().surface(SurfaceRole::PANEL).child(lists).build(gui);
     // Below the lists, a field for notes, in a splitter whose panes are stacked: drag its divider to share the height.
     // Text fields take dropped text, such as planets dragged from the list.
     let notes = TextField::builder("Notes")
@@ -133,7 +140,7 @@ fn build_gui(gui: &mut Gui) -> NodeId {
         .build(gui, |_, _| {});
     let panes = Splitter::builder("Notes", lists, notes)
         .vertical(true)
-        .position(280)
+        .position(264)
         .grow()
         .build(gui);
     Gui::column()

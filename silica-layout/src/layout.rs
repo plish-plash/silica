@@ -198,6 +198,7 @@ impl BoxLayout {
         children: &SecondaryMap<Id, Vec<Id>>,
         id: Id,
         mut rect: PhysicalRect,
+        context: &mut Widget::Context,
     ) -> BoolVector2D {
         let child_ids = participating(nodes, children, id);
         let style = &nodes[id].style;
@@ -239,7 +240,7 @@ impl BoxLayout {
             let (h, v) = by_axis(main_placement, cross_placement, horizontal);
             let child_rect = place_child(child, space, h, v);
             cross_overflow |= length(measured, !horizontal) > cross_size;
-            layout(nodes, children, child_id, child_rect);
+            layout(nodes, children, child_id, child_rect, context);
         }
         let (x, y) = if horizontal {
             (free < 0, cross_overflow)
@@ -272,6 +273,7 @@ impl StackLayout {
         children: &SecondaryMap<Id, Vec<Id>>,
         id: Id,
         rect: PhysicalRect,
+        context: &mut Widget::Context,
     ) -> BoolVector2D {
         let style = &nodes[id].style;
         let horizontal = style.direction.horizontal();
@@ -292,7 +294,7 @@ impl StackLayout {
             let measured = child.area.measured_size;
             overflow.x |= measured.width > rect.width();
             overflow.y |= measured.height > rect.height();
-            layout(nodes, children, child_id, child_rect);
+            layout(nodes, children, child_id, child_rect, context);
         }
         overflow
     }
@@ -429,6 +431,7 @@ impl GridLayout {
         id: Id,
         mut rect: PhysicalRect,
         columns: Columns,
+        context: &mut Widget::Context,
     ) -> BoolVector2D {
         let child_ids = participating(nodes, children, id);
         if child_ids.is_empty() {
@@ -504,7 +507,7 @@ impl GridLayout {
                 let cross_placement = Placement::cross(&child.style, cross_align);
                 let (h, v) = by_axis(main_placement, cross_placement, horizontal);
                 let child_rect = place_child(child, cell, h, v);
-                layout(nodes, children, *child_id, child_rect);
+                layout(nodes, children, *child_id, child_rect, context);
                 if horizontal {
                     cell.origin.y += row_size + gap;
                 } else {

@@ -24,7 +24,7 @@ impl LayoutWidget for Fixed {
         self.available = Some(available_space);
         self.size
     }
-    fn layout(&mut self, area: &Area) {
+    fn layout(&mut self, area: &Area, _context: &mut ()) {
         self.laid_out = Some(area.content_rect);
     }
 }

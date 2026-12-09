@@ -568,11 +568,20 @@ impl Gui {
     fn units(&self) -> Units {
         Units::new(self.scale, GridScale::new(self.theme.grid()))
     }
-    /// Lays out the tree if it has changed. [`render`](Self::render) calls this, so hosts rarely need to.
+    /// How many times in a row [`layout`](Self::layout) lays out the tree while widgets ask for another pass with
+    /// [`LayoutContext::request_layout`]. Each scroll area settles in at most two passes, one more for each scroll
+    /// area around it.
+    pub const MAX_LAYOUT_PASSES: usize = 4;
+
+    /// Lays out the tree if it has changed, again while widgets ask for another pass (up to
+    /// [`MAX_LAYOUT_PASSES`](Self::MAX_LAYOUT_PASSES)). [`render`](Self::render) calls this, so hosts rarely need to.
     pub fn layout(&mut self) {
-        if self.needs_layout {
+        let mut passes = 0;
+        while self.needs_layout {
+            passes += 1;
             self.apply_metric_styles();
             let units = self.units();
+            let mut context = LayoutContext::new(self.scale, self.theme.clone());
             measure_and_layout(
                 &mut self.nodes,
                 &self.children,
@@ -580,12 +589,16 @@ impl Gui {
                 self.layout_area,
                 false,
                 units,
-                &mut MeasureContext::new(self.scale, self.theme.clone()),
+                &mut context,
             );
+            let mut again = context.layout_requested();
             for index in 0..self.popups.len() {
-                self.layout_popup(index);
+                again |= self.layout_popup(index);
             }
-            self.needs_layout = false;
+            if again && passes == Self::MAX_LAYOUT_PASSES {
+                log::warn!("widgets still asked for another layout after {passes} passes");
+            }
+            self.needs_layout = again && passes < Self::MAX_LAYOUT_PASSES;
             self.needs_redraw = true;
         }
         if let Some(node) = self.reveal.take() {
@@ -598,7 +611,7 @@ impl Gui {
     pub fn measure_root(&mut self, limit: PhysicalSizeLimit) -> PhysicalSize {
         self.apply_metric_styles();
         let units = self.units();
-        let mut context = MeasureContext::new(self.scale, self.theme.clone());
+        let mut context = LayoutContext::new(self.scale, self.theme.clone());
         let size = silica_layout::measure(&mut self.nodes, &self.children, self.root, limit, units, &mut context);
         self.needs_layout = true;
         size

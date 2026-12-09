@@ -630,7 +630,7 @@ struct ListRow {
 }
 
 impl Widget for ListRow {
-    fn layout(&mut self, area: &Area) {
+    fn layout(&mut self, area: &Area, _context: &mut LayoutContext) {
         if let Some(rect) = self.state.borrow_mut().rects.get_mut(self.index) {
             *rect = area.background_rect;
         }

@@ -980,7 +980,7 @@ impl<K: TextKind> Widget for TextField<K> {
         self.shaped = None;
         self.apply_styles();
     }
-    fn measure(&mut self, available_space: PhysicalSizeLimit, context: &mut MeasureContext) -> PhysicalSize {
+    fn measure(&mut self, available_space: PhysicalSizeLimit, context: &mut LayoutContext) -> PhysicalSize {
         let scale = context.scale();
         let theme = context.theme();
         let font = crate::theme::font(theme, FontRole::BODY);
@@ -1003,7 +1003,7 @@ impl<K: TextKind> Widget for TextField<K> {
             }
         }
     }
-    fn layout(&mut self, area: &Area) {
+    fn layout(&mut self, area: &Area, _context: &mut LayoutContext) {
         self.view_width = area.content_rect.width() as f32;
         if self.multi_line() {
             self.editor.set_width(Some(self.view_width));

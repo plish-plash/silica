@@ -2,6 +2,8 @@
 
 use std::{marker::PhantomData, rc::Rc};
 
+use euclid::BoolVector2D;
+
 use super::*;
 use crate::render::ScrollRegion;
 
@@ -24,7 +26,7 @@ fn nested_scroll_regions_combine() {
 
 #[test]
 fn scroll_offset_is_zero_when_content_fits() {
-    let state = Rc::<ScrollState>::default();
+    let state = Rc::new(ScrollState::new(BoolVector2D { x: false, y: true }));
     let area = Viewport::new(state.clone());
     state.set_position(1.0, true);
     let mut layout_area = Area::new();
@@ -66,6 +68,29 @@ fn scrolled_buttons(gui: &mut Gui) -> (WidgetId<ScrollArea>, Vec<WidgetId<Button
 /// The viewport of the scroll area holding `content`.
 fn viewport(gui: &Gui, content: impl Into<NodeId>) -> WidgetId<Viewport> {
     WidgetId(gui.get_parent(content.into()).unwrap(), PhantomData)
+}
+
+/// The content rectangles of the scrollbars that are shown: neither they nor a node around them is hidden.
+fn shown_scrollbars(gui: &Gui) -> Vec<PhysicalRect> {
+    let shown = |mut id: NodeId| loop {
+        if gui.nodes[id].area.hidden {
+            return false;
+        }
+        match gui.get_parent(id) {
+            Some(parent) => id = parent,
+            None => return true,
+        }
+    };
+    gui.nodes
+        .iter()
+        .filter(|(id, node)| {
+            node.widget
+                .as_ref()
+                .is_some_and(|widget| widget.as_any().is::<Slider>())
+                && shown(*id)
+        })
+        .map(|(_, node)| node.area.content_rect)
+        .collect()
 }
 
 fn hovered(gui: &Gui, button: WidgetId<Button>) -> bool {
@@ -167,16 +192,7 @@ fn both_scrollbars() {
         gui.get_area(area).unwrap().content_rect,
         PhysicalRect::new(PhysicalPoint::zero(), PhysicalSize::new(width, height))
     );
-    let sliders: Vec<PhysicalRect> = gui
-        .nodes
-        .values()
-        .filter(|node| {
-            node.widget
-                .as_ref()
-                .is_some_and(|widget| widget.as_any().is::<Slider>())
-        })
-        .map(|node| node.area.content_rect)
-        .collect();
+    let sliders = shown_scrollbars(&gui);
     assert_eq!(sliders.len(), 2);
     assert!(sliders.contains(&PhysicalRect::new(
         PhysicalPoint::new(width, 0),
@@ -186,6 +202,79 @@ fn both_scrollbars() {
         PhysicalPoint::new(0, height),
         PhysicalSize::new(width, bar)
     )));
+}
+
+#[test]
+fn scrollbars_show_only_while_the_content_does_not_fit() {
+    let mut gui = test_gui();
+    let content = gui.create_node(Style {
+        min_size: Size::new(10, 10),
+        ..Default::default()
+    });
+    let container = ScrollArea::builder()
+        .child(content)
+        .horizontal_scroll()
+        .vertical_scroll()
+        .build(&mut gui);
+    gui.set_root(container);
+    gui.layout();
+    // The content fits, so the viewport fills the window, with no scrollbars.
+    let area = viewport(&gui, content);
+    let window = PhysicalRect::from_size(PhysicalSize::new(800, 600));
+    assert_eq!(gui.get_area(area).unwrap().content_rect, window);
+    assert!(shown_scrollbars(&gui).is_empty());
+
+    // Too tall: only the vertical scrollbar, the whole height of the window.
+    let bar = metric(&gui, MetricRole::SCROLLBAR_WIDTH);
+    let grid = gui.theme().grid();
+    gui.modify_style(content, |style| style.min_size = Size::new(10, 1000 / grid));
+    gui.layout();
+    assert!(!gui.needs_layout);
+    assert_eq!(
+        gui.get_area(area).unwrap().content_rect.size,
+        PhysicalSize::new(800 - bar, 600)
+    );
+    assert_eq!(
+        shown_scrollbars(&gui),
+        [PhysicalRect::new(
+            PhysicalPoint::new(800 - bar, 0),
+            PhysicalSize::new(bar, 600)
+        )]
+    );
+
+    // Wide enough to fit beside no scrollbar, but not beside the vertical one: both are shown.
+    gui.modify_style(content, |style| {
+        style.min_size = Size::new((800 - bar / 2) / grid, 1000 / grid)
+    });
+    gui.layout();
+    assert_eq!(shown_scrollbars(&gui).len(), 2);
+
+    // Short again, and as wide as the window: no scrollbars.
+    gui.modify_style(content, |style| style.min_size = Size::new(800 / grid, 10));
+    gui.layout();
+    assert_eq!(gui.get_area(area).unwrap().content_rect, window);
+    assert!(shown_scrollbars(&gui).is_empty());
+}
+
+#[test]
+fn wrapped_text_shows_a_scrollbar_once() {
+    let mut gui = test_gui();
+    let text = "Words that wrap to many lines in a narrow scroll area. ".repeat(20);
+    let label = Label::builder(&text).build(&mut gui);
+    let container = ScrollArea::builder()
+        .child(label)
+        .vertical_scroll()
+        .max_width(200 / gui.theme().grid())
+        .max_height(100 / gui.theme().grid())
+        .build(&mut gui);
+    column_gui(&mut gui, &[container.into()]);
+    // The label is measured at the viewport's width, beside the scrollbar it needs.
+    assert!(!gui.needs_layout);
+    let bar = metric(&gui, MetricRole::SCROLLBAR_WIDTH);
+    let viewport = gui.get_area(viewport(&gui, label)).unwrap().content_rect;
+    assert_eq!(viewport.width(), 200 - bar);
+    assert!(gui.get_area(label).unwrap().content_rect.width() <= viewport.width());
+    assert_eq!(shown_scrollbars(&gui).len(), 1);
 }
 
 #[test]

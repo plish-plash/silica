@@ -249,7 +249,9 @@ impl Gui {
                 modal,
             }));
         }
-        self.layout_popup(self.popups.len() - 1);
+        if self.layout_popup(self.popups.len() - 1) {
+            self.needs_layout = true;
+        }
         if modal && let Some(first) = self.focus_order().first() {
             self.set_focus_state(Some(*first), self.focus_visible);
         }
@@ -422,7 +424,7 @@ impl Gui {
         } else {
             PhysicalSizeLimit::new(Limit::Unbounded, Limit::Unbounded)
         };
-        let mut context = MeasureContext::new(self.scale, self.theme.clone());
+        let mut context = LayoutContext::new(self.scale, self.theme.clone());
         let units = self.units();
         let size = measure(&mut self.nodes, &self.children, node, limit, units, &mut context);
         Some(PopupPlacement {
@@ -433,8 +435,8 @@ impl Gui {
         })
     }
     /// Lays out the popup at `index`: inline inside its parent surface, or filling its own surface. Tells the host if
-    /// its placement changed.
-    pub(crate) fn layout_popup(&mut self, index: usize) {
+    /// its placement changed. Returns whether a widget in it asked for another layout pass.
+    pub(crate) fn layout_popup(&mut self, index: usize) -> bool {
         let Popup {
             node,
             anchor,
@@ -457,13 +459,15 @@ impl Gui {
             PopupState::Pending => PhysicalRect::from_size(placement.size),
             PopupState::Placed(rect) => PhysicalRect::from_size(rect.size),
         };
-        silica_layout::layout(&mut self.nodes, &self.children, node, rect);
+        let mut context = LayoutContext::new(self.scale, self.theme.clone());
+        silica_layout::layout(&mut self.nodes, &self.children, node, rect, &mut context);
         let popup = &mut self.popups[index];
         let moved = popup.announced && placement != popup.placement;
         popup.placement = placement;
         if moved {
             self.request_host(HostRequest::Popup(PopupEvent::Moved { popup: node, placement }));
         }
+        context.layout_requested()
     }
     /// Stops showing the popup at `index`, after the popups opened from inside it, topmost first. Those are told they
     /// were dismissed, and so is the popup at `index` if `dismissed`.

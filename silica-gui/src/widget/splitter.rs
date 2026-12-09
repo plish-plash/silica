@@ -88,7 +88,7 @@ impl Splitter {
     }
 }
 impl Widget for Splitter {
-    fn layout(&mut self, area: &Area) {
+    fn layout(&mut self, area: &Area, _context: &mut LayoutContext) {
         self.state.content.set(area.content_rect);
         self.state.scale.set(area.scale);
     }
@@ -147,7 +147,7 @@ struct Divider {
 }
 
 impl Widget for Divider {
-    fn layout(&mut self, area: &Area) {
+    fn layout(&mut self, area: &Area, _context: &mut LayoutContext) {
         self.state.divider.set(area.content_rect);
     }
     fn input(&mut self, input: &GuiInput, context: &mut InputContext) -> InputAction {

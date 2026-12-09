@@ -51,7 +51,7 @@
 //!     fn measure(&mut self, _available_space: PhysicalSizeLimit, _context: &mut ()) -> PhysicalSize {
 //!         self.0
 //!     }
-//!     fn layout(&mut self, _area: &Area) {}
+//!     fn layout(&mut self, _area: &Area, _context: &mut ()) {}
 //! }
 //!
 //! let mut nodes: SlotMap<DefaultKey, Node<DefaultKey, Fixed>> = SlotMap::new();
@@ -448,11 +448,12 @@ impl Layout {
         children: &SecondaryMap<Id, Vec<Id>>,
         id: Id,
         rect: PhysicalRect,
+        context: &mut Widget::Context,
     ) -> BoolVector2D {
         match self {
-            Layout::Box => BoxLayout::layout(nodes, children, id, rect),
-            Layout::Stack => StackLayout::layout(nodes, children, id, rect),
-            Layout::Grid(columns) => GridLayout::layout(nodes, children, id, rect, columns),
+            Layout::Box => BoxLayout::layout(nodes, children, id, rect, context),
+            Layout::Stack => StackLayout::layout(nodes, children, id, rect, context),
+            Layout::Grid(columns) => GridLayout::layout(nodes, children, id, rect, columns, context),
         }
     }
 }
@@ -728,9 +729,10 @@ impl Default for Area {
 
 /// The part of a widget that takes part in layout.
 pub trait LayoutWidget {
-    /// What [`measure`](Self::measure) gets besides the available space: whatever the widgets of a tree need to measure
-    /// themselves, such as the scale factor and their fonts. It is passed to the [`measure`] function and handed to
-    /// every widget in the tree. Use `()` for widgets that need nothing.
+    /// What [`measure`](Self::measure) and [`layout`](Self::layout) get besides the space or the area: whatever the
+    /// widgets of a tree need to lay themselves out, such as the scale factor and their fonts. It is passed to the
+    /// [`measure`] and [`layout`] functions and handed to every widget in the tree. Use `()` for widgets that need
+    /// nothing.
     type Context: ?Sized;
     /// Returns the size of the widget's content in physical pixels, given the space available for the content box.
     ///
@@ -740,7 +742,7 @@ pub trait LayoutWidget {
     fn measure(&mut self, available_space: PhysicalSizeLimit, context: &mut Self::Context) -> PhysicalSize;
     /// Called once per layout pass with the node's final area, unless the node is hidden. Cache anything that
     /// depends on the final size here.
-    fn layout(&mut self, area: &Area);
+    fn layout(&mut self, area: &Area, context: &mut Self::Context);
 }
 
 /// An entry in the layout tree: a style, its computed area and an optional widget.
@@ -862,13 +864,14 @@ pub fn measure<Id: Key, Widget: LayoutWidget>(
 /// Lays out `id` and its subtree top-down in `rect`, which includes the node's margin.
 ///
 /// The subtree must have been measured first with [`measure`]. Each node's [`Area`] is updated, and each visible
-/// widget's [`LayoutWidget::layout`] is called. If the children don't fit, [`Area::overflowed`] is set, and debug
-/// builds log a warning.
+/// widget's [`LayoutWidget::layout`] is called with `context`. If the children don't fit, [`Area::overflowed`] is set,
+/// and debug builds log a warning.
 pub fn layout<Id: Key, Widget: LayoutWidget>(
     nodes: &mut SlotMap<Id, Node<Id, Widget>>,
     children: &SecondaryMap<Id, Vec<Id>>,
     id: Id,
     mut rect: PhysicalRect,
+    context: &mut Widget::Context,
 ) {
     let node = &mut nodes[id];
     let box_offsets = node.metrics.box_offsets();
@@ -888,9 +891,9 @@ pub fn layout<Id: Key, Widget: LayoutWidget>(
         return;
     }
     if let Some(widget) = node.widget.as_mut() {
-        widget.layout(&node.area);
+        widget.layout(&node.area, context);
     }
-    let overflow = node.style.layout.layout(nodes, children, id, rect);
+    let overflow = node.style.layout.layout(nodes, children, id, rect, context);
     // Collapsed children aren't laid out, so they are marked hidden here.
     for child_id in children.get(id).into_iter().flatten() {
         let child = &mut nodes[*child_id];
@@ -906,7 +909,7 @@ pub fn layout<Id: Key, Widget: LayoutWidget>(
     }
 }
 /// Measures and lays out `id` in `rect`, which includes the node's margin, converting styles to physical pixels with
-/// `units`. Each widget's [`LayoutWidget::measure`] gets `context`.
+/// `units`. Each widget's [`LayoutWidget::measure`] and [`LayoutWidget::layout`] get `context`.
 ///
 /// The node fills `rect`, up to its [`Style::max_size`]. If `shrink` is true, it gets its measured size at
 /// `rect.origin` instead, which is for sizing a window to its content: pass the largest size the window may have, and
@@ -926,5 +929,5 @@ pub fn measure_and_layout<Id: Key, Widget: LayoutWidget>(
     } else {
         nodes[id].metrics.outer_max_size().clamp(rect.size)
     };
-    layout(nodes, children, id, rect);
+    layout(nodes, children, id, rect, context);
 }

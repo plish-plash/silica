@@ -469,7 +469,7 @@ fn double_click() {
     let clicks = Rc::new(RefCell::new(Vec::new()));
     struct Clicks(Rc<RefCell<Vec<u32>>>);
     impl Widget for Clicks {
-        fn measure(&mut self, _available_space: PhysicalSizeLimit, _context: &mut MeasureContext) -> PhysicalSize {
+        fn measure(&mut self, _available_space: PhysicalSizeLimit, _context: &mut LayoutContext) -> PhysicalSize {
             PhysicalSize::new(10, 10)
         }
         fn input(&mut self, input: &GuiInput, _context: &mut InputContext) -> InputAction {
@@ -502,7 +502,7 @@ fn double_click() {
 fn cursor_comes_from_the_widget_under_the_pointer() {
     struct Text;
     impl Widget for Text {
-        fn measure(&mut self, _available_space: PhysicalSizeLimit, _context: &mut MeasureContext) -> PhysicalSize {
+        fn measure(&mut self, _available_space: PhysicalSizeLimit, _context: &mut LayoutContext) -> PhysicalSize {
             PhysicalSize::new(20, 20)
         }
         fn input(&mut self, input: &GuiInput, context: &mut InputContext) -> InputAction {

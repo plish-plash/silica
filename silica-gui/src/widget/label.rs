@@ -128,7 +128,7 @@ impl Widget for Label {
         self.font_system = theme.font_system().clone();
         self.text.invalidate();
     }
-    fn measure(&mut self, available_space: PhysicalSizeLimit, context: &mut MeasureContext) -> PhysicalSize {
+    fn measure(&mut self, available_space: PhysicalSizeLimit, context: &mut LayoutContext) -> PhysicalSize {
         if available_space.is_empty() {
             return PhysicalSize::zero();
         }
@@ -147,7 +147,7 @@ impl Widget for Label {
             node.set_hidden();
         }
     }
-    fn layout(&mut self, area: &Area) {
+    fn layout(&mut self, area: &Area, _context: &mut LayoutContext) {
         // Break lines at the final width, as `measure` did. The measured width is rounded up, so text laid out at its
         // measured size breaks the same way it was measured.
         self.text.break_lines(Some(area.content_rect.width()));

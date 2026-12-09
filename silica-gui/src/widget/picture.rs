@@ -116,7 +116,7 @@ impl Picture {
     }
 }
 impl Widget for Picture {
-    fn measure(&mut self, available_space: PhysicalSizeLimit, context: &mut MeasureContext) -> PhysicalSize {
+    fn measure(&mut self, available_space: PhysicalSizeLimit, context: &mut LayoutContext) -> PhysicalSize {
         let natural = self.natural_size(context.scale());
         let space = PhysicalSize::new(
             available_space.width.bound().unwrap_or(natural.width),

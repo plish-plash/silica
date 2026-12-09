@@ -51,7 +51,7 @@ pub trait Widget: Upcast + 'static {
     /// box. The node is at least this size, and at least as large as its children.
     ///
     /// Convert the widget's own logical sizes, such as a font size, with [`ToPhysical`] at
-    /// [`context.scale()`](MeasureContext::scale). Text is shaped at its physical size, so the text that is measured is
+    /// [`context.scale()`](LayoutContext::scale). Text is shaped at its physical size, so the text that is measured is
     /// the text that is drawn.
     ///
     /// - It is called once per layout pass, and must return the same result for the same input.
@@ -59,12 +59,13 @@ pub trait Widget: Upcast + 'static {
     /// - The final area may be larger or smaller than the size returned here.
     ///
     /// The default returns zero, so the node's size comes from its style and children.
-    fn measure(&mut self, available_space: PhysicalSizeLimit, context: &mut MeasureContext) -> PhysicalSize {
+    fn measure(&mut self, available_space: PhysicalSizeLimit, context: &mut LayoutContext) -> PhysicalSize {
         PhysicalSize::zero()
     }
     /// Called once per layout pass with the node's final area, unless the node is hidden. Cache anything that depends
-    /// on the final size here.
-    fn layout(&mut self, area: &Area) {}
+    /// on the final size here. If what the widget measures depends on this area, and it changed, ask for another pass
+    /// with [`LayoutContext::request_layout`].
+    fn layout(&mut self, area: &Area, context: &mut LayoutContext) {}
     /// Handles an input event.
     ///
     /// Called for every event routed through the tree, on every visible node, including events another widget has
@@ -239,12 +240,12 @@ impl<T: Widget> Upcast for T {
     }
 }
 impl LayoutWidget for Box<dyn Widget> {
-    type Context = MeasureContext;
-    fn measure(&mut self, available_space: PhysicalSizeLimit, context: &mut MeasureContext) -> PhysicalSize {
+    type Context = LayoutContext;
+    fn measure(&mut self, available_space: PhysicalSizeLimit, context: &mut LayoutContext) -> PhysicalSize {
         Widget::measure(self.as_mut(), available_space, context)
     }
-    fn layout(&mut self, area: &Area) {
-        Widget::layout(self.as_mut(), area)
+    fn layout(&mut self, area: &Area, context: &mut LayoutContext) {
+        Widget::layout(self.as_mut(), area, context)
     }
 }
 

@@ -118,7 +118,6 @@ impl Demo {
         })
         .items(starting_files())
         .min_height(50)
-        .align_self(Align::Stretch)
         .build(gui, |_, _| {});
         // Deleting acts on the selected files, so it is a selection action, shown above the list and enabled while
         // something is selected. The list also offers it as its context menu: right-click a file, or press the Menu key
@@ -169,7 +168,13 @@ impl Demo {
             })),
         );
         gui.set_app_actions([add_files, new_window]);
-        let root = column(gui, &[form.into(), maximized.into(), fullscreen.into(), files.into()]);
+        // A list has no border of its own, so one among other controls goes in a panel, which frames it.
+        let panel = Gui::column()
+            .surface(SurfaceRole::PANEL)
+            .align_self(Align::Stretch)
+            .child(files)
+            .build(gui);
+        let root = column(gui, &[form.into(), maximized.into(), fullscreen.into(), panel]);
         (root, files)
     }
     /// Adds `paths` to the end of `files`.

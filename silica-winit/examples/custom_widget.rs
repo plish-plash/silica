@@ -107,8 +107,10 @@ impl Widget for Switch {
     // `draw` and `input` work from the area they are given, not from what `measure` returned.
     //
     // A widget whose minimum size is just a metric doesn't need `measure`: give its node a `MetricStyle` instead, as
-    // `Separator::builder` does with `MetricStyle::square`.
-    fn measure(&mut self, _available_space: PhysicalSizeLimit, context: &mut MeasureContext) -> PhysicalSize {
+    // `Separator::builder` does with `MetricStyle::square`. (Nor does a switch need `layout`, which is called with the
+    // final area, for widgets that cache something sized to it, or that measure from it and ask, with the context's
+    // `request_layout`, to be laid out again when it changes what they measure.)
+    fn measure(&mut self, _available_space: PhysicalSizeLimit, context: &mut LayoutContext) -> PhysicalSize {
         let height = context
             .theme()
             .metric(MetricRole::CONTROL_HEIGHT)
