@@ -153,7 +153,7 @@ pub(crate) fn wheel_down(lines: f32) -> Event {
 }
 /// A GUI whose root is a column holding `children` at their measured sizes, from the top left. Laid out.
 pub(crate) fn column_gui(gui: &mut Gui, children: &[NodeId]) {
-    let root = Gui::node_builder()
+    let root = NodeBuilder::new()
         .modify_style(|style| {
             style.direction = Direction::Column;
             style.cross_align = Align::Start;
@@ -306,7 +306,7 @@ pub(crate) fn take_names(log: &Log) -> Vec<&'static str> {
 fn gui_without_device() {
     let mut gui = test_gui();
     let label = Label::builder("Hello").build(&mut gui);
-    let root = Gui::node_builder().child(label).build(&mut gui);
+    let root = NodeBuilder::new().child(label).build(&mut gui);
     gui.set_root(root);
     gui.layout();
     let area = gui.get_area(label).unwrap();
@@ -318,7 +318,7 @@ fn gui_without_device() {
 fn label_draws_text_wrapped_as_measured() {
     let mut gui = test_gui();
     let label = Label::builder("Several words that wrap onto more than one line at this width").build(&mut gui);
-    let root = Gui::node_builder()
+    let root = NodeBuilder::new()
         .modify_style(|style| {
             style.cross_align = Align::Start;
             style.max_size = SizeLimit::new(Limit::Max(150), Limit::Unbounded);
@@ -350,7 +350,7 @@ fn widgets_scale_with_the_gui() {
     let mut gui = test_gui();
     let label = Label::builder("Hello").build(&mut gui);
     let button = Button::builder("OK").build(&mut gui, |_| {});
-    let root = Gui::node_builder()
+    let root = NodeBuilder::new()
         .modify_style(|style| {
             style.direction = Direction::Column;
             style.cross_align = Align::Start;
@@ -398,7 +398,7 @@ fn set_theme_lays_out_again() {
     let mut gui = test_gui();
     let label = Label::builder("Hello").build(&mut gui);
     let field = TextField::builder("Name").text("Ada").build(&mut gui, |_, _| {});
-    let root = Gui::node_builder()
+    let root = NodeBuilder::new()
         .modify_style(|style| {
             style.direction = Direction::Column;
             style.cross_align = Align::Start;

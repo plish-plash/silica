@@ -41,18 +41,14 @@ impl Stopwatch {
             let text = stopwatch.text();
             time.set_text(context.gui(), &text);
         });
-        let buttons = Gui::node_builder()
-            .metric_style(MetricStyle::new().gap(MetricRole::SPACING_RELATED))
+        let buttons = Gui::row()
+            .gap(MetricRole::SPACING_RELATED)
             .child(start)
             .child(reset)
             .build(gui);
-        Gui::node_builder()
-            .modify_style(|style| style.direction = Direction::Column)
-            .metric_style(
-                MetricStyle::new()
-                    .gap(MetricRole::SPACING_UNRELATED)
-                    .padding(MetricRole::WINDOW_PADDING),
-            )
+        Gui::column()
+            .gap(MetricRole::SPACING_UNRELATED)
+            .padding(MetricRole::WINDOW_PADDING)
             .child(time)
             .child(buttons)
             .build(gui)

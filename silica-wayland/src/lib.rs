@@ -48,8 +48,8 @@
 //! fn main() {
 //!     silica_wayland::run(WindowOptions::new("Hello"), Themes::built_in(), (), |gui| {
 //!         let label = Label::builder("Hello, world!").build(gui);
-//!         Gui::node_builder()
-//!             .metric_style(MetricStyle::new().padding(MetricRole::WINDOW_PADDING))
+//!         Gui::row()
+//!             .padding(MetricRole::WINDOW_PADDING)
 //!             .child(label)
 //!             .build(gui)
 //!     });

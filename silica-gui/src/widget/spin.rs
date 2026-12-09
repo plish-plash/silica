@@ -49,7 +49,7 @@ impl SpinBox {
             "a spin box's range must be finite and not empty, not {min}..={max}"
         );
         SpinBoxBuilder {
-            node: Gui::node_builder().name(name),
+            node: NodeBuilder::new().name(name),
             name: name.to_string(),
             min,
             max,
@@ -294,7 +294,7 @@ impl SpinBoxBuilder {
         };
         let field = TextField::builder(&self.name)
             .frameless()
-            .modify_style(|style| style.grow = true)
+            .grow()
             .on_submit(commit(&change))
             .on_focus_lost(commit(&change))
             .build(gui, |_, _| {});
@@ -306,7 +306,7 @@ impl SpinBoxBuilder {
             })
         };
         let (up, down) = (stepper(gui, true), stepper(gui, false));
-        let buttons = Gui::node_builder()
+        let buttons = NodeBuilder::new()
             .modify_style(|style| style.direction = Direction::Column)
             .child(up)
             .child(down)

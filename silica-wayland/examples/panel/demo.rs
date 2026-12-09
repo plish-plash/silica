@@ -62,14 +62,11 @@ impl Panel {
             let quit = Button::builder("Quit").build(gui, |mut context| context.app::<Panel>().send(Message::Quit));
             let label = Label::builder(&clock()).build(gui);
             clock_label = Some(label);
-            let spacer = Gui::node_builder().modify_style(|style| style.grow = true).build(gui);
-            Gui::node_builder()
-                .modify_style(|style| style.cross_align = Align::Center)
-                .metric_style(
-                    MetricStyle::new()
-                        .gap(MetricRole::SPACING_RELATED)
-                        .padding(MetricRole::PANEL_PADDING),
-                )
+            let spacer = Gui::row().grow().build(gui);
+            Gui::row()
+                .cross_align(Align::Center)
+                .gap(MetricRole::SPACING_RELATED)
+                .padding(MetricRole::PANEL_PADDING)
                 .children([workspace.into(), spacer, label.into(), notify.into(), quit.into()])
                 .build(gui)
         });
@@ -95,13 +92,10 @@ impl Panel {
             let close = Button::builder("Close").build(gui, |mut context| {
                 context.app::<Panel>().send(Message::CloseBubble);
             });
-            Gui::node_builder()
-                .modify_style(|style| style.cross_align = Align::Center)
-                .metric_style(
-                    MetricStyle::new()
-                        .gap(MetricRole::SPACING_UNRELATED)
-                        .padding(MetricRole::WINDOW_PADDING),
-                )
+            Gui::row()
+                .cross_align(Align::Center)
+                .gap(MetricRole::SPACING_UNRELATED)
+                .padding(MetricRole::WINDOW_PADDING)
                 .children([label.into(), close.into()])
                 .build(gui)
         });

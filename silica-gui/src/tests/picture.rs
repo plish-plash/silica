@@ -8,7 +8,7 @@ use crate::accessibility::{
 
 /// `node` as the root of a laid-out GUI, at most `width` logical pixels wide. Returns the root.
 fn show(gui: &mut Gui, node: impl Into<NodeId>, width: i32) -> NodeId {
-    let root = Gui::node_builder()
+    let root = NodeBuilder::new()
         .modify_style(|style| {
             style.cross_align = Align::Start;
             style.max_size.width = Limit::Max(width);
@@ -67,7 +67,7 @@ fn pictures_are_read_by_their_alt_text_unless_decorative() {
     let mut gui = test_gui();
     let picture = Picture::builder(Image::new(4, 4), "A test pattern").build(&mut gui);
     let decorative = Picture::decorative_builder(Image::new(4, 4)).build(&mut gui);
-    let row = Gui::node_builder().child(picture).child(decorative).build(&mut gui);
+    let row = NodeBuilder::new().child(picture).child(decorative).build(&mut gui);
     show(&mut gui, row, 400);
     let update = gui.accessibility_tree();
     let node = access_node(&update, picture).unwrap();
@@ -82,7 +82,7 @@ fn buttons_show_icons() {
     let open = Button::builder("Open")
         .icon(IconRole::DOCUMENT_OPEN)
         .build(&mut gui, |_| {});
-    let row = Gui::node_builder().child(delete).child(open).build(&mut gui);
+    let row = NodeBuilder::new().child(delete).child(open).build(&mut gui);
     show(&mut gui, row, 400);
     // An icon-only button is a square, the control height on each side.
     let control = metric(&gui, MetricRole::CONTROL_HEIGHT);

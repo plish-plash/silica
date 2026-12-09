@@ -100,7 +100,7 @@ fn no_menu_while_disabled_or_typing() {
     let ([cut], _) = commands(&mut gui, ["Cut"]);
     let field = TextField::builder("Field").build(&mut gui, |_, _| {});
     let button = Button::builder("Item").build(&mut gui, |_| {});
-    let column = Gui::node_builder()
+    let column = NodeBuilder::new()
         .modify_style(|style| style.direction = Direction::Column)
         .children([field.into(), button.into()])
         .build(&mut gui);

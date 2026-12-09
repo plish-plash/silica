@@ -91,7 +91,7 @@ impl Dialog {
         let heading = matches!(answer, Answer::Inline(_))
             .then(|| NodeId::from(Label::builder(&self.title).font(FontRole::HEADING).build(gui)));
         let message = Label::builder(&self.message).build(gui);
-        let text = Gui::node_builder()
+        let text = NodeBuilder::new()
             .modify_style(|style| {
                 style.direction = Direction::Column;
                 style.max_size.width = Limit::Max(Self::MAX_WIDTH);
@@ -103,16 +103,12 @@ impl Dialog {
         let mut children = vec![text];
         if let Some(details) = &self.details {
             let details = Label::builder(details)
-                .modify_style(|style| {
-                    style.visibility = Visibility::Collapsed;
-                    style.max_size.width = Limit::Max(Self::MAX_WIDTH);
-                })
+                .visibility(Visibility::Collapsed)
+                .max_width(Self::MAX_WIDTH)
                 .build(gui);
             let show = Button::checkbox_builder("Show details").build(gui, move |mut context, on| {
                 let visibility = if on { Visibility::Visible } else { Visibility::Collapsed };
-                context
-                    .gui()
-                    .modify_style(details, |style| style.visibility = visibility);
+                context.gui().set_visibility(details, visibility);
             });
             children.extend([NodeId::from(show), details.into()]);
         }
@@ -129,7 +125,7 @@ impl Dialog {
             })
         });
         // The confirming button first, at the end of the row.
-        let buttons = Gui::node_builder()
+        let buttons = NodeBuilder::new()
             .modify_style(|style| style.main_align = Align::End)
             .metric_style(MetricStyle::new().gap(MetricRole::SPACING_RELATED))
             .child(confirm)
@@ -139,7 +135,7 @@ impl Dialog {
         let escape = EventFn::new(move |mut context: EventContext<DialogContent>, ()| {
             answer.send(context.gui(), DialogResponse::Cancelled);
         });
-        let mut root = Gui::node_builder()
+        let mut root = NodeBuilder::new()
             .modify_style(|style| style.direction = Direction::Column)
             .metric_style(
                 MetricStyle::new()

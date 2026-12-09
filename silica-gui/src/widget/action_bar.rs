@@ -39,7 +39,7 @@ impl ActionBar {
     /// A node builder with an action bar's style: a row, centered across, spaced by
     /// [`MetricRole::SPACING_RELATED`].
     pub(crate) fn node_builder() -> NodeBuilder {
-        Gui::node_builder()
+        NodeBuilder::new()
             .modify_style(|style| style.cross_align = Align::Center)
             .metric_style(MetricStyle::new().gap(MetricRole::SPACING_RELATED))
     }

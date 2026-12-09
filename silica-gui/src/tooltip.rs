@@ -152,10 +152,8 @@ impl Gui {
         let Some((surface, rect)) = self.tooltip_anchor(owner) else {
             return;
         };
-        let label = Label::builder(&text)
-            .modify_style(|style| style.max_size.width = Limit::Max(TOOLTIP_MAX_WIDTH))
-            .build(self);
-        let popup = Gui::node_builder()
+        let label = Label::builder(&text).max_width(TOOLTIP_MAX_WIDTH).build(self);
+        let popup = NodeBuilder::new()
             .surface(SurfaceRole::POPUP_TOOLTIP)
             .metric_style(MetricStyle::new().padding(MetricRole::FIELD_PADDING))
             .child(label)

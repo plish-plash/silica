@@ -20,8 +20,8 @@ const CARET_BLINK_FOR: Duration = Duration::from_secs(10);
 ///
 /// A text field has no text of its own that could name it, so its accessible name is a parameter of
 /// [`TextField::builder`], and the handler called when the text changes is a parameter of [`build`](Self::build). The
-/// field's minimum width ([`MetricRole::FIELD_MIN_WIDTH`]) and padding ([`MetricRole::FIELD_PADDING`]) come from its
-/// [`metric_style`](Builder::metric_style).
+/// field's minimum width ([`MetricRole::FIELD_MIN_WIDTH`]) and padding ([`MetricRole::FIELD_PADDING`]) come from the
+/// theme.
 ///
 /// ```no_run
 /// # use silica_gui::*;
@@ -92,7 +92,7 @@ impl TextKind for Password {
 impl<K: TextKind> TextFieldBuilder<K> {
     fn new(name: &str) -> Self {
         TextFieldBuilder {
-            node: Gui::node_builder()
+            node: NodeBuilder::new()
                 .surface(SurfaceRole::FIELD)
                 .metric_style(MetricStyle {
                     min_width: Some(MetricRole::FIELD_MIN_WIDTH),
@@ -140,7 +140,7 @@ impl TextFieldBuilder<PlainText> {
     /// Makes the field draw no frame, for a widget that frames it, such as a spin box: it has no surface and no
     /// minimum width, and keeps its padding.
     pub(crate) fn frameless(mut self) -> Self {
-        self.node = Gui::node_builder().metric_style(MetricStyle {
+        self.node = NodeBuilder::new().metric_style(MetricStyle {
             padding: Some(MetricRole::FIELD_PADDING),
             ..Default::default()
         });

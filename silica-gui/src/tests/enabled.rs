@@ -10,7 +10,7 @@ use crate::accessibility::{
 fn settings_gui(gui: &mut Gui) -> (NodeId, WidgetId<TextField>, WidgetId<Slider>) {
     let field = TextField::builder("Name").build(gui, |_, _| {});
     let slider = Slider::builder("Volume", 0.0..=1.0).build(gui, |_, _| {});
-    let group = Gui::node_builder()
+    let group = NodeBuilder::new()
         .modify_style(|style| style.direction = Direction::Column)
         .child(field)
         .child(slider)
@@ -96,6 +96,6 @@ fn assistive_technology_sees_disabled_widgets_without_actions() {
 fn builders_start_disabled() {
     let mut gui = test_gui();
     let field = TextField::builder("Name").enabled(false).build(&mut gui, |_, _| {});
-    let group = Gui::node_builder().enabled(false).build(&mut gui);
+    let group = NodeBuilder::new().enabled(false).build(&mut gui);
     assert!(!gui.enabled(field) && !gui.enabled(group));
 }

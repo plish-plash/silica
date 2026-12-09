@@ -29,7 +29,7 @@ impl<T: Clone + 'static> DropdownButton<T> {
         label
     }
     fn create_menu(gui: &mut Gui, dropdown: WidgetId<Self>) -> Option<WidgetId<PopupMenu>> {
-        let mut builder = Gui::node_builder()
+        let mut builder = NodeBuilder::new()
             .surface(SurfaceRole::POPUP)
             .modify_style(|style| style.direction = Direction::Column);
         let labels = gui.get_widget(dropdown)?.option_labels.clone();
@@ -68,7 +68,7 @@ impl<T: Clone + 'static> DropdownButton<T> {
             .map(|(option, label)| (option, label.into()))
             .unzip();
         DropdownButtonBuilder {
-            node: Gui::node_builder()
+            node: NodeBuilder::new()
                 .style(Button::style())
                 .metric_style(Button::METRIC_STYLE)
                 .name(name),
@@ -158,7 +158,7 @@ impl<T: Clone + 'static> DropdownButtonBuilder<T> {
         });
 
         let label = DropdownButton::<T>::create_label(gui, &labels[selected_index]);
-        let arrow = Gui::node_builder()
+        let arrow = NodeBuilder::new()
             .metric_style(MetricStyle::square(MetricRole::CONTROL_HEIGHT))
             // Decoration: the dropdown tells assistive technology that it has a popup.
             .build_widget(gui, ThemeIcon(VisualRole::ARROW_DOWN));

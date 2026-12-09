@@ -64,7 +64,7 @@ impl TitleBar {
     /// A builder for a title bar showing `title`, with every button.
     pub fn builder(title: &str) -> TitleBarBuilder {
         TitleBarBuilder {
-            node: Gui::node_builder()
+            node: NodeBuilder::new()
                 .name(title)
                 .surface(SurfaceRole::TITLEBAR)
                 .modify_style(|style| style.cross_align = Align::Center)
@@ -170,7 +170,7 @@ impl WidgetId<TitleBar> {
         }
         let actions = ActionBar::build_kind(gui, ActionBar::node_builder(), ActionBarKind::App, commands);
         // The window controls are a group of their own.
-        let space = Gui::node_builder()
+        let space = NodeBuilder::new()
             .metric_style(MetricStyle {
                 min_width: Some(MetricRole::SPACING_UNRELATED),
                 ..Default::default()
@@ -198,11 +198,8 @@ impl WidgetId<TitleBar> {
             } else {
                 Visibility::Collapsed
             };
-            if gui
-                .get_style(button)
-                .is_some_and(|style| style.visibility != visibility)
-            {
-                gui.modify_style(button, |style| style.visibility = visibility);
+            if gui.visibility(button).is_some_and(|current| current != visibility) {
+                gui.set_visibility(button, visibility);
             }
         }
     }
@@ -224,8 +221,8 @@ impl TitleBarBuilder {
     }
     /// Creates the title bar.
     pub fn build(self, gui: &mut Gui) -> WidgetId<TitleBar> {
-        let title = Gui::node_builder()
-            .modify_style(|style| style.grow = true)
+        let title = NodeBuilder::new()
+            .grow()
             .build_widget(gui, TitleText::new(gui.font_system(), &self.title));
         let control = |gui: &mut Gui, name: &str, icon: IconRole, request: WindowRequest| {
             let button = Button::window_control_builder(name)

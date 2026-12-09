@@ -2,51 +2,37 @@
 
 use crate::*;
 
-/// Which of a node's sizes and spacing come from the theme's metrics, instead of the grid units of its [`Style`]: each
-/// is a [`MetricRole`], or `None` to keep the style's own value.
+/// Which of a node's sizes and spacing come from the theme's metrics: each is a [`MetricRole`], or `None` for none (no
+/// minimum size beyond the [`Style`]'s, and no gap, margin or padding).
 ///
 /// Built-in widgets use this for their sizes and spacing (a button's minimum size, the padding of a text field), so the
-/// theme decides them. Apps use it to space their layouts by what the space separates, with roles such as
-/// [`MetricRole::SPACING_SECTION`] and [`MetricRole::WINDOW_PADDING`]:
+/// theme decides them. Apps space their layouts the same way, by what the space separates, with roles such as
+/// [`MetricRole::SPACING_SECTION`] and [`MetricRole::WINDOW_PADDING`] given to [`LayoutBuilder::gap`] and
+/// [`LayoutBuilder::padding`], which set a container's metric style.
 ///
-/// ```no_run
-/// # use silica_gui::*;
-/// # fn example(gui: &mut Gui, a: NodeId, b: NodeId) -> NodeId {
-/// Gui::node_builder()
-///     .modify_style(|style| style.direction = Direction::Column)
-///     .metric_style(
-///         MetricStyle::new()
-///             .gap(MetricRole::SPACING_SECTION)
-///             .padding(MetricRole::WINDOW_PADDING),
-///     )
-///     .children([a, b])
-///     .build(gui)
-/// # }
-/// ```
-///
-/// Set it with [`Builder::metric_style`] or [`Gui::set_metric_style`]. The node keeps the roles, and `Gui` resolves
+/// Set it with [`NodeBuilder::metric_style`] or [`Gui::set_metric_style`]. The node keeps the roles, and `Gui` resolves
 /// them, in logical pixels, when they are set and before every layout, so they follow the theme. Metrics need not be
 /// whole grid units (a text field's padding fits around its 1-pixel border).
 ///
 /// The minimum width and height are a floor: the node is at least the larger of them and [`Style::min_size`], so an
-/// app can make a widget larger than the theme's minimum but not smaller. The gap, margin and padding replace the
-/// style's.
+/// app can make a widget larger than the theme's minimum but not smaller. The gap, margin and padding are the only
+/// spacing a node has: they are the node's own lengths ([`Node::gap`], [`Node::margin`], [`Node::padding`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct MetricStyle {
     /// A minimum width, under [`Style::min_size`]'s.
     pub min_width: Option<MetricRole>,
     /// A minimum height, under [`Style::min_size`]'s.
     pub min_height: Option<MetricRole>,
-    /// Replaces [`Style::gap`].
+    /// The gap between children.
     pub gap: Option<MetricRole>,
-    /// Replaces [`Style::margin`], from a metric's sides.
+    /// The margin, from a metric's sides.
     pub margin: Option<MetricRole>,
-    /// Replaces [`Style::padding`], from a metric's sides.
+    /// The padding, from a metric's sides.
     pub padding: Option<MetricRole>,
 }
 
 impl MetricStyle {
-    /// No lengths from metrics: the style's own are used.
+    /// No lengths from metrics: only the style's sizes, and no spacing.
     pub const fn new() -> Self {
         MetricStyle {
             min_width: None,
@@ -112,18 +98,18 @@ impl MetricStyle {
             self.min_width.and_then(length).unwrap_or(0),
             self.min_height.and_then(length).unwrap_or(0),
         );
-        node.gap = self.gap.and_then(length).map(|gap| gap.max(0) as u32);
-        node.margin = self.margin.and_then(sides);
-        node.padding = self.padding.and_then(sides);
+        node.gap = self.gap.and_then(length).map_or(0, |gap| gap.max(0) as u32);
+        node.margin = self.margin.and_then(sides).unwrap_or_default();
+        node.padding = self.padding.and_then(sides).unwrap_or_default();
     }
 }
 
 impl Gui {
-    /// Which of `node`'s style lengths come from the theme's metrics. Empty if none do, or the node has been deleted.
+    /// Which of `node`'s lengths come from the theme's metrics. Empty if none do, or the node has been deleted.
     pub fn metric_style(&self, node: impl Into<NodeId>) -> MetricStyle {
         self.metric_styles.get(node.into()).copied().unwrap_or_default()
     }
-    /// Sets which of `node`'s style lengths come from the theme's metrics, writes their values into the node, and
+    /// Sets which of `node`'s lengths come from the theme's metrics, writes their values into the node, and
     /// requests layout. Does nothing if the node has been deleted.
     pub fn set_metric_style(&mut self, node: impl Into<NodeId>, metric_style: MetricStyle) {
         let node = node.into();

@@ -32,11 +32,9 @@ fn build_gui(gui: &mut Gui) -> NodeId {
     // The default button, which Enter triggers, is a property of the window rather than a role, so there is one. It is
     // drawn in green. Try Enter in the password field, which doesn't use the key itself, unlike the text
     // field above it, whose `on_submit` does.
-    let default_button = Button::builder("Default Button")
-        .modify_style(|style| style.grow = true)
-        .build(gui, move |mut context| {
-            label.set_text(context.gui(), "Pressed Default Button");
-        });
+    let default_button = Button::builder("Default Button").grow().build(gui, move |mut context| {
+        label.set_text(context.gui(), "Pressed Default Button");
+    });
     gui.set_default_button(Some(default_button));
     // A split button runs its command, and its arrow lists variations of it, each a command too.
     let command = |gui: &mut Gui, name: &'static str, shortcut: Option<Shortcut>| {
@@ -80,43 +78,32 @@ fn build_gui(gui: &mut Gui) -> NodeId {
         let command = Command::builder(name).role(role).build(gui, move |mut context| {
             label.set_text(context.gui(), &format!("Ran {name}"));
         });
-        Button::command_builder(command)
-            .modify_style(|style| style.grow = true)
-            .build(gui)
-            .into()
+        Button::command_builder(command).grow().build(gui).into()
     })
     .collect();
     // The theme spaces the layout, by what each space separates.
-    Gui::node_builder()
-        .modify_style(|style| style.direction = Direction::Column)
-        .metric_style(
-            MetricStyle::new()
-                .gap(MetricRole::SPACING_SECTION)
-                .padding(MetricRole::WINDOW_PADDING),
-        )
+    Gui::column()
+        .gap(MetricRole::SPACING_SECTION)
+        .padding(MetricRole::WINDOW_PADDING)
         .child(label)
         // A row of buttons that share its width equally, because each one grows.
         .child(
-            Gui::node_builder()
-                .metric_style(MetricStyle::new().gap(MetricRole::SPACING_RELATED))
-                .child(
-                    Button::builder("Normal Button")
-                        .modify_style(|style| style.grow = true)
-                        .build(gui, move |mut context| {
-                            label.set_text(context.gui(), "Pressed Normal Button");
-                        }),
-                )
+            Gui::row()
+                .gap(MetricRole::SPACING_RELATED)
+                .child(Button::builder("Normal Button").grow().build(gui, move |mut context| {
+                    label.set_text(context.gui(), "Pressed Normal Button");
+                }))
                 .children(role_buttons)
                 .build(gui),
         )
         // The default button, a disabled button, whose label is dimmed, and the split button.
         .child(
-            Gui::node_builder()
-                .metric_style(MetricStyle::new().gap(MetricRole::SPACING_RELATED))
+            Gui::row()
+                .gap(MetricRole::SPACING_RELATED)
                 .child(default_button)
                 .child(
                     Button::builder("Disabled Button")
-                        .modify_style(|style| style.grow = true)
+                        .grow()
                         .enabled(false)
                         .build(gui, |_| {}),
                 )
@@ -126,15 +113,14 @@ fn build_gui(gui: &mut Gui) -> NodeId {
         // Single-line text fields, a spin box and a multi-line text field. A text field's handler gets the new text on
         // every change; a spin box's gets each value the user commits.
         .child(
-            Gui::node_builder()
-                .modify_style(|style| style.cross_align = Align::Start)
-                .metric_style(MetricStyle::new().gap(MetricRole::SPACING_UNRELATED))
+            Gui::row()
+                .cross_align(Align::Start)
+                .gap(MetricRole::SPACING_UNRELATED)
                 // A single-line text field above a password field, which shows a mask for each character and whose
                 // text can't be copied.
                 .child(
-                    Gui::node_builder()
-                        .modify_style(|style| style.direction = Direction::Column)
-                        .metric_style(MetricStyle::new().gap(MetricRole::SPACING_RELATED))
+                    Gui::column()
+                        .gap(MetricRole::SPACING_RELATED)
                         .child(
                             TextField::builder("Text field")
                                 .text("Edit me")
@@ -163,7 +149,7 @@ fn build_gui(gui: &mut Gui) -> NodeId {
                 .child(
                     TextField::builder("Multi-line text field")
                         .multi_line(3)
-                        .modify_style(|style| style.grow = true)
+                        .grow()
                         .text("Several lines\nof text")
                         .build(gui, |_, _| {}),
                 )
@@ -171,9 +157,9 @@ fn build_gui(gui: &mut Gui) -> NodeId {
         )
         // Each option comes with its label, so the app's own type doesn't need to be displayable.
         .child(
-            Gui::node_builder()
-                .modify_style(|style| style.cross_align = Align::Center)
-                .metric_style(MetricStyle::new().gap(MetricRole::SPACING_UNRELATED))
+            Gui::row()
+                .cross_align(Align::Center)
+                .gap(MetricRole::SPACING_UNRELATED)
                 .child(
                     DropdownButton::builder(
                         "Number",
@@ -188,9 +174,9 @@ fn build_gui(gui: &mut Gui) -> NodeId {
                 )
                 // Any node can be disabled, with everything inside it: here, a text field and a slider together.
                 .child(
-                    Gui::node_builder()
-                        .modify_style(|style| style.cross_align = Align::Center)
-                        .metric_style(MetricStyle::new().gap(MetricRole::SPACING_RELATED))
+                    Gui::row()
+                        .cross_align(Align::Center)
+                        .gap(MetricRole::SPACING_RELATED)
                         .enabled(false)
                         .child(
                             TextField::builder("Disabled field")
@@ -201,7 +187,7 @@ fn build_gui(gui: &mut Gui) -> NodeId {
                             Slider::builder("Disabled slider", 0.0..=1.0)
                                 .value(0.5)
                                 // In grid units: 30 units are 120 pixels in the built-in themes.
-                                .modify_style(|style| style.min_size.width = 30)
+                                .min_width(30)
                                 .build(gui, |_, _| {}),
                         )
                         .build(gui),
@@ -211,9 +197,9 @@ fn build_gui(gui: &mut Gui) -> NodeId {
         // Segmented controls: joined buttons, in a row or a column. With single selection, one segment is selected,
         // like radio buttons; with multiple selection, each is on or off on its own.
         .child(
-            Gui::node_builder()
-                .modify_style(|style| style.cross_align = Align::Start)
-                .metric_style(MetricStyle::new().gap(MetricRole::SPACING_UNRELATED))
+            Gui::row()
+                .cross_align(Align::Start)
+                .gap(MetricRole::SPACING_UNRELATED)
                 .child(
                     SegmentedControl::builder("Alignment", [(1, "Left"), (2, "Center"), (3, "Right")]).build(
                         gui,
@@ -243,7 +229,7 @@ fn build_gui(gui: &mut Gui) -> NodeId {
                         .vertical(true)
                         .value(0.25)
                         // Style lengths are in the theme's grid units: 24 units are 96 pixels in the built-in themes.
-                        .modify_style(|style| style.min_size.height = 24)
+                        .min_height(24)
                         .build(gui, move |mut context, value| {
                             label.set_text(context.gui(), &format!("Moved Level {value}"));
                         }),
@@ -254,12 +240,9 @@ fn build_gui(gui: &mut Gui) -> NodeId {
         // A tab bar always comes with its panel, which holds the content. Here all four tabs share it, and the handler
         // is told which tab is selected; the `settings` example gives each tab its own page instead.
         .child({
-            let content = Gui::node_builder()
-                .metric_style(
-                    MetricStyle::new()
-                        .gap(MetricRole::SPACING_RELATED)
-                        .padding(MetricRole::PANEL_PADDING),
-                )
+            let content = Gui::row()
+                .gap(MetricRole::SPACING_RELATED)
+                .padding(MetricRole::PANEL_PADDING)
                 .child(
                     Button::checkbox_builder("Checkbox").build(gui, move |mut context, toggled| {
                         label.set_text(
@@ -270,7 +253,7 @@ fn build_gui(gui: &mut Gui) -> NodeId {
                 )
                 .child(
                     Slider::builder("Slider", 0.0..=1.0)
-                        .modify_style(|style| style.grow = true)
+                        .grow()
                         .build(gui, move |mut context, value| {
                             let gui = context.gui();
                             label.set_text(gui, &format!("Moved Slider {}", value));

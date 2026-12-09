@@ -89,7 +89,7 @@ fn a_command_disabled_after_it_was_queued_doesnt_run() {
 fn shortcuts_dont_run_commands_under_a_modal_popup() {
     let mut gui = test_gui();
     let (_, runs) = save_command(&mut gui);
-    let popup = Gui::node_builder().build(&mut gui);
+    let popup = NodeBuilder::new().build(&mut gui);
     gui.layout();
     gui.add_popup(popup, PopupAnchor::Pointer, true);
     send(&mut gui, key(Modifiers::COMMAND, Key::S));

@@ -50,7 +50,7 @@ impl ScrollArea {
     /// A builder for a scroll area without scrollbars yet: add one or both.
     pub fn builder() -> ScrollAreaBuilder {
         ScrollAreaBuilder {
-            node: Gui::node_builder(),
+            node: NodeBuilder::new(),
             horizontal: false,
             vertical: false,
             for_list: false,
@@ -370,7 +370,7 @@ impl ScrollAreaBuilder {
         let content = self.node.take_children();
         let scroll = Rc::new(ScrollState::default());
         let (horizontal, vertical) = (self.horizontal, self.vertical);
-        let area: NodeId = Gui::node_builder()
+        let area: NodeId = NodeBuilder::new()
             .modify_style(|style| {
                 style.direction = Direction::Column;
                 style.overflow.x = horizontal;
@@ -398,7 +398,6 @@ impl ScrollAreaBuilder {
                 style.direction = direction;
                 style.main_align = Align::default();
                 style.cross_align = Align::default();
-                style.gap = 0;
             })
             .child(first)
             .child(second)
@@ -407,16 +406,16 @@ impl ScrollAreaBuilder {
         let frame = match (horizontal, vertical) {
             (true, true) => {
                 let vertical = scrollbar(gui, true);
-                let content = line(Gui::node_builder(), Direction::Row, area, vertical)
-                    .modify_style(|style| style.grow = true)
+                let content = line(NodeBuilder::new(), Direction::Row, area, vertical)
+                    .grow()
                     .build(gui);
                 // An empty square below the vertical scrollbar, so the horizontal one ends where the content does.
-                let corner = Gui::node_builder()
+                let corner = NodeBuilder::new()
                     .metric_style(MetricStyle::square(MetricRole::CONTROL_HEIGHT))
                     .build(gui);
                 let horizontal = scrollbar(gui, false);
                 gui.modify_style(horizontal, |style| style.grow = true);
-                let bottom = line(Gui::node_builder(), Direction::Row, horizontal, corner).build(gui);
+                let bottom = line(NodeBuilder::new(), Direction::Row, horizontal, corner).build(gui);
                 line(frame, Direction::Column, content, bottom)
             }
             (true, false) => {

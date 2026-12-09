@@ -14,7 +14,7 @@ impl ProgressBar {
     /// no text of its own, so `name` is what assistive technology reads for it, such as the name of the task.
     pub fn builder(name: &str) -> ProgressBarBuilder {
         ProgressBarBuilder {
-            node: Gui::node_builder()
+            node: NodeBuilder::new()
                 .metric_style(MetricStyle::square(MetricRole::CONTROL_HEIGHT))
                 .name(name),
             value: 0.0,
@@ -80,7 +80,7 @@ impl WidgetId<ProgressBar> {
 /// // In a row, next to a label.
 /// ProgressBar::builder("Download")
 ///     .value(0.25)
-///     .modify_style(|style| style.grow = true)
+///     .grow()
 ///     .build(gui)
 /// # }
 /// ```

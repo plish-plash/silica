@@ -1,9 +1,13 @@
 use crate::*;
 
-/// What every builder shares: the style of the node it creates and the node's place in the tree.
+/// What every builder shares: the node's place in its parent's layout, its state, and its place in the tree.
 ///
 /// Each builder is created by its widget's `builder` function, such as [`Button::builder`] or [`Label::builder`], and
-/// a plain container's by [`Gui::node_builder`]. Builders that hold children implement [`ContainerBuilder`] too.
+/// a plain container's by [`Gui::column`], [`Gui::row`], [`Gui::grid`] or [`Gui::stack`]. Builders that hold children
+/// implement [`ContainerBuilder`] too.
+///
+/// A widget's look and its insides are the widget's own, so a builder only says how the node sits in its parent:
+/// whether it grows, how it is aligned, and limits on its size. Sizes are in the theme's grid units ([`Theme::grid`]).
 ///
 /// A builder for your own widget wraps a [`NodeBuilder`], returns it from [`node_builder`](Self::node_builder), and
 /// creates its node with [`NodeBuilder::build_widget`]. The `custom_widget` example of `silica-winit` shows how.
@@ -11,24 +15,52 @@ pub trait Builder: Sized {
     /// The node builder this builder creates its node with. The other methods change it.
     fn node_builder(&mut self) -> &mut NodeBuilder;
 
-    /// Replaces the whole style. Prefer [`modify_style`](Self::modify_style), which keeps what the builder set, such
-    /// as a button's alignment.
-    fn style(mut self, style: Style) -> Self {
-        self.node_builder().style = style;
+    /// Makes the node take a share of its parent's free space along the parent's main axis, as [`Style::grow`].
+    fn grow(mut self) -> Self {
+        self.node_builder().style.grow = true;
         self
     }
-    /// Changes the style in place.
-    fn modify_style<F>(mut self, f: F) -> Self
-    where
-        F: FnOnce(&mut Style),
-    {
-        f(&mut self.node_builder().style);
+    /// Places the node on its parent's cross axis with `align`, instead of the parent's cross alignment, as
+    /// [`Style::align_self`].
+    fn align_self(mut self, align: Align) -> Self {
+        self.node_builder().style.align_self = Some(align);
         self
     }
-    /// Sets which style lengths come from the theme's metrics, replacing any the builder set, such as a button's
-    /// minimum size. See [`MetricStyle`].
-    fn metric_style(mut self, metric_style: MetricStyle) -> Self {
-        self.node_builder().metric_style = metric_style;
+    /// Makes the node's content box at least `size`, in grid units. A widget is never smaller than the theme's minimum
+    /// for it, whatever this says (see [`MetricStyle`]).
+    fn min_size(mut self, size: Size) -> Self {
+        self.node_builder().style.min_size = size;
+        self
+    }
+    /// Makes the node's content box at least `width` grid units wide. See [`min_size`](Self::min_size).
+    fn min_width(mut self, width: i32) -> Self {
+        self.node_builder().style.min_size.width = width;
+        self
+    }
+    /// Makes the node's content box at least `height` grid units high. See [`min_size`](Self::min_size).
+    fn min_height(mut self, height: i32) -> Self {
+        self.node_builder().style.min_size.height = height;
+        self
+    }
+    /// Makes the node's content box at most `size`, in grid units, as [`Style::max_size`].
+    fn max_size(mut self, size: Size) -> Self {
+        self.node_builder().style.max_size = SizeLimit::new(Limit::Max(size.width), Limit::Max(size.height));
+        self
+    }
+    /// Makes the node's content box at most `width` grid units wide. See [`max_size`](Self::max_size).
+    fn max_width(mut self, width: i32) -> Self {
+        self.node_builder().style.max_size.width = Limit::Max(width);
+        self
+    }
+    /// Makes the node's content box at most `height` grid units high. See [`max_size`](Self::max_size).
+    fn max_height(mut self, height: i32) -> Self {
+        self.node_builder().style.max_size.height = Limit::Max(height);
+        self
+    }
+    /// Sets whether the node starts shown, and whether it takes up space when it isn't. Change it later with
+    /// [`Gui::set_visibility`].
+    fn visibility(mut self, visibility: Visibility) -> Self {
+        self.node_builder().style.visibility = visibility;
         self
     }
     /// Sets whether the node starts enabled: a disabled control ignores input and is drawn disabled, and a disabled
@@ -55,6 +87,23 @@ pub trait Builder: Sized {
     }
 }
 
+/// Style changes for built-in widgets' builders of other widgets, such as a button's label, which may need more than
+/// [`Builder`]'s placement.
+pub(crate) trait StyleBuilder: Builder {
+    /// Changes the style in place.
+    fn modify_style(mut self, f: impl FnOnce(&mut Style)) -> Self {
+        f(&mut self.node_builder().style);
+        self
+    }
+    /// Sets which of the node's lengths come from the theme's metrics, replacing any the builder set.
+    fn metric_style(mut self, metric_style: MetricStyle) -> Self {
+        self.node_builder().metric_style = metric_style;
+        self
+    }
+}
+
+impl<B: Builder> StyleBuilder for B {}
+
 /// A [`Builder`] whose node holds children: a container, or a widget with content, such as a button.
 pub trait ContainerBuilder: Builder {
     /// Adds a child, after any added before. The child must be detached.
@@ -69,17 +118,22 @@ pub trait ContainerBuilder: Builder {
     }
 }
 
-/// Builds a container node, or the node of a custom widget. Create one with [`Gui::node_builder`].
+/// Builds the node of a custom widget, with any [`Style`] and [`MetricStyle`].
+///
+/// Apps build containers with [`Gui::column`], [`Gui::row`], [`Gui::grid`] and [`Gui::stack`] instead, which space
+/// them with the theme's metrics. A node builder is for the insides of a widget, which may need any style:
 ///
 /// ```no_run
 /// # use silica_gui::*;
-/// # fn example(gui: &mut Gui, a: NodeId, b: NodeId) -> NodeId {
-/// Gui::node_builder()
-///     .modify_style(|style| style.direction = Direction::Column)
-///     .metric_style(MetricStyle::new().gap(MetricRole::SPACING_RELATED))
-///     .child(a)
-///     .child(b)
-///     .build(gui)
+/// # struct Gauge;
+/// # impl Widget for Gauge {
+/// #     fn draw(&mut self, _: &mut DrawContext) {}
+/// # }
+/// # fn example(gui: &mut Gui) -> WidgetId<Gauge> {
+/// NodeBuilder::new()
+///     .modify_style(|style| style.layout = Layout::Stack)
+///     .metric_style(MetricStyle::square(MetricRole::CONTROL_HEIGHT))
+///     .build_widget(gui, Gauge)
 /// # }
 /// ```
 #[must_use]
@@ -97,7 +151,7 @@ pub struct NodeBuilder {
 
 impl NodeBuilder {
     /// A builder with the default style and no children.
-    pub(crate) fn new() -> Self {
+    pub fn new() -> Self {
         NodeBuilder {
             style: Style::default(),
             metric_style: MetricStyle::default(),
@@ -109,6 +163,21 @@ impl NodeBuilder {
             parent: None,
             children: Vec::new(),
         }
+    }
+    /// Replaces the whole style.
+    pub fn style(mut self, style: Style) -> Self {
+        self.style = style;
+        self
+    }
+    /// Changes the style in place.
+    pub fn modify_style(mut self, f: impl FnOnce(&mut Style)) -> Self {
+        f(&mut self.style);
+        self
+    }
+    /// Sets which of the node's lengths come from the theme's metrics. See [`MetricStyle`].
+    pub fn metric_style(mut self, metric_style: MetricStyle) -> Self {
+        self.metric_style = metric_style;
+        self
     }
     /// Draws the node with `surface`, such as a panel. See [`Gui::set_surface`].
     pub fn surface(mut self, surface: SurfaceRole) -> Self {
@@ -182,9 +251,114 @@ impl NodeBuilder {
     }
 }
 
+impl Default for NodeBuilder {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Builder for NodeBuilder {
     fn node_builder(&mut self) -> &mut NodeBuilder {
         self
     }
 }
 impl ContainerBuilder for NodeBuilder {}
+
+/// Builds a container that lays out its children in a column, a row, a grid or a stack. Create one with
+/// [`Gui::column`], [`Gui::row`], [`Gui::grid`] or [`Gui::stack`].
+///
+/// The space between and around the children comes from the theme's metrics, named by what the space separates, so
+/// app layouts follow the theme:
+///
+/// ```no_run
+/// # use silica_gui::*;
+/// # fn example(gui: &mut Gui, a: NodeId, b: NodeId) -> NodeId {
+/// Gui::column()
+///     .gap(MetricRole::SPACING_SECTION)
+///     .padding(MetricRole::WINDOW_PADDING)
+///     .children([a, b])
+///     .build(gui)
+/// # }
+/// ```
+#[must_use]
+pub struct LayoutBuilder {
+    node: NodeBuilder,
+}
+
+impl LayoutBuilder {
+    fn new(layout: Layout, direction: Direction) -> Self {
+        LayoutBuilder {
+            node: NodeBuilder::new().modify_style(|style| {
+                style.layout = layout;
+                style.direction = direction;
+            }),
+        }
+    }
+    /// How the children are placed along the main axis, as [`Style::main_align`]. See [`Layout`].
+    pub fn main_align(mut self, align: Align) -> Self {
+        self.node.style.main_align = align;
+        self
+    }
+    /// How the children are placed across the main axis, as [`Style::cross_align`]. A child can override it with
+    /// [`Builder::align_self`]. See [`Layout`].
+    pub fn cross_align(mut self, align: Align) -> Self {
+        self.node.style.cross_align = align;
+        self
+    }
+    /// Separates the children by the metric `role`, such as [`MetricRole::SPACING_RELATED`]. Without it, they touch.
+    pub fn gap(mut self, role: MetricRole) -> Self {
+        self.node.metric_style.gap = Some(role);
+        self
+    }
+    /// Insets the children from the container's edges by the metric `role`, such as [`MetricRole::WINDOW_PADDING`].
+    pub fn padding(mut self, role: MetricRole) -> Self {
+        self.node.metric_style.padding = Some(role);
+        self
+    }
+    /// Draws the container with `surface`, such as a panel. See [`Gui::set_surface`].
+    pub fn surface(mut self, surface: SurfaceRole) -> Self {
+        self.node = self.node.surface(surface);
+        self
+    }
+    /// Gives the container a name, which assistive technology reads for it, such as a group's. See [`Gui::set_name`].
+    pub fn name(mut self, name: &str) -> Self {
+        self.node = self.node.name(name);
+        self
+    }
+    /// Creates the container node.
+    ///
+    /// # Panics
+    ///
+    /// Panics if a child already has a parent.
+    pub fn build(self, gui: &mut Gui) -> NodeId {
+        self.node.build(gui)
+    }
+}
+
+impl Builder for LayoutBuilder {
+    fn node_builder(&mut self) -> &mut NodeBuilder {
+        &mut self.node
+    }
+}
+impl ContainerBuilder for LayoutBuilder {}
+
+impl Gui {
+    /// A container that lays out its children top to bottom. See [`LayoutBuilder`].
+    pub fn column() -> LayoutBuilder {
+        LayoutBuilder::new(Layout::Box, Direction::Column)
+    }
+    /// A container that lays out its children left to right. See [`LayoutBuilder`].
+    pub fn row() -> LayoutBuilder {
+        LayoutBuilder::new(Layout::Box, Direction::Row)
+    }
+    /// A container that lays out its children in a grid of `columns`, filling each row left to right. See
+    /// [`LayoutBuilder`] and [`Layout::Grid`].
+    pub fn grid(columns: Columns) -> LayoutBuilder {
+        LayoutBuilder::new(Layout::Grid(columns), Direction::Row)
+    }
+    /// A container that lays out its children over each other, each in the whole content box, the last on top. See
+    /// [`LayoutBuilder`] and [`Layout::Stack`].
+    pub fn stack() -> LayoutBuilder {
+        LayoutBuilder::new(Layout::Stack, Direction::Row)
+    }
+}

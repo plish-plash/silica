@@ -44,13 +44,9 @@ fn build_gui(gui: &mut Gui) -> NodeId {
     // The builder returns a container holding the scroll area and its scrollbar. It is the root, so it fills the
     // window.
     // The scroll area's frame is a panel, so its content is spaced like a panel's.
-    let content = Gui::node_builder()
-        .modify_style(|style| style.direction = Direction::Column)
-        .metric_style(
-            MetricStyle::new()
-                .gap(MetricRole::SPACING_UNRELATED)
-                .padding(MetricRole::PANEL_PADDING),
-        )
+    let content = Gui::column()
+        .gap(MetricRole::SPACING_UNRELATED)
+        .padding(MetricRole::PANEL_PADDING)
         .child(scripts)
         .child(label)
         .build(gui);

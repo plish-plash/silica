@@ -38,7 +38,7 @@ Code that builds the UI says what things *are*, never what they look like. Color
 ### 2. Themes own appearance; apps extend themes
 No theme can predict every role an application needs. Instead of letting apps bypass the theme, silica lets apps **extend** it: an app ships a small theme extension that defines its own roles (`status.warning`, `chess.square.dark`), with values for each kind of base theme. UI code still uses roles only, and the app still controls its own appearance.
 
-Theme metrics (minimum sizes, padding, font sizes) also live in the theme. Widgets contain no appearance constants, and app layouts are spaced with metric roles named by what each space separates (`spacing.related`, `window.padding`), or in the theme's grid units, never in pixels.
+Theme metrics (minimum sizes, padding, font sizes) also live in the theme. Widgets contain no appearance constants, and app layouts are spaced with metric roles named by what each space separates (`spacing.related`, `window.padding`), never in pixels, and size what they need to in the theme's grid units.
 
 ### 3. Catch mistakes early
 A mistake should be caught at the earliest possible point, in this order of preference:
@@ -161,7 +161,7 @@ Borders carry meaning, so they come only from **surfaces** and **separators**. N
 - **Each control as a whole stands out:** its border or its background meets 3:1 against what is around it (WCAG 1.4.11), though not necessarily both. Depth alone, in particular, doesn't have to.
 
 ### Metrics
-- Every metric (padding, gaps, control sizes, bevel widths, line heights) is a multiple of a theme's **base grid unit**, so spacing stays consistent. The built-in themes use **4** logical pixels. Lengths in layout styles are in grid units, so app layouts keep to the grid too.
+- Every metric (padding, gaps, control sizes, bevel widths, line heights) is a multiple of a theme's **base grid unit**, so spacing stays consistent. The built-in themes use **4** logical pixels. Sizes in layout styles are in grid units, so app layouts keep to the grid too.
 - Apps space their layouts with **spacing roles**, named by what a space separates: `spacing.related` between controls that belong together (8 in the built-in themes), `spacing.unrelated` between separate controls such as the rows of a form (12), `spacing.section` between sections of a window (16), and `window.padding` and `panel.padding` around a window's or a panel's content (16).
 - Controls that can sit in a row (buttons, text fields, dropdowns, spin boxes) share one **standard control height**, so they line up. The built-in themes use **28** (a 20-pixel line of body text with 4 pixels above and below).
 

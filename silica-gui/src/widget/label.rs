@@ -20,7 +20,7 @@ pub struct LabelBuilder<'a> {
 impl<'a> LabelBuilder<'a> {
     fn new(text: &'a str) -> Self {
         LabelBuilder {
-            node: Gui::node_builder(),
+            node: NodeBuilder::new(),
             text,
             font: FontRole::BODY,
             color: None,

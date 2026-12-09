@@ -94,14 +94,10 @@ fn minutes_text(minutes: u32) -> String {
 }
 
 /// A page of sections, stacked vertically, inset from the tab view's panel.
-fn page(sections: impl IntoIterator<Item = NodeId>) -> NodeBuilder {
-    Gui::node_builder()
-        .modify_style(|style| style.direction = Direction::Column)
-        .metric_style(
-            MetricStyle::new()
-                .gap(MetricRole::SPACING_UNRELATED)
-                .padding(MetricRole::PANEL_PADDING),
-        )
+fn page(sections: impl IntoIterator<Item = NodeId>) -> LayoutBuilder {
+    Gui::column()
+        .gap(MetricRole::SPACING_UNRELATED)
+        .padding(MetricRole::PANEL_PADDING)
         .children(sections)
 }
 
@@ -149,7 +145,7 @@ fn build_gui(gui: &mut Gui) -> NodeId {
         .step(1.0)
         .value(initial.autosave_minutes as f64)
         // In the theme's grid units: 50 units are 200 pixels in the built-in themes.
-        .modify_style(|style| style.min_size.width = 50)
+        .min_width(50)
         .build(gui, move |mut context, value| {
             let minutes = value as u32;
             context.app::<Settings>().autosave_minutes = minutes;
@@ -232,12 +228,12 @@ fn build_gui(gui: &mut Gui) -> NodeId {
     let tabs = TabView::builder()
         .page("General", general)
         .page("Appearance", appearance)
-        .modify_style(|style| style.grow = true)
+        .grow()
         .build(gui);
 
     // Dialog buttons, at the end of the row. Saving is a command, so its shortcut, the platform's usual one, works
     // anywhere in the window, and the button that shows it is the default button, which Enter triggers too.
-    let spacer = Gui::node_builder().modify_style(|style| style.grow = true).build(gui);
+    let spacer = Gui::row().grow().build(gui);
     let close = Button::builder("Close").build(gui, |mut context| context.gui().request_exit());
     let save_command = Command::builder("Save")
         .shortcut(Shortcut::new(Modifiers::COMMAND, Key::S))
@@ -250,9 +246,9 @@ fn build_gui(gui: &mut Gui) -> NodeId {
         });
     let save = Button::command_builder(save_command).build(gui);
     gui.set_default_button(Some(save));
-    let buttons = Gui::node_builder()
-        .modify_style(|style| style.cross_align = Align::Center)
-        .metric_style(MetricStyle::new().gap(MetricRole::SPACING_RELATED))
+    let buttons = Gui::row()
+        .cross_align(Align::Center)
+        .gap(MetricRole::SPACING_RELATED)
         .child(status)
         .child(spacer)
         .child(close)
@@ -260,13 +256,9 @@ fn build_gui(gui: &mut Gui) -> NodeId {
         .build(gui);
 
     let title = Label::builder("Preferences").font(FontRole::TITLE).build(gui);
-    Gui::node_builder()
-        .modify_style(|style| style.direction = Direction::Column)
-        .metric_style(
-            MetricStyle::new()
-                .gap(MetricRole::SPACING_SECTION)
-                .padding(MetricRole::WINDOW_PADDING),
-        )
+    Gui::column()
+        .gap(MetricRole::SPACING_SECTION)
+        .padding(MetricRole::WINDOW_PADDING)
         .child(title)
         .child(tabs)
         .child(buttons)

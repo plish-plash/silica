@@ -72,7 +72,7 @@ impl Switch {
     /// reads for it, usually the same as the text next to it.
     pub fn builder(name: &str) -> SwitchBuilder {
         SwitchBuilder {
-            node: Gui::node_builder().name(name),
+            node: NodeBuilder::new().name(name),
             on: false,
         }
     }
@@ -248,10 +248,13 @@ impl SwitchExt for WidgetId<Switch> {
 // technology, and a `Form` shows it as the switch's label. Implementing `Named` tells forms that the switch's node has
 // its name.
 //
-// The builder wraps a `NodeBuilder` (from `Gui::node_builder`) for the node's style and place in the tree, and creates
-// the node with `build_widget`. Implementing `Builder` with `node_builder` gives it `style`, `modify_style`,
-// `metric_style` and `parent`, the same as every built-in builder. A widget with children (content, like the icon of
-// a content button) would implement `ContainerBuilder` too, for `child` and `children`; a switch has none.
+// The builder wraps a `NodeBuilder` (from `NodeBuilder::new`) for the node's style and place in the tree, and creates
+// the node with `build_widget`. A switch's style is the default one; a widget with a style or metrics of its own (a
+// minimum size from the theme, say) would set them here with `NodeBuilder::modify_style` and `metric_style`, out of
+// the app's reach. Implementing `Builder` with `node_builder` gives it the methods that place the node in its parent
+// (`grow`, `align_self`, `min_width`, ...), `enabled`, `tooltip` and `parent`, the same as every built-in builder. A
+// widget with children (content, like the icon of a content button) would implement `ContainerBuilder` too, for `child`
+// and `children`; a switch has none.
 
 /// Builds a [`Switch`]. Create one with [`Switch::builder`].
 #[must_use]
@@ -309,10 +312,7 @@ fn build_gui(gui: &mut Gui) -> NodeId {
         });
     // A form labels each switch with its name.
     let form = Form::builder().row(notifications).row(sounds).build(gui);
-    Gui::node_builder()
-        .metric_style(MetricStyle::new().padding(MetricRole::WINDOW_PADDING))
-        .child(form)
-        .build(gui)
+    Gui::row().padding(MetricRole::WINDOW_PADDING).child(form).build(gui)
 }
 
 fn main() {

@@ -193,7 +193,7 @@ fn handlers_change_the_gui() {
     let button = Button::builder("Go").build(&mut gui, move |mut context| {
         label.set_text(context.gui(), "After");
     });
-    let root = Gui::node_builder().child(label).child(button).build(&mut gui);
+    let root = NodeBuilder::new().child(label).child(button).build(&mut gui);
     gui.set_root(root);
     gui.layout();
     assert!(!gui.needs_layout());
@@ -344,7 +344,7 @@ fn tab_view_switches_pages() {
         .page("Small", small)
         .page("Large", large)
         .build(&mut gui);
-    let root = Gui::node_builder()
+    let root = NodeBuilder::new()
         .modify_style(|style| style.cross_align = Align::Start)
         .child(view)
         .build(&mut gui);
@@ -479,7 +479,7 @@ fn dropdown_selects_an_option() {
             selected.set(Some((context.widget(), value)));
         })
     };
-    let root = Gui::node_builder()
+    let root = NodeBuilder::new()
         .modify_style(|style| style.cross_align = Align::Start)
         .child(dropdown)
         .build(&mut gui);
@@ -503,14 +503,12 @@ fn click_outside_dropdown_menu_closes_it() {
         let clicks = clicks.clone();
         Button::builder("Other").build(&mut gui, move |_| clicks.set(clicks.get() + 1))
     };
-    let root = Gui::node_builder()
-        .modify_style(|style| {
-            style.cross_align = Align::Start;
-            style.gap = 200;
-        })
+    let root = NodeBuilder::new()
+        .modify_style(|style| style.cross_align = Align::Start)
         .child(dropdown)
         .child(button)
         .build(&mut gui);
+    gui.nodes[root].gap = 200;
     gui.set_root(root);
     gui.layout();
     click(&mut gui, dropdown);

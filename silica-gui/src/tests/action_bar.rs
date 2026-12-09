@@ -66,7 +66,7 @@ fn the_selection_action_bar_follows_the_selection() {
 #[test]
 fn an_undecorated_frame_shows_the_app_actions_along_the_top() {
     let mut gui = test_gui();
-    let content = Gui::node_builder().build(&mut gui);
+    let content = NodeBuilder::new().build(&mut gui);
     gui.set_root(content);
     let mut frame = WindowFrame::new(&mut gui, "App");
     // Without app actions, the content is the root.
@@ -92,7 +92,7 @@ fn an_undecorated_frame_shows_the_app_actions_along_the_top() {
 #[test]
 fn a_decorated_frame_shows_the_app_actions_in_its_title_bar() {
     let mut gui = test_gui();
-    let content = Gui::node_builder().build(&mut gui);
+    let content = NodeBuilder::new().build(&mut gui);
     gui.set_root(content);
     let new = command(&mut gui, "New");
     gui.set_app_actions([new]);

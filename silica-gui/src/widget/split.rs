@@ -16,7 +16,7 @@ impl SplitButton {
     /// [`variation`](SplitButtonBuilder::variation) adds them.
     pub fn builder(command: CommandId) -> SplitButtonBuilder {
         SplitButtonBuilder {
-            node: Gui::node_builder(),
+            node: NodeBuilder::new(),
             command,
             variations: Vec::new(),
         }
@@ -87,7 +87,6 @@ impl SplitButtonBuilder {
             .modify_style(|style| {
                 style.direction = Direction::Row;
                 style.cross_align = Align::Stretch;
-                style.gap = 0;
             })
             .build_widget(gui, SplitButton);
         let button = Button::command_builder(self.command)
@@ -97,14 +96,14 @@ impl SplitButtonBuilder {
             })
             .build(gui);
         // The arrow, a square like a dropdown's.
-        let icon = Gui::node_builder()
+        let icon = NodeBuilder::new()
             .metric_style(MetricStyle::square(MetricRole::CONTROL_HEIGHT))
             .build_widget(gui, ThemeIcon(VisualRole::ARROW_DOWN));
         let show = EventFn::new(move |mut context: EventContext<SplitArrow>, ()| {
             let arrow = context.widget();
             arrow.show_menu(context.gui(), split);
         });
-        let arrow = Gui::node_builder()
+        let arrow = NodeBuilder::new()
             .style(Button::style())
             .name(&format!("More options for {name}"))
             .child(icon)

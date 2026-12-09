@@ -9,7 +9,7 @@ use super::*;
 
 /// A column of `children` at their measured sizes, as the root. Laid out.
 fn column(gui: &mut Gui, children: &[NodeId]) -> NodeId {
-    let root = Gui::node_builder()
+    let root = NodeBuilder::new()
         .modify_style(|style| {
             style.direction = Direction::Column;
             style.cross_align = Align::Start;
@@ -330,7 +330,7 @@ fn focus_order_follows_reversed_directions() {
     // panel's top border. The tabs come first visually, so they come first for Tab too.
     let mut gui = test_gui();
     let (inside, _) = counting_button(&mut gui, "Inside");
-    let content = Gui::node_builder().child(inside).build(&mut gui);
+    let content = NodeBuilder::new().child(inside).build(&mut gui);
     let tabs = TabView::event_builder(content)
         .tabs(["One", "Two"])
         .build(&mut gui, |_, _| {});

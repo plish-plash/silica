@@ -15,9 +15,10 @@
 //!   widget also by a typed [`WidgetId<T>`]. Apps never hold references to widgets; they change them through methods on
 //!   `WidgetId<T>` that take `&mut Gui`.
 //! - **Builders.** Trees are built bottom-up with builders, which each widget type creates (`Button::builder(label)`,
-//!   `Label::builder(text)`, ...), and [`Gui::node_builder`] for plain containers. A builder's `build` creates the node
-//!   and returns its id, so it can be passed to a parent's `child`. The methods every builder shares, such as
-//!   `modify_style` and `parent`, come from the [`Builder`] and [`ContainerBuilder`] traits.
+//!   `Label::builder(text)`, ...), and [`Gui::column`], [`Gui::row`], [`Gui::grid`] and [`Gui::stack`] for plain
+//!   containers. A builder's `build` creates the node and returns its id, so it can be passed to a parent's `child`.
+//!   The methods every builder shares, such as `grow` and `parent`, come from the [`Builder`] and [`ContainerBuilder`]
+//!   traits.
 //! - **Layout** is constraint-based, with no absolute positioning: see `silica_layout` for [`Style`] and [`Layout`].
 //!   The whole tree is laid out again before rendering whenever something changed.
 //! - **Input.** [`Gui::handle_input`] routes an event to the widgets, topmost first. Each returns an [`InputAction`].
@@ -49,7 +50,7 @@
 //!     // Enter presses it, and the theme draws it as the default button.
 //!     gui.set_default_button(Some(save));
 //!     // The theme spaces the layout, by what each space separates.
-//!     Gui::node_builder()
+//!     NodeBuilder::new()
 //!         .modify_style(|style| style.direction = Direction::Column)
 //!         .metric_style(
 //!             MetricStyle::new()
@@ -256,9 +257,10 @@ pub type Node = silica_layout::Node<NodeId, Box<dyn Widget>>;
 ///
 /// # Building the tree
 ///
-/// Create nodes with builders: each widget's (such as [`Label::builder`]), [`Gui::node_builder`] for containers, and
-/// [`NodeBuilder::build_widget`] for custom widgets. New nodes are detached: they belong to no parent until [`add_child`](Self::add_child) (or a builder's `child` or
-/// `parent`) attaches them. Make the top node the root with [`set_root`](Self::set_root).
+/// Create nodes with builders: each widget's (such as [`Label::builder`]), [`Gui::column`] and the like for containers,
+/// and [`NodeBuilder::build_widget`] for custom widgets. New nodes are detached: they belong to no parent until
+/// [`add_child`](Self::add_child) (or a builder's `child` or `parent`) attaches them. Make the top node the root with
+/// [`set_root`](Self::set_root).
 ///
 /// A node removed with [`remove_child`](Self::remove_child) is detached, not destroyed, and may be attached again later
 /// (to swap the content of a tab, for example). [`delete`](Self::delete) destroys a node and its whole subtree.

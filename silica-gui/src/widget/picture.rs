@@ -17,7 +17,7 @@ impl Icon {
     /// A builder for an icon showing `role`.
     pub fn builder(role: IconRole) -> IconBuilder {
         IconBuilder {
-            node: Gui::node_builder().metric_style(MetricStyle::square(MetricRole::ICON_SIZE)),
+            node: NodeBuilder::new().metric_style(MetricStyle::square(MetricRole::ICON_SIZE)),
             role,
         }
     }
@@ -83,7 +83,7 @@ impl Picture {
     /// picture shows, as far as it matters to the user.
     pub fn builder(image: Image, alt_text: &str) -> PictureBuilder {
         PictureBuilder {
-            node: Gui::node_builder().name(alt_text),
+            node: NodeBuilder::new().name(alt_text),
             image,
             decorative: false,
         }
@@ -92,7 +92,7 @@ impl Picture {
     /// nothing a user of one would miss.
     pub fn decorative_builder(image: Image) -> PictureBuilder {
         PictureBuilder {
-            node: Gui::node_builder(),
+            node: NodeBuilder::new(),
             image,
             decorative: true,
         }

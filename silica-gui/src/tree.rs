@@ -62,11 +62,6 @@ impl Gui {
     pub(crate) fn create_widget<W: Widget>(&mut self, style: Style, widget: W) -> WidgetId<W> {
         WidgetId(self.nodes.insert(Node::new(style, Some(Box::new(widget)))), PhantomData)
     }
-    /// A builder for a container node, or for the node of a custom widget, with the default style and no children.
-    /// See [`NodeBuilder`].
-    pub fn node_builder() -> NodeBuilder {
-        NodeBuilder::new()
-    }
     /// Creates a detached container node. Builders use this.
     #[must_use]
     pub(crate) fn create_node(&mut self, style: Style) -> NodeId {
@@ -242,11 +237,18 @@ impl Gui {
         };
         self.needs_layout = true;
     }
-    /// Replaces the style of `node`, and requests layout. Does nothing if the node has been deleted.
-    pub fn set_style(&mut self, node: impl Into<NodeId>, style: Style) {
-        self.modify_style(node, |s| *s = style);
+    /// Whether `node` is shown, and whether it takes up space when it isn't. `None` if it has been deleted.
+    pub fn visibility(&self, node: impl Into<NodeId>) -> Option<Visibility> {
+        self.nodes.get(node.into()).map(|node| node.style.visibility)
+    }
+    /// Shows or hides `node` and everything inside it, and requests layout. Does nothing if the node has been deleted.
+    pub fn set_visibility(&mut self, node: impl Into<NodeId>, visibility: Visibility) {
+        self.modify_style(node, |style| style.visibility = visibility);
     }
     /// Changes the style of `node` in place, and requests layout. Does nothing if the node has been deleted.
+    ///
+    /// This is for a widget's own nodes, which its builder created. Apps place nodes with their builders' [`Builder`]
+    /// methods, and show and hide them with [`set_visibility`](Self::set_visibility).
     pub fn modify_style<F>(&mut self, node: impl Into<NodeId>, f: F)
     where
         F: FnOnce(&mut Style),

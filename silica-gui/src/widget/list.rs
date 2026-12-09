@@ -244,7 +244,7 @@ fn make_row<T>(
     let content = build_row(gui, item);
     // A row's content is centered vertically, and a grid cell's in both directions.
     let grid = state.borrow().layout == ListLayout::Grid;
-    Gui::node_builder()
+    NodeBuilder::new()
         .modify_style(|style| {
             style.cross_align = Align::Center;
             if grid {
@@ -852,7 +852,7 @@ impl Widget for ListContent {
 ///     Label::builder(fruit).build(gui).into()
 /// })
 /// .items(["Apple", "Banana", "Cherry"].map(String::from))
-/// .modify_style(|style| style.grow = true)
+/// .grow()
 /// .build(gui, |_context, index| println!("Selected item {index}"))
 /// # }
 /// ```
@@ -870,7 +870,7 @@ pub struct ListViewBuilder<T, M> {
 impl<T: 'static, M: 'static> ListViewBuilder<T, M> {
     fn new(name: &str, build_row: BuildRow<T>) -> Self {
         ListViewBuilder {
-            node: Gui::node_builder(),
+            node: NodeBuilder::new(),
             name: name.to_string(),
             build_row,
             items: Vec::new(),
@@ -930,7 +930,7 @@ impl<T: 'static, M: 'static> ListViewBuilder<T, M> {
             draggable: false,
         }));
         let placeholder = EventFn::new(|_, _| {});
-        let content: NodeId = Gui::node_builder()
+        let content: NodeId = NodeBuilder::new()
             .modify_style(|style| match layout {
                 ListLayout::Rows => style.direction = Direction::Column,
                 ListLayout::Grid => style.layout = Layout::Grid(Columns::Fill),
@@ -954,7 +954,7 @@ impl<T: 'static, M: 'static> ListViewBuilder<T, M> {
         let (frame, scroll) = ScrollArea::builder()
             .for_list()
             .vertical_scroll()
-            .modify_style(|style| style.grow = true)
+            .grow()
             .child(content)
             .build_parts(gui);
         gui.set_drop_target(frame, drop_target);

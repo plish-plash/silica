@@ -37,7 +37,7 @@ fn act(gui: &mut Gui, request: ActionRequest) {
 }
 
 fn column(gui: &mut Gui, children: &[NodeId]) -> NodeId {
-    let root = Gui::node_builder()
+    let root = NodeBuilder::new()
         .modify_style(|style| {
             style.direction = Direction::Column;
             style.cross_align = Align::Start;

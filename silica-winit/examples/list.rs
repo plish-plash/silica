@@ -46,7 +46,7 @@ fn build_gui(gui: &mut Gui) -> NodeId {
     // puts it in a row that draws the selection.
     let rows = ListView::multiple_builder("Planets", |gui, name: &String| Label::builder(name).build(gui).into())
         .items(PLANETS.map(String::from))
-        .modify_style(|style| style.grow = true)
+        .grow()
         .on_activated(move |mut context, index| {
             let list = context.widget();
             let gui = context.gui();
@@ -63,7 +63,7 @@ fn build_gui(gui: &mut Gui) -> NodeId {
     })
     .items(PLANETS.map(String::from))
     .layout(ListLayout::Grid)
-    .modify_style(|style| style.grow = true)
+    .grow()
     .build(gui, move |mut context, index| {
         let list = context.widget();
         let gui = context.gui();
@@ -134,15 +134,11 @@ fn build_gui(gui: &mut Gui) -> NodeId {
     let panes = Splitter::builder("Notes", lists, notes)
         .vertical(true)
         .position(280)
-        .modify_style(|style| style.grow = true)
+        .grow()
         .build(gui);
-    Gui::node_builder()
-        .modify_style(|style| style.direction = Direction::Column)
-        .metric_style(
-            MetricStyle::new()
-                .gap(MetricRole::SPACING_UNRELATED)
-                .padding(MetricRole::WINDOW_PADDING),
-        )
+    Gui::column()
+        .gap(MetricRole::SPACING_UNRELATED)
+        .padding(MetricRole::WINDOW_PADDING)
         .child(panes)
         .child(status)
         .build(gui)

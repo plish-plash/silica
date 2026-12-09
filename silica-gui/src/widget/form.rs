@@ -36,7 +36,7 @@ impl Form {
     /// A builder for a form with no rows yet.
     pub fn builder() -> FormBuilder {
         FormBuilder {
-            node: Gui::node_builder(),
+            node: NodeBuilder::new(),
             rows: Vec::new(),
         }
     }
@@ -145,7 +145,7 @@ impl FormBuilder {
                 let text = gui.name(row.control).unwrap_or_default().to_string();
                 let label = Label::builder(&text).build(gui);
                 gui.set_labelled_by(row.control, label);
-                Gui::node_builder()
+                NodeBuilder::new()
                     .modify_style(|style| {
                         style.cross_align = Align::Center;
                         style.main_align = Align::Start;
@@ -166,9 +166,9 @@ impl FormBuilder {
                     .into()
             } else {
                 // An empty cell, so the control is in the controls' column.
-                Gui::node_builder().build(gui)
+                NodeBuilder::new().build(gui)
             };
-            let control = Gui::node_builder()
+            let control = NodeBuilder::new()
                 .modify_style(|style| {
                     style.grow = true;
                     style.main_align = Align::Start;

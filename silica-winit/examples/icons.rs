@@ -43,10 +43,7 @@ fn build_gui(gui: &mut Gui) -> NodeId {
                 .into()
         })
         .collect();
-    let icons = Gui::node_builder()
-        .metric_style(MetricStyle::new().gap(MetricRole::SPACING_RELATED))
-        .children(buttons)
-        .build(gui);
+    let icons = Gui::row().gap(MetricRole::SPACING_RELATED).children(buttons).build(gui);
     // Icons dim with the button they are on.
     let save = Button::builder("Save")
         .icon(IconRole::DOCUMENT_SAVE)
@@ -55,23 +52,17 @@ fn build_gui(gui: &mut Gui) -> NodeId {
         .icon(IconRole::EDIT_DELETE)
         .enabled(false)
         .build(gui, |_| {});
-    let labeled = Gui::node_builder()
-        .metric_style(MetricStyle::new().gap(MetricRole::SPACING_RELATED))
+    let labeled = Gui::row()
+        .gap(MetricRole::SPACING_RELATED)
         .child(save)
         .child(disabled)
         .build(gui);
     // A picture keeps its own colors, and shrinks to fit if there isn't room for its natural size.
     let picture = Picture::builder(gradient(240, 120), "A gradient from blue to pink and green").build(gui);
-    Gui::node_builder()
-        .modify_style(|style| {
-            style.direction = Direction::Column;
-            style.cross_align = Align::Start;
-        })
-        .metric_style(
-            MetricStyle::new()
-                .gap(MetricRole::SPACING_SECTION)
-                .padding(MetricRole::WINDOW_PADDING),
-        )
+    Gui::column()
+        .cross_align(Align::Start)
+        .gap(MetricRole::SPACING_SECTION)
+        .padding(MetricRole::WINDOW_PADDING)
         .child(icons)
         .child(labeled)
         .child(picture)

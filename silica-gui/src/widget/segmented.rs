@@ -275,7 +275,7 @@ impl<T: Clone + 'static, M: 'static> SegmentedControlBuilder<T, M> {
             .map(|(option, label)| (option, label.into()))
             .unzip();
         SegmentedControlBuilder {
-            node: Gui::node_builder().name(name),
+            node: NodeBuilder::new().name(name),
             options,
             labels,
             selected,
@@ -314,7 +314,6 @@ impl<T: Clone + 'static, M: 'static> SegmentedControlBuilder<T, M> {
             .modify_style(|style| {
                 style.direction = if vertical { Direction::Column } else { Direction::Row };
                 style.cross_align = Align::Stretch;
-                style.gap = 0;
             })
             .build_widget(
                 gui,

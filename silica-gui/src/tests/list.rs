@@ -28,7 +28,7 @@ fn show(gui: &mut Gui, list: impl Into<NodeId>, width: i32, height: i32) {
         style.min_size = size;
         style.max_size = size.into();
     });
-    let root = Gui::node_builder()
+    let root = NodeBuilder::new()
         .modify_style(|style| style.cross_align = Align::Start)
         .child(list)
         .build(gui);

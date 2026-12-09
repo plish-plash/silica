@@ -117,10 +117,8 @@ impl Demo {
             Label::builder(&file_name(path)).build(gui).into()
         })
         .items(starting_files())
-        .modify_style(|style| {
-            style.min_size = Size::new(0, 50);
-            style.align_self = Some(Align::Stretch);
-        })
+        .min_height(50)
+        .align_self(Align::Stretch)
         .build(gui, |_, _| {});
         // Deleting acts on the selected files, so it is a selection action, shown above the list and enabled while
         // something is selected. The list also offers it as its context menu: right-click a file, or press the Menu key
@@ -210,16 +208,10 @@ impl Demo {
 }
 
 fn column(gui: &mut Gui, children: &[NodeId]) -> NodeId {
-    Gui::node_builder()
-        .modify_style(|style| {
-            style.direction = Direction::Column;
-            style.cross_align = Align::Start;
-        })
-        .metric_style(
-            MetricStyle::new()
-                .gap(MetricRole::SPACING_UNRELATED)
-                .padding(MetricRole::WINDOW_PADDING),
-        )
+    Gui::column()
+        .cross_align(Align::Start)
+        .gap(MetricRole::SPACING_UNRELATED)
+        .padding(MetricRole::WINDOW_PADDING)
         .children(children.iter().copied())
         .build(gui)
 }

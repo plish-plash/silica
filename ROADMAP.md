@@ -496,6 +496,20 @@ These go through the app API, so both backends have them, each in its own way.
 
 ---
 
+## Phase 7.5: API cleanup
+
+**Goal:** tidy the API that Phases 6 and 7 grew, before Phase 8 builds on it. Churn is allowed: the aim is the API as it should be, not compatibility. Each item is its own commit.
+
+- [x] **Builders place, containers lay out.** `Builder::style`, `modify_style` and `metric_style` let an app replace what a widget's builder set (a button's alignment, a list's direction), and containers were a `NodeBuilder` with a style closure and a `MetricStyle`. Give `Builder` only placement methods, and build containers by their layout, spaced with metric roles.
+  `Builder` has `grow`, `align_self`, `min_size`/`min_width`/`min_height`, `max_size`/`max_width`/`max_height` and `visibility`, besides `enabled`, `tooltip`, `drop_target` and `parent`. `Gui::column()`, `row()`, `grid(columns)` and `stack()` return a `LayoutBuilder` (`main_align`, `cross_align`, `gap` and `padding` from metric roles, `surface`, `name`), and `NodeBuilder::new()` replaces `Gui::node_builder()`, keeping `style`, `modify_style` and `metric_style` for widgets' own nodes. `Style` has no spacing: `gap`, `margin` and `padding` are only the node's own lengths in logical pixels (`silica_layout::Node`), from metric styles, and the grid `SideOffsets` alias is gone. `Gui::set_style` is gone, and `Gui::set_visibility` (with `visibility`) is how apps show and hide nodes.
+- [ ] **One host protocol.** A `HostCapabilities` set once replaces `set_popup_surfaces`, `set_dialog_windows`, `set_file_dialogs` and `set_platform_drags`, and one `take_host_requests` returning `HostRequest`s replaces `take_popup_events`, `take_window_requests`, `take_dialog_requests`, `take_dialog_response`, `take_file_dialog_requests` and `take_platform_drag`. The calls that answer requests stay.
+- [ ] **Per-node tables in one place.** A `NodeTables` struct holds the `SecondaryMap`s `Gui` keeps beside the nodes (surfaces, names, metric styles, tooltips, drop targets, ...), with `remove` and `clear`, so deleting a node can't forget one.
+- [ ] **Split `Gui::handle_input_on`** into a method per stage of dispatch.
+- [ ] **Setters that finish a widget.** A list view's `set_selection_actions`, `set_drag` and `set_drop_target` are called after `build`, because they need the built list. Find a pattern that keeps them in the builder, such as `build_with(gui, |gui, list| …)`.
+- [ ] **`DragData` names.** `DragData::new().with_text(…)` builds, and `text()` reads (now `text()` builds and `get_text()` reads).
+
+---
+
 ## Phase 8: Linux desktop integration
 
 **Goal:** silica works as a toolkit for Linux desktop applications. Apps follow the user's theme and desktop preferences without bundling a theme, and users can install their own themes.

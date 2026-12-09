@@ -39,7 +39,7 @@ fn password_gui(gui: &mut Gui, text: &str) -> WidgetId<TextField<Password>> {
 
 /// `field` alone in a laid-out GUI, with the focus.
 fn show_focused(gui: &mut Gui, field: impl Into<NodeId> + Copy) {
-    let root = Gui::node_builder()
+    let root = NodeBuilder::new()
         .modify_style(|style| {
             style.direction = Direction::Column;
             style.cross_align = Align::Start;

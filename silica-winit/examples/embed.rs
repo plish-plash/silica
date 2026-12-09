@@ -87,7 +87,7 @@ fn build_gui(gui: &mut Gui) -> WidgetId<Label> {
     let size = Slider::builder("Triangle size", 0.0..=1.0)
         .value(0.5)
         // In the theme's grid units: 60 units are 240 pixels in the built-in themes.
-        .modify_style(|style| style.min_size.width = 60)
+        .min_width(60)
         .build(gui, |mut context, value| {
             let scene = context.app::<Scene>();
             scene.size = value as f32;
@@ -101,25 +101,19 @@ fn build_gui(gui: &mut Gui) -> WidgetId<Label> {
         size.set_value(context.gui(), 0.5);
     });
     // A panel, like any container with a surface, consumes clicks, so they don't reach the scene.
-    let panel = Gui::node_builder()
+    let panel = Gui::column()
+        .gap(MetricRole::SPACING_RELATED)
+        .padding(MetricRole::PANEL_PADDING)
         .surface(SurfaceRole::PANEL)
-        .modify_style(|style| style.direction = Direction::Column)
-        .metric_style(
-            MetricStyle::new()
-                .gap(MetricRole::SPACING_RELATED)
-                .padding(MetricRole::PANEL_PADDING),
-        )
         .child(status)
         .child(size)
         .child(reset)
         .build(gui);
     // The root has no background, so clicks outside the panel go through the GUI to the host.
-    let root = Gui::node_builder()
-        .modify_style(|style| {
-            style.main_align = Align::Start;
-            style.cross_align = Align::Start;
-        })
-        .metric_style(MetricStyle::new().padding(MetricRole::WINDOW_PADDING))
+    let root = Gui::row()
+        .main_align(Align::Start)
+        .cross_align(Align::Start)
+        .padding(MetricRole::WINDOW_PADDING)
         .child(panel)
         .build(gui);
     gui.set_root(root);

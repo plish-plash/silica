@@ -54,7 +54,7 @@ fn scrolled_buttons(gui: &mut Gui) -> (WidgetId<ScrollArea>, Vec<WidgetId<Button
         .children(buttons.iter().map(|button| NodeId::from(*button)))
         .vertical_scroll()
         .build(gui);
-    let root = Gui::node_builder()
+    let root = NodeBuilder::new()
         .modify_style(|style| style.cross_align = Align::Start)
         .child(container)
         .build(gui);
@@ -108,7 +108,7 @@ fn pointer_input_is_clipped() {
 #[test]
 fn builder_style_and_parent_apply_to_the_frame() {
     let mut gui = test_gui();
-    let root = Gui::node_builder()
+    let root = NodeBuilder::new()
         .modify_style(|style| style.cross_align = Align::Start)
         .build(&mut gui);
     let content = gui.create_node(Style {
@@ -122,7 +122,6 @@ fn builder_style_and_parent_apply_to_the_frame() {
             style.max_size = size.into();
             // Replaced by the builder, which arranges the viewport and its scrollbar.
             style.direction = Direction::Column;
-            style.gap = 50;
         })
         .parent(root)
         .child(content)

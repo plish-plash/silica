@@ -38,7 +38,7 @@ fn builder_attaches_children_and_parent() {
     let outer = node(&mut gui);
     let a = node(&mut gui);
     let b = node(&mut gui);
-    let built = Gui::node_builder().child(a).child(b).parent(outer).build(&mut gui);
+    let built = NodeBuilder::new().child(a).child(b).parent(outer).build(&mut gui);
     assert_eq!(children_of(&gui, built), [a, b]);
     assert_eq!(gui.get_parent(a), Some(built));
     assert_eq!(gui.get_parent(built), Some(outer));
@@ -136,7 +136,7 @@ fn delete_children_keeps_parent() {
 fn clear_makes_every_id_stale() {
     let mut gui = test_gui();
     let label = Label::builder("Old").build(&mut gui);
-    let old_root = Gui::node_builder().child(label).build(&mut gui);
+    let old_root = NodeBuilder::new().child(label).build(&mut gui);
     gui.set_root(old_root);
     gui.layout();
 
@@ -189,8 +189,8 @@ fn stale_node_ids_do_nothing() {
 
     assert!(gui.get_style(deleted).is_none());
     assert!(gui.get_area(deleted).is_none());
-    gui.modify_style(deleted, |style| style.gap = 4);
-    gui.set_style(deleted, Style::default());
+    gui.modify_style(deleted, |style| style.grow = true);
+    gui.set_visibility(deleted, Visibility::Hidden);
     gui.add_child(parent, deleted);
     gui.add_child(deleted, parent);
     gui.add_popup(deleted, PopupAnchor::Below(gui.root()), true);
@@ -219,10 +219,10 @@ fn style_changes_request_layout() {
     gui.add_child(gui.root(), a);
     gui.layout();
     assert!(!gui.needs_layout());
-    gui.modify_style(a, |style| style.gap = 4);
+    gui.modify_style(a, |style| style.grow = true);
     assert!(gui.needs_layout());
     gui.layout();
-    gui.set_style(a, Style::default());
+    gui.set_visibility(a, Visibility::Hidden);
     assert!(gui.needs_layout());
     gui.layout();
     gui.set_area(PhysicalRect::new(PhysicalPoint::origin(), PhysicalSize::new(800, 600)));
@@ -236,7 +236,7 @@ fn detaching_releases_capture() {
     let mut gui = test_gui();
     let log = Log::default();
     let captor = Probe::create(&mut gui, &log, "captor", PhysicalSize::new(10, 10), Probe::block_over);
-    let parent = Gui::node_builder().child(captor).build(&mut gui);
+    let parent = NodeBuilder::new().child(captor).build(&mut gui);
     gui.add_child(gui.root(), parent);
     gui.layout();
     send(&mut gui, motion(1, 1));
@@ -272,7 +272,7 @@ fn builder_rejects_attached_child() {
     let parent = node(&mut gui);
     let child = node(&mut gui);
     gui.add_child(parent, child);
-    let _ = Gui::node_builder().child(child).build(&mut gui);
+    let _ = NodeBuilder::new().child(child).build(&mut gui);
 }
 
 #[test]
@@ -300,7 +300,7 @@ fn dropdown_rejects_bad_index() {
 #[test]
 fn surface_border_is_the_node_border() {
     let mut gui = test_gui();
-    let panel = Gui::node_builder()
+    let panel = NodeBuilder::new()
         .surface(SurfaceRole::PANEL)
         .modify_style(|style| style.min_size = Size::new(10, 10))
         .build(&mut gui);
@@ -320,7 +320,7 @@ fn surface_border_is_the_node_border() {
 #[test]
 fn metric_style_comes_from_the_theme() {
     let mut gui = test_gui();
-    let node = Gui::node_builder()
+    let node = NodeBuilder::new()
         .metric_style(MetricStyle::square(MetricRole::CONTROL_HEIGHT).padding(MetricRole::FIELD_PADDING))
         .build(&mut gui);
     let control = metric(&gui, MetricRole::CONTROL_HEIGHT);
@@ -341,16 +341,12 @@ fn metric_style_comes_from_the_theme() {
     gui.layout();
     let measured = gui.get_area(node).unwrap().measured_size;
     assert_eq!(measured, PhysicalSize::new(control * 2, control) + box_size);
-    // The padding comes from the theme, which replaces the style's.
-    gui.modify_style(node, |style| style.padding = SideOffsets::new_all_same(100));
-    gui.layout();
-    assert_eq!(gui.get_area(node).unwrap().measured_size, measured);
-    // Without the metric style, the style's padding applies again.
+    // Without the metric style, there is no padding, and only the style's minimum size.
     gui.set_metric_style(node, MetricStyle::new());
     gui.layout();
     assert_eq!(
         gui.get_area(node).unwrap().measured_size,
-        PhysicalSize::new(control * 2 + 200, 201)
+        PhysicalSize::new(control * 2, 1)
     );
 }
 
@@ -358,11 +354,8 @@ fn metric_style_comes_from_the_theme() {
 fn styles_are_in_the_themes_grid_units() {
     let mut gui = Gui::new(Rc::new(Theme::light()));
     let grid = gui.theme().grid();
-    let node = Gui::node_builder()
-        .modify_style(|style| {
-            style.min_size = Size::new(3, 2);
-            style.padding = SideOffsets::new_all_same(1);
-        })
+    let node = NodeBuilder::new()
+        .modify_style(|style| style.min_size = Size::new(3, 2))
         .build(&mut gui);
     gui.set_root(node);
     gui.set_scale_factor(1.5);
@@ -370,14 +363,14 @@ fn styles_are_in_the_themes_grid_units() {
     let to_physical = |units: i32| ((units * grid) as f32 * 1.5).round() as i32;
     assert_eq!(
         gui.get_area(node).unwrap().measured_size,
-        PhysicalSize::new(to_physical(3) + 2 * to_physical(1), to_physical(2) + 2 * to_physical(1))
+        PhysicalSize::new(to_physical(3), to_physical(2))
     );
 }
 
 #[test]
 fn fixed_size_comes_from_input_not_the_grid() {
     let mut gui = Gui::new(Rc::new(Theme::light()));
-    let node = Gui::node_builder()
+    let node = NodeBuilder::new()
         .modify_style(|style| style.min_size = Size::new(10, 10))
         .build(&mut gui);
     gui.set_root(node);
@@ -421,13 +414,12 @@ fn insert_child_past_the_end_panics() {
 fn segments_are_joined_to_their_neighbors() {
     let mut gui = test_gui();
     let joined = |gui: &mut Gui, labels: &[&str], vertical: bool| {
-        // The segments touch, even if the style asks for a gap.
+        // The segments touch.
         let control = SegmentedControl::builder(
             "Choice",
             labels.iter().enumerate().map(|(index, label)| (index, *label)),
         )
         .vertical(vertical)
-        .modify_style(|style| style.gap = 10)
         .build(gui, |_, _| {});
         let segments = gui.children(control).to_vec();
         let joined: Vec<Sides> = segments

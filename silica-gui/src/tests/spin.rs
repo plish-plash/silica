@@ -16,7 +16,7 @@ fn spin_gui(gui: &mut Gui, builder: SpinBoxBuilder) -> (WidgetId<SpinBox>, Rc<Re
         let values = values.clone();
         builder.build(gui, move |_, value| values.borrow_mut().push(value))
     };
-    let root = Gui::node_builder()
+    let root = NodeBuilder::new()
         .modify_style(|style| {
             style.direction = Direction::Column;
             style.cross_align = Align::Start;

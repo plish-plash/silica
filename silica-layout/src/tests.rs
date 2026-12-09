@@ -38,20 +38,27 @@ struct Tree {
 }
 
 impl Tree {
-    fn container(&mut self, style: Style, children: &[Id]) -> Id {
-        let id = self.nodes.insert(Node::new(style, None));
+    fn node(style: TestStyle, widget: Option<Fixed>) -> Node<Id, Fixed> {
+        let mut node = Node::new(style.style, widget);
+        node.gap = style.gap;
+        node.margin = style.margin;
+        node.padding = style.padding;
+        node
+    }
+    fn container(&mut self, style: TestStyle, children: &[Id]) -> Id {
+        let id = self.nodes.insert(Self::node(style, None));
         self.children.insert(id, children.to_vec());
         id
     }
-    fn leaf_with(&mut self, style: Style, width: i32, height: i32) -> Id {
+    fn leaf_with(&mut self, style: TestStyle, width: i32, height: i32) -> Id {
         let widget = Fixed {
             size: PhysicalSize::new(width, height),
             ..Default::default()
         };
-        self.nodes.insert(Node::new(style, Some(widget)))
+        self.nodes.insert(Self::node(style, Some(widget)))
     }
     fn leaf(&mut self, width: i32, height: i32) -> Id {
-        self.leaf_with(Style::default(), width, height)
+        self.leaf_with(TestStyle::default(), width, height)
     }
     /// Measures and lays out `root` filling a `width` × `height` area at the origin, at 100% scale.
     fn layout(&mut self, root: Id, width: i32, height: i32) {
@@ -94,15 +101,36 @@ fn rect(x: i32, y: i32, width: i32, height: i32) -> PhysicalRect {
     PhysicalRect::new(PhysicalPoint::new(x, y), PhysicalSize::new(width, height))
 }
 
-fn style(f: impl FnOnce(&mut Style)) -> Style {
-    let mut style = Style::default();
+/// A [`Style`], with the node's own spacing, which tests set alongside it.
+#[derive(Default)]
+struct TestStyle {
+    style: Style,
+    gap: u32,
+    margin: LogicalSideOffsets,
+    padding: LogicalSideOffsets,
+}
+
+impl std::ops::Deref for TestStyle {
+    type Target = Style;
+    fn deref(&self) -> &Style {
+        &self.style
+    }
+}
+impl std::ops::DerefMut for TestStyle {
+    fn deref_mut(&mut self) -> &mut Style {
+        &mut self.style
+    }
+}
+
+fn style(f: impl FnOnce(&mut TestStyle)) -> TestStyle {
+    let mut style = TestStyle::default();
     f(&mut style);
     style
 }
 
 /// A root of 100 × 50 with a 20 × 10 and a 30 × 10 child, laid out with `root_style`. Returns the tree, the root and
 /// the children.
-fn two_children(root_style: Style) -> (Tree, Id, Id, Id) {
+fn two_children(root_style: TestStyle) -> (Tree, Id, Id, Id) {
     let mut tree = Tree::default();
     let a = tree.leaf(20, 10);
     let b = tree.leaf(30, 10);
@@ -301,7 +329,7 @@ fn grow_takes_free_space() {
     let mut tree = Tree::default();
     let a = tree.leaf_with(style(|s| s.grow = true), 20, 10);
     let b = tree.leaf(30, 10);
-    let root = tree.container(Style::default(), &[a, b]);
+    let root = tree.container(TestStyle::default(), &[a, b]);
     tree.layout(root, 100, 50);
     assert_eq!(tree.rect(a), rect(0, 0, 70, 50));
     assert_eq!(tree.rect(b), rect(70, 0, 30, 50));
@@ -346,7 +374,7 @@ fn grow_distributes_remainder_pixels() {
     let children: Vec<_> = (0..3)
         .map(|_| tree.leaf_with(style(|s| s.grow = true), 10, 10))
         .collect();
-    let root = tree.container(Style::default(), &children);
+    let root = tree.container(TestStyle::default(), &children);
     tree.layout(root, 100, 50);
     // 70 free pixels don't divide by 3. None may be lost, and the children may differ by at most one pixel.
     let widths: Vec<_> = children.iter().map(|c| tree.rect(*c).width()).collect();
@@ -375,7 +403,7 @@ fn max_size() {
     let a = tree.leaf_with(
         style(|s| {
             s.max_size = Size::new(15, 5).into();
-            s.padding = SideOffsets::new_all_same(2);
+            s.padding = LogicalSideOffsets::new_all_same(2);
         }),
         20,
         10,
@@ -408,8 +436,8 @@ fn margin_border_padding() {
     let mut tree = Tree::default();
     let root = tree.leaf_with(
         style(|s| {
-            s.margin = SideOffsets::new_all_same(1);
-            s.padding = SideOffsets::new_all_same(3);
+            s.margin = LogicalSideOffsets::new_all_same(1);
+            s.padding = LogicalSideOffsets::new_all_same(3);
         }),
         20,
         10,
@@ -428,14 +456,14 @@ fn uneven_offsets() {
     let mut tree = Tree::default();
     let root = tree.leaf_with(
         style(|s| {
-            s.margin = SideOffsets::new(1, 2, 3, 4);
-            s.padding = SideOffsets::new(5, 6, 7, 8);
+            s.margin = LogicalSideOffsets::new(1, 2, 3, 4);
+            s.padding = LogicalSideOffsets::new(5, 6, 7, 8);
         }),
         20,
         10,
     );
     tree.layout(root, 100, 50);
-    // `SideOffsets::new` takes top, right, bottom, left.
+    // `LogicalSideOffsets::new` takes top, right, bottom, left.
     assert_eq!(tree.rect(root), rect(12, 6, 80, 34));
     assert_eq!(tree.area(root).background_rect, rect(4, 1, 94, 46));
 }
@@ -443,7 +471,7 @@ fn uneven_offsets() {
 #[test]
 fn margin_separates_siblings() {
     let mut tree = Tree::default();
-    let a = tree.leaf_with(style(|s| s.margin = SideOffsets::new_all_same(5)), 20, 10);
+    let a = tree.leaf_with(style(|s| s.margin = LogicalSideOffsets::new_all_same(5)), 20, 10);
     let b = tree.leaf(30, 10);
     let root = tree.container(style(|s| s.cross_align = Align::Start), &[a, b]);
     tree.layout(root, 100, 50);
@@ -467,7 +495,7 @@ fn overflow() {
     );
     // The root stretches the scroll area to its height. Otherwise it would get its measured height, which is zero on
     // the overflowing axis, and be hidden.
-    let root = tree.container(Style::default(), &[scroll]);
+    let root = tree.container(TestStyle::default(), &[scroll]);
     tree.layout(root, 100, 50);
     assert_eq!(tree.rect(scroll), rect(0, 0, 20, 50));
     // On the overflowing axis, the children don't count towards the measured size, but do count towards
@@ -486,7 +514,7 @@ fn hidden_node_keeps_its_space() {
     let mut tree = Tree::default();
     let a = tree.leaf_with(style(|s| s.visibility = Visibility::Hidden), 20, 10);
     let b = tree.leaf(30, 10);
-    let root = tree.container(Style::default(), &[a, b]);
+    let root = tree.container(TestStyle::default(), &[a, b]);
     tree.layout(root, 100, 50);
     assert!(tree.area(a).hidden);
     assert_eq!(tree.widget(a).laid_out, None);
@@ -515,7 +543,7 @@ fn collapsed_node_takes_no_space_or_gaps() {
 fn collapsing_a_visible_node_hides_it() {
     let mut tree = Tree::default();
     let a = tree.leaf(20, 10);
-    let root = tree.container(Style::default(), &[a]);
+    let root = tree.container(TestStyle::default(), &[a]);
     tree.layout(root, 100, 50);
     assert!(!tree.area(a).hidden);
     tree.nodes[a].style.visibility = Visibility::Collapsed;
@@ -525,7 +553,7 @@ fn collapsing_a_visible_node_hides_it() {
 
 #[test]
 fn node_without_space_is_hidden() {
-    let padded = || style(|s| s.padding = SideOffsets::new_all_same(5));
+    let padded = || style(|s| s.padding = LogicalSideOffsets::new_all_same(5));
     // Exactly as wide as the padding: hidden.
     let mut tree = Tree::default();
     let root = tree.leaf_with(padded(), 20, 10);
@@ -797,8 +825,8 @@ fn unbounded_survives_box_model() {
     let mut tree = Tree::default();
     let a = tree.leaf_with(
         style(|s| {
-            s.margin = SideOffsets::new_all_same(3);
-            s.padding = SideOffsets::new_all_same(5);
+            s.margin = LogicalSideOffsets::new_all_same(3);
+            s.padding = LogicalSideOffsets::new_all_same(5);
         }),
         20,
         10,
@@ -852,7 +880,7 @@ fn children_that_dont_grow_are_measured_independently() {
     let mut tree = Tree::default();
     let a = tree.leaf(30, 10);
     let b = tree.leaf(40, 10);
-    let root = tree.container(Style::default(), &[a, b]);
+    let root = tree.container(TestStyle::default(), &[a, b]);
     tree.layout(root, 100, 50);
     assert_eq!(tree.widget(a).available.unwrap().width, Limit::Max(100));
     assert_eq!(tree.widget(b).available.unwrap().width, Limit::Max(100));
@@ -1062,7 +1090,7 @@ fn style_is_scaled_before_measuring() {
             s.direction = Direction::Column;
             s.cross_align = Align::Start;
             s.gap = 1;
-            s.padding = SideOffsets::new_all_same(4);
+            s.padding = LogicalSideOffsets::new_all_same(4);
         }),
         &[a, b],
     );
@@ -1085,7 +1113,7 @@ fn max_size_is_scaled() {
 }
 
 #[test]
-fn style_is_in_grid_units() {
+fn sizes_are_in_grid_units_and_spacing_in_logical_pixels() {
     let mut tree = Tree::default();
     let a = tree.leaf_with(style(|s| s.min_size = Size::new(5, 2)), 10, 10);
     let b = tree.leaf_with(style(|s| s.max_size = Size::new(3, 3).into()), 100, 100);
@@ -1093,37 +1121,16 @@ fn style_is_in_grid_units() {
         style(|s| {
             s.direction = Direction::Column;
             s.cross_align = Align::Start;
-            s.gap = 1;
-            s.padding = SideOffsets::new_all_same(2);
+            s.gap = 3;
+            s.padding = LogicalSideOffsets::new(2, 0, 0, 7);
         }),
         &[a, b],
     );
-    // 4 logical pixels to a grid unit, at 150%: 6 physical pixels.
+    // 4 logical pixels to a grid unit, at 150%: 6 physical pixels for each grid unit, and spacing that needn't be
+    // whole grid units.
     tree.layout_with(root, 200, 200, Units::new(ScaleFactor::new(1.5), GridScale::new(4)));
-    assert_eq!(tree.rect(a), rect(12, 12, 30, 12));
-    assert_eq!(tree.rect(b), rect(12, 30, 18, 18));
-}
-
-#[test]
-fn node_lengths_replace_the_style() {
-    let mut tree = Tree::default();
-    let a = tree.leaf(10, 10);
-    let b = tree.leaf(10, 10);
-    let root = tree.container(
-        style(|s| {
-            s.direction = Direction::Column;
-            s.cross_align = Align::Start;
-            s.gap = 1;
-            s.padding = SideOffsets::new_all_same(1);
-        }),
-        &[a, b],
-    );
-    // The node's own lengths are logical pixels, so they needn't be whole grid units.
-    tree.nodes[root].gap = Some(3);
-    tree.nodes[root].padding = Some(LogicalSideOffsets::new(2, 0, 0, 7));
-    tree.layout_with(root, 200, 200, Units::new(ScaleFactor::identity(), GridScale::new(4)));
-    assert_eq!(tree.rect(a), rect(7, 2, 10, 10));
-    assert_eq!(tree.rect(b), rect(7, 15, 10, 10));
+    assert_eq!(tree.rect(a), rect(11, 3, 30, 12));
+    assert_eq!(tree.rect(b), rect(11, 20, 18, 18));
 }
 
 #[test]

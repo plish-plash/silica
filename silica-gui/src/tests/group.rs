@@ -8,7 +8,7 @@ fn group_gui(gui: &mut Gui) -> (WidgetId<GroupBox>, NodeId, NodeId, [WidgetId<Bu
     let a = Button::builder("A").build(gui, |_| {});
     let b = Button::builder("B").build(gui, |_| {});
     let group = GroupBox::builder("Layout").child(a).child(b).build(gui);
-    let root = Gui::node_builder()
+    let root = NodeBuilder::new()
         .modify_style(|style| style.cross_align = Align::Start)
         .child(group)
         .build(gui);

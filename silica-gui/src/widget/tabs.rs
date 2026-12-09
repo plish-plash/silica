@@ -44,7 +44,7 @@ fn show(gui: &mut Gui, tabs: &[WidgetId<Button<Tab>>], pages: &[NodeId], index: 
         } else {
             Visibility::Hidden
         };
-        gui.modify_style(*page, |style| style.visibility = visibility);
+        gui.set_visibility(*page, visibility);
     }
 }
 
@@ -110,7 +110,7 @@ pub struct EventTabs;
 impl<M> TabViewBuilder<M> {
     fn new(content: Option<NodeId>) -> Self {
         TabViewBuilder {
-            node: Gui::node_builder(),
+            node: NodeBuilder::new(),
             labels: Vec::new(),
             pages: Vec::new(),
             content,
@@ -148,7 +148,7 @@ impl<M> TabViewBuilder<M> {
                 },
             );
         // The pages overlap in the panel, and only the active tab's is visible.
-        let panel = Gui::node_builder()
+        let panel = NodeBuilder::new()
             .surface(SurfaceRole::PANEL)
             .modify_style(|style| {
                 style.layout = Layout::Stack;
@@ -156,7 +156,7 @@ impl<M> TabViewBuilder<M> {
             })
             .children(content.into_iter().chain(pages.iter().copied()))
             .build_widget(gui, TabPanel);
-        let bar = Gui::node_builder()
+        let bar = NodeBuilder::new()
             .modify_style(|style| style.main_align = Align::Start)
             .metric_style(MetricStyle {
                 gap: Some(MetricRole::TAB_GAP),

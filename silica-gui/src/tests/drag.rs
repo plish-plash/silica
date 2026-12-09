@@ -26,7 +26,7 @@ fn drag_gui() -> DragGui {
             .with_text(names.iter().map(|name| name.as_str()).collect::<Vec<_>>().join(", "))
     });
     let field = TextField::builder("Notes").build(&mut gui, |_, _| {});
-    let panel = Gui::node_builder()
+    let panel = NodeBuilder::new()
         .surface(SurfaceRole::PANEL)
         .modify_style(|style| style.min_size = Size::new(200, 50))
         .build(&mut gui);

@@ -177,7 +177,7 @@ impl WindowFrame {
             ActionBar::build_kind(gui, node, ActionBarKind::App, &self.actions).into()
         };
         gui.modify_style(self.content, |style| style.grow = true);
-        let mut node = Gui::node_builder().modify_style(|style| style.direction = Direction::Column);
+        let mut node = NodeBuilder::new().modify_style(|style| style.direction = Direction::Column);
         if self.decorated {
             node = node.surface(SurfaceRole::WINDOW);
         }

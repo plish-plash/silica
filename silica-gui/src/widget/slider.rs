@@ -64,7 +64,7 @@ impl Slider {
     }
     /// The node builder of a slider or scrollbar, at least [`MetricRole::CONTROL_HEIGHT`] in each direction.
     pub(crate) fn node_builder() -> NodeBuilder {
-        Gui::node_builder().metric_style(MetricStyle::square(MetricRole::CONTROL_HEIGHT))
+        NodeBuilder::new().metric_style(MetricStyle::square(MetricRole::CONTROL_HEIGHT))
     }
 
     /// The length of the handle along the track. It is at least [`MetricRole::CONTROL_HEIGHT`] in `theme`.

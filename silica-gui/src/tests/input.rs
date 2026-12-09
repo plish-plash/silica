@@ -364,7 +364,7 @@ fn block_marks_event_for_widgets_below() {
     let size = PhysicalSize::new(50, 50);
     let below = Probe::create(&mut gui, &log, "below", size, Probe::block_over);
     let above = Probe::create(&mut gui, &log, "above", size, Probe::block_over);
-    let root = Gui::node_builder()
+    let root = NodeBuilder::new()
         .modify_style(|style| style.layout = Layout::Stack)
         .child(below)
         .child(above)
@@ -399,7 +399,7 @@ fn overlapping_buttons_only_topmost_hovers() {
     let mut gui = test_gui();
     let below = Button::builder("Below").build(&mut gui, |_| {});
     let above = Button::builder("Above").build(&mut gui, |_| {});
-    let root = Gui::node_builder()
+    let root = NodeBuilder::new()
         .modify_style(|style| style.layout = Layout::Stack)
         .child(below)
         .child(above)
@@ -548,7 +548,7 @@ fn overflowing_children_are_clipped() {
     let mut gui = test_gui();
     let log = Log::default();
     let probe = Probe::create(&mut gui, &log, "probe", PhysicalSize::new(20, 20), Probe::block_over);
-    let parent = Gui::node_builder()
+    let parent = NodeBuilder::new()
         .modify_style(|style| style.max_size = Size::new(10, 10).into())
         .child(probe)
         .build(&mut gui);
@@ -578,7 +578,7 @@ fn unhandled_events_are_returned() {
 #[test]
 fn container_with_surface_blocks_pointer() {
     let mut gui = test_gui();
-    let panel = Gui::node_builder()
+    let panel = NodeBuilder::new()
         .surface(SurfaceRole::PANEL)
         .modify_style(|style| style.min_size = Size::new(100, 100))
         .build(&mut gui);
@@ -598,7 +598,7 @@ fn check_box_label_toggles_it() {
         Button::checkbox_builder("Show toolbar").build(&mut gui, move |_, _| count.set(count.get() + 1))
     };
     // In a stretched column, the check box is as wide as the window.
-    let root = Gui::node_builder()
+    let root = NodeBuilder::new()
         .modify_style(|style| style.direction = Direction::Column)
         .child(checkbox)
         .build(&mut gui);

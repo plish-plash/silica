@@ -25,7 +25,7 @@ impl PopupMenu {
         close: EventFn<(), PopupMenu>,
     ) -> WidgetId<PopupMenu> {
         let reserve_icon = commands.iter().any(|command| command.icon(gui).is_some());
-        let menu = Gui::node_builder()
+        let menu = NodeBuilder::new()
             .surface(SurfaceRole::POPUP)
             .modify_style(|style| style.direction = Direction::Column)
             .build_widget(gui, PopupMenu::new(close.clone()));

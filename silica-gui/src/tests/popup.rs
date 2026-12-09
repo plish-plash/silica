@@ -195,7 +195,7 @@ fn popups_opened_from_a_popup_close_with_it() {
         min_size: Size::new(40, 10),
         ..Default::default()
     });
-    let menu = Gui::node_builder().child(item).build(&mut gui);
+    let menu = NodeBuilder::new().child(item).build(&mut gui);
     let submenu = gui.create_node(Style {
         min_size: Size::new(30, 30),
         ..Default::default()

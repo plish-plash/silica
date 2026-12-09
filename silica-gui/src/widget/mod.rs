@@ -258,7 +258,7 @@ impl Separator {
     /// direction. In a row it is stretched to the row's height by the default cross alignment.
     pub fn builder() -> SeparatorBuilder {
         SeparatorBuilder {
-            node: Gui::node_builder().metric_style(MetricStyle::square(MetricRole::SEPARATOR_WIDTH)),
+            node: NodeBuilder::new().metric_style(MetricStyle::square(MetricRole::SEPARATOR_WIDTH)),
             color: ColorRole::SEPARATOR,
         }
     }

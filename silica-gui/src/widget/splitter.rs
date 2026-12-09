@@ -77,7 +77,7 @@ impl Splitter {
     /// technology reads for the divider, such as what the first pane is. The panes must be detached.
     pub fn builder(name: &str, first: impl Into<NodeId>, second: impl Into<NodeId>) -> SplitterBuilder {
         SplitterBuilder {
-            node: Gui::node_builder(),
+            node: NodeBuilder::new(),
             name: name.to_string(),
             first: first.into(),
             second: second.into(),
@@ -308,7 +308,7 @@ impl Widget for Divider {
 /// # fn example(gui: &mut Gui, sidebar: NodeId, content: NodeId) -> WidgetId<Splitter> {
 /// Splitter::builder("Sidebar", sidebar, content)
 ///     .position(200)
-///     .modify_style(|style| style.grow = true)
+///     .grow()
 ///     .build(gui)
 /// # }
 /// ```
@@ -377,7 +377,7 @@ impl SplitterBuilder {
                 context.executor().queue_from(splitter, &on_moved, position);
             }
         });
-        let divider = Gui::node_builder()
+        let divider = NodeBuilder::new()
             .metric_style(if vertical {
                 MetricStyle {
                     min_height: Some(MetricRole::SPLITTER_WIDTH),

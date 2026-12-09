@@ -7,7 +7,7 @@ use super::*;
 fn titlebar_gui(gui: &mut Gui) -> (WidgetId<TitleBar>, [NodeId; 3]) {
     let bar = TitleBar::builder("Notes").build(gui);
     // A column, so the bar is as wide as the window, with room for the title to the left of the buttons.
-    let root = Gui::node_builder()
+    let root = NodeBuilder::new()
         .modify_style(|style| style.direction = Direction::Column)
         .child(bar)
         .build(gui);

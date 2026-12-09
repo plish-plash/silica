@@ -217,7 +217,7 @@ enum ButtonEvent<K> {
 ///
 /// Buttons are at least [`MetricRole::BUTTON_MIN_WIDTH`] by [`MetricRole::CONTROL_HEIGHT`] (a check box's box is
 /// [`MetricRole::CONTROL_HEIGHT`] square, with its label [`MetricRole::SPACING_RELATED`] after it), set by their
-/// [`metric_style`](Builder::metric_style), and their content is centered vertically.
+/// [`MetricStyle`], and their content is centered vertically.
 #[must_use]
 pub struct ButtonBuilder<K> {
     node: NodeBuilder,
@@ -275,7 +275,7 @@ impl<K> ButtonBuilder<K> {
             _ => Button::METRIC_STYLE,
         };
         ButtonBuilder {
-            node: Gui::node_builder().style(Button::style()).metric_style(metric_style),
+            node: NodeBuilder::new().style(Button::style()).metric_style(metric_style),
             kind,
             label: label.map(str::to_string),
             name: name.map(str::to_string),
@@ -314,7 +314,7 @@ impl<K> ButtonBuilder<K> {
             && let Some(text) = self.label
         {
             // The box is drawn over a square before the label, which isn't centered and doesn't grow.
-            let square = Gui::node_builder()
+            let square = NodeBuilder::new()
                 .metric_style(MetricStyle::square(MetricRole::CONTROL_HEIGHT))
                 .build(gui);
             let label = Label::builder(&text).build(gui);
@@ -475,7 +475,7 @@ impl ButtonBuilder<CommandButton> {
             let icon = Icon::builder(role).metric_style(icon_size).build(gui);
             gui.add_child(item, icon);
         } else if reserve_icon {
-            let space = Gui::node_builder().metric_style(icon_size).build(gui);
+            let space = NodeBuilder::new().metric_style(icon_size).build(gui);
             gui.add_child(item, space);
         }
         let label = Button::label_builder(&name).build(gui);
@@ -632,15 +632,10 @@ impl Button {
         MetricStyle::min_size(MetricRole::BUTTON_MIN_WIDTH, MetricRole::CONTROL_HEIGHT);
     /// The metrics of a label in a button: grows to fill it, with [`MetricRole::BUTTON_PADDING`] around it.
     pub(super) fn label_builder(text: &str) -> LabelBuilder<'_> {
-        Label::builder(text)
-            .style(Style {
-                grow: true,
-                ..Default::default()
-            })
-            .metric_style(MetricStyle {
-                margin: Some(MetricRole::BUTTON_PADDING),
-                ..Default::default()
-            })
+        Label::builder(text).grow().metric_style(MetricStyle {
+            margin: Some(MetricRole::BUTTON_PADDING),
+            ..Default::default()
+        })
     }
     fn create_label(gui: &mut Gui, text: &str) -> WidgetId<Label> {
         Self::label_builder(text).align(TextAlign::Center).build(gui)
@@ -695,13 +690,13 @@ impl Button {
             VisualRole::ARROW_DOWN_SMALL
         };
         // The arrow fills the button, and is drawn in its middle.
-        let arrow = Gui::node_builder()
+        let arrow = NodeBuilder::new()
             .modify_style(|style| {
                 style.grow = true;
                 style.align_self = Some(Align::Stretch);
             })
             .build_widget(gui, ThemeIcon(role));
-        let mut builder = ButtonBuilder::new(ButtonKind::Stepper, None, None).modify_style(|style| style.grow = true);
+        let mut builder = ButtonBuilder::new(ButtonKind::Stepper, None, None).grow();
         builder.node = builder.node.child(arrow);
         builder
     }

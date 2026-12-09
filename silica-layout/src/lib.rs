@@ -9,18 +9,18 @@
 //!
 //! Layout runs in two passes over integer physical pixels, and visits each node once in each:
 //!
-//! 1. [`measure`] runs bottom-up. It first converts the node's [`Style`], which is in grid units, to physical pixels
-//!    (see [`Units`]). Each node is offered some space as [`PhysicalSizeLimit`], in which an axis may be unbounded. Its
-//!    size is the larger of its children's combined size and its widget's intrinsic size, clamped to
-//!    [`Style::min_size`] and [`Style::max_size`], plus its margin, border and padding. It is stored in
-//!    [`Area::measured_size`].
+//! 1. [`measure`] runs bottom-up. It first converts the node's [`Style`], whose sizes are in grid units, and its own
+//!    lengths, in logical pixels, to physical pixels (see [`Units`]). Each node is offered some space as
+//!    [`PhysicalSizeLimit`], in which an axis may be unbounded. Its size is the larger of its children's combined size
+//!    and its widget's intrinsic size, clamped to [`Style::min_size`] and [`Style::max_size`], plus its margin, border
+//!    and padding. It is stored in [`Area::measured_size`].
 //! 2. [`layout`] runs top-down. Each container gives its children rectangles according to its [`Layout`], and each node
 //!    stores its final rectangles in its [`Area`].
 //!
 //! Both passes follow the same rules:
 //!
 //! - Only the children that take part in layout count: a [collapsed](Visibility::Collapsed) child takes no space and no
-//!   gaps. [`Style::gap`] goes between each pair of adjacent children that do take part, whatever their size.
+//!   gaps. [`Node::gap`] goes between each pair of adjacent children that do take part, whatever their size.
 //! - In a [`Layout::Box`] or [`Layout::Grid`], the children that don't [grow](Style::grow) are measured first, each in
 //!   the whole space less the gaps. The children that grow then share what is left equally. So the order of the
 //!   children decides only where they are placed.
@@ -34,7 +34,7 @@
 //!
 //! # Box model
 //!
-//! From the outside in: [`Style::margin`], then the border ([`Node::border`]), then [`Style::padding`], then the
+//! From the outside in: [`Node::margin`], then the border ([`Node::border`]), then [`Node::padding`], then the
 //! content. [`Area::background_rect`] is the padding box (inside the border), and [`Area::content_rect`] is the content
 //! box. This crate draws nothing: the host decides what the border and background look like (`silica-gui` draws the
 //! node's surface over the border and padding boxes).
@@ -56,15 +56,16 @@
 //!
 //! let mut nodes: SlotMap<DefaultKey, Node<DefaultKey, Fixed>> = SlotMap::new();
 //! let mut children = SecondaryMap::new();
-//! let root = nodes.insert(Node::new(
+//! let mut column = Node::new(
 //!     Style {
 //!         direction: Direction::Column,
-//!         gap: 4,
-//!         padding: SideOffsets::new_all_same(8),
 //!         ..Default::default()
 //!     },
 //!     None,
-//! ));
+//! );
+//! column.gap = 4;
+//! column.padding = LogicalSideOffsets::new_all_same(8);
+//! let root = nodes.insert(column);
 //! let a = nodes.insert(Node::new(Style::default(), Some(Fixed(PhysicalSize::new(100, 20)))));
 //! let b = nodes.insert(Node::new(Style::default(), Some(Fixed(PhysicalSize::new(60, 20)))));
 //! children.insert(root, vec![a, b]);
@@ -95,7 +96,7 @@ use crate::layout::*;
 
 /// The unit of [`Style`] lengths: the theme's grid unit, which is [`GridScale`] logical pixels (4 in the built-in
 /// themes). Layouts written in it keep to the theme's grid, so their spacing stays consistent. The types without a
-/// prefix ([`Size`], [`SideOffsets`], [`SizeLimit`]) use it.
+/// prefix ([`Size`], [`SizeLimit`]) use it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Grid;
 
@@ -113,8 +114,6 @@ pub struct Physical;
 
 /// A size in grid units, used for [`Style::min_size`].
 pub type Size = euclid::Size2D<i32, Grid>;
-/// Per-side widths (top, right, bottom, left) in grid units, used for [`Style::margin`] and [`Style::padding`].
-pub type SideOffsets = euclid::SideOffsets2D<i32, Grid>;
 
 /// A position in logical pixels.
 pub type LogicalPoint = euclid::Point2D<i32, Logical>;
@@ -389,7 +388,7 @@ pub enum Visibility {
 /// [`Style::align_self`].
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
 pub enum Layout {
-    /// Children are placed one after another along [`Style::direction`], separated by [`Style::gap`].
+    /// Children are placed one after another along [`Style::direction`], separated by [`Node::gap`].
     ///
     /// - On the main axis, children with [`Style::grow`] share the free space equally. If no child grows,
     ///   [`Style::main_align`] positions the whole row (`End` or `Center`; `Start` and `Stretch` both pack the children
@@ -547,15 +546,15 @@ pub enum Align {
 /// The layout inputs of a node: its size constraints, its box model and how it arranges its children.
 ///
 /// Fields that describe the node itself ([`visibility`](Self::visibility), [`min_size`](Self::min_size),
-/// [`grow`](Self::grow), [`align_self`](Self::align_self), margins, and so on) are read by the parent's layout. Fields
-/// that describe the children ([`layout`](Self::layout), [`direction`](Self::direction), [`gap`](Self::gap), the
-/// alignments) are read by the node's own layout.
+/// [`grow`](Self::grow), [`align_self`](Self::align_self), and so on) are read by the parent's layout. Fields that
+/// describe the children ([`layout`](Self::layout), [`direction`](Self::direction), the alignments) are read by the
+/// node's own layout.
 ///
-/// Every length is in grid units ([`Grid`]), so layouts keep to the theme's grid. Lengths that aren't whole grid units
-/// come from the theme instead, as the [`Node`]'s own lengths (in `silica-gui`, from metric roles). Each length is
-/// converted to physical pixels when the node is measured (see [`Units`]).
+/// Sizes are in grid units ([`Grid`]), so layouts keep to the theme's grid, and are converted to physical pixels when
+/// the node is measured (see [`Units`]). Spacing (the gap between children, the margin and the padding) isn't part of
+/// the style: it is the [`Node`]'s own lengths, which come from the theme (in `silica-gui`, from metric roles).
 ///
-/// Build one with struct update syntax: `Style { gap: 2, ..Default::default() }`.
+/// Build one with struct update syntax: `Style { grow: true, ..Default::default() }`.
 #[derive(Clone)]
 pub struct Style {
     /// Whether the node is shown, and whether it takes up space.
@@ -585,12 +584,6 @@ pub struct Style {
     /// Alignment of the children across the main axis. A child can override it with
     /// [`align_self`](Self::align_self). See [`Layout`].
     pub cross_align: Align,
-    /// Space between adjacent children, in grid units.
-    pub gap: u32,
-    /// Space outside the border. Nothing is drawn here.
-    pub margin: SideOffsets,
-    /// Space between the border and the content.
-    pub padding: SideOffsets,
 }
 
 impl Style {
@@ -612,7 +605,7 @@ struct Metrics {
 }
 
 impl Metrics {
-    /// Converts `node`'s style, and the lengths the node has from outside its style, to physical pixels.
+    /// Converts `node`'s style, and the node's own lengths, to physical pixels.
     fn new<Id, W>(node: &Node<Id, W>, units: Units) -> Self {
         let Units { scale, grid } = units;
         let style = &node.style;
@@ -626,14 +619,13 @@ impl Metrics {
             min_size.height = height;
             max_size.height = Limit::Max(height);
         }
-        let gap = node.gap.unwrap_or(style.gap * grid.get() as u32) as i32;
         Metrics {
             min_size: min_size.to_physical(scale),
             max_size: max_size.to_physical(scale),
-            gap: gap.to_physical(scale),
-            margin: node.margin.unwrap_or(style.margin * grid).to_physical(scale),
+            gap: (node.gap as i32).to_physical(scale),
+            margin: node.margin.to_physical(scale),
             border: node.border.to_physical(scale),
-            padding: node.padding.unwrap_or(style.padding * grid).to_physical(scale),
+            padding: node.padding.to_physical(scale),
         }
     }
     fn box_offsets(&self) -> PhysicalSideOffsets {
@@ -672,9 +664,6 @@ impl Default for Style {
             direction: Direction::default(),
             main_align: Align::default(),
             cross_align: Align::default(),
-            gap: 0,
-            margin: SideOffsets::zero(),
-            padding: SideOffsets::zero(),
         }
     }
 }
@@ -770,15 +759,15 @@ pub struct Node<Id, Widget> {
     /// sets a floor for a widget's size, such as the height of controls, and the app can still make it larger. Zero by
     /// default.
     pub min_size: LogicalSize,
-    /// The gap between children in logical pixels, from outside the style, replacing [`Style::gap`]. `silica-gui` sets
-    /// it from the theme's metrics. `None` (the default) uses the style's.
-    pub gap: Option<u32>,
-    /// The margin in logical pixels, from outside the style, replacing [`Style::margin`]. `silica-gui` sets it from
-    /// the theme's metrics. `None` (the default) uses the style's.
-    pub margin: Option<LogicalSideOffsets>,
-    /// The padding in logical pixels, from outside the style, replacing [`Style::padding`]. `silica-gui` sets it from
-    /// the theme's metrics. `None` (the default) uses the style's.
-    pub padding: Option<LogicalSideOffsets>,
+    /// The space between adjacent children, in logical pixels. `silica-gui` sets it from the theme's metrics. Zero by
+    /// default.
+    pub gap: u32,
+    /// The space outside the border, where nothing is drawn, in logical pixels. `silica-gui` sets it from the theme's
+    /// metrics. Zero by default.
+    pub margin: LogicalSideOffsets,
+    /// The space between the border and the content, in logical pixels. `silica-gui` sets it from the theme's metrics.
+    /// Zero by default.
+    pub padding: LogicalSideOffsets,
     /// The size of the content box on each axis that has one, in logical pixels, whatever the style's and this node's
     /// minimum and maximum sizes: a size that comes from input rather than appearance, such as a splitter's pane,
     /// whose size is the divider's position. `None` on both axes by default.
@@ -798,9 +787,9 @@ impl<Id, Widget> Node<Id, Widget> {
             style,
             border: LogicalSideOffsets::zero(),
             min_size: LogicalSize::zero(),
-            gap: None,
-            margin: None,
-            padding: None,
+            gap: 0,
+            margin: LogicalSideOffsets::zero(),
+            padding: LogicalSideOffsets::zero(),
             fixed_size: FixedSize::new(None, None),
             area: Area::new(),
             widget,

@@ -14,7 +14,7 @@ impl GroupBox {
     /// A builder for a group box titled `title`, with no widgets yet. Add them with [`child`](ContainerBuilder::child).
     pub fn builder(title: &str) -> GroupBoxBuilder {
         GroupBoxBuilder {
-            node: Gui::node_builder().name(title),
+            node: NodeBuilder::new().name(title),
             title: title.to_string(),
         }
     }
@@ -89,7 +89,7 @@ impl GroupBoxBuilder {
             .node
             .modify_style(|style| style.direction = Direction::ColumnReverse)
             .build_widget(gui, GroupBox { label: None });
-        let panel = Gui::node_builder()
+        let panel = NodeBuilder::new()
             .surface(SurfaceRole::PANEL)
             .modify_style(|style| {
                 style.direction = Direction::Column;
@@ -107,7 +107,7 @@ impl GroupBoxBuilder {
         if let Some(label) = gui.get_widget_mut(label) {
             label.accessibility_hidden = true;
         }
-        let title = Gui::node_builder()
+        let title = NodeBuilder::new()
             .modify_style(|style| style.cross_align = Align::Center)
             .metric_style(MetricStyle {
                 min_height: Some(MetricRole::CONTROL_HEIGHT),
@@ -116,7 +116,7 @@ impl GroupBoxBuilder {
             .child(label)
             .build_widget(gui, GroupTitle);
         // The title sits at the start of its row, as the first tab of a tab view does.
-        let title_row = Gui::node_builder()
+        let title_row = NodeBuilder::new()
             .modify_style(|style| style.main_align = Align::Start)
             .child(title)
             .build(gui);
