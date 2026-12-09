@@ -275,6 +275,21 @@ visuals:
       rect: { min: [76, 68], max: [92, 84] }
       insets: [8, 6, 6, 6]
       colors: { fill: "#629abe" }
+  drop:
+    normal:
+      rect: { min: [42, 68], max: [74, 100] }
+      insets: 14
+      colors: { fill: "#769f71" }
+  drop.square:
+    normal:
+      rect: { min: [94, 68], max: [106, 80] }
+      insets: 4
+      colors: { fill: "#769f71" }
+  drop.square.field:
+    normal:
+      rect: { min: [76, 68], max: [92, 84] }
+      insets: [8, 6, 6, 6]
+      colors: { fill: "#769f71" }
   checkmark:
     normal:
       rect: { min: [68, 34], max: [100, 66] }

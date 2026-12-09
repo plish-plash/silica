@@ -275,6 +275,20 @@ themes:
           normal:
             image: focus_field
             colors: { fill: blue 0.54 }
+        # Around what something dragged would be dropped on: the focus indicator's shapes, in green, so that it isn't
+        # mistaken for the focus.
+        drop:
+          normal:
+            image: focus
+            colors: { fill: green 0.54 }
+        drop.square:
+          normal:
+            image: focus_square
+            colors: { fill: green 0.54 }
+        drop.square.field:
+          normal:
+            image: focus_field
+            colors: { fill: green 0.54 }
         # Icons have no colors, so they are drawn in the foreground color.
         checkmark:
           normal: { image: checkmark }
@@ -457,6 +471,20 @@ themes:
           normal:
             image: focus_field
             colors: { fill: blue 0.66 }
+        # Around what something dragged would be dropped on: the focus indicator's shapes, in green, so that it isn't
+        # mistaken for the focus.
+        drop:
+          normal:
+            image: focus
+            colors: { fill: green 0.66 }
+        drop.square:
+          normal:
+            image: focus_square
+            colors: { fill: green 0.66 }
+        drop.square.field:
+          normal:
+            image: focus_field
+            colors: { fill: green 0.66 }
         # Icons have no colors, so they are drawn in the foreground color.
         checkmark:
           normal: { image: checkmark }

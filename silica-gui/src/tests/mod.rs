@@ -6,6 +6,7 @@ mod command;
 mod context_menu;
 mod default_button;
 mod dialog;
+mod drag;
 mod enabled;
 mod events;
 mod file_dialog;

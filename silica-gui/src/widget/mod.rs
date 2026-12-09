@@ -211,6 +211,20 @@ pub trait Widget: Upcast + 'static {
     fn cursor(&self, pointer: PhysicalPoint, area: &Area) -> CursorIcon {
         CursorIcon::Default
     }
+    /// Which of `kinds`, the kinds of data being dragged, the widget accepts if it is dropped on it, for a widget that
+    /// takes drops itself, as a text field takes text. A node with a [drop target](Gui::set_drop_target) of its own
+    /// accepts what the target accepts instead. While the widget accepts the drag, the theme draws a ring around its
+    /// [`focus_rect`](Self::focus_rect), shaped like its focus indicator. The default accepts nothing.
+    ///
+    /// A widget that takes drops has a way to do the same from the keyboard, as pasting is for a text field (DESIGN.md,
+    /// principle 7).
+    fn drop_kind(&self, kinds: &[DragKind]) -> Option<DragKind> {
+        None
+    }
+    /// Takes `data`, dropped on the widget at `pointer` (in the same coordinates as `context.area()`), which carries
+    /// the kind [`drop_kind`](Self::drop_kind) accepted. The widget queues its events and requests on `context`, as
+    /// in [`input`](Self::input). The default does nothing.
+    fn accept_drop(&mut self, data: &DragData, pointer: PhysicalPoint, context: &mut InputContext) {}
 }
 
 impl<T: Widget> Upcast for T {

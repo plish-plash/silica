@@ -111,6 +111,7 @@ impl Gui {
         self.names.remove(node);
         self.timers.remove(node);
         self.tooltips.remove(node);
+        self.drop_targets.remove(node);
         self.context_menus.remove(node);
         self.disabled.remove(node);
         self.labelled_by.remove(node);
@@ -128,6 +129,7 @@ impl Gui {
                 self.names.remove(child);
                 self.timers.remove(child);
                 self.tooltips.remove(child);
+                self.drop_targets.remove(child);
                 self.context_menus.remove(child);
                 self.disabled.remove(child);
                 self.labelled_by.remove(child);

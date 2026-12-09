@@ -43,6 +43,11 @@ pub trait Builder: Sized {
         self.node_builder().tooltip = Some(text.to_string());
         self
     }
+    /// Makes the node accept drops of what `target` accepts. See [`Gui::set_drop_target`].
+    fn drop_target(mut self, target: DropTarget) -> Self {
+        self.node_builder().drop_target = Some(target);
+        self
+    }
     /// Appends the new node to `parent` when it is built.
     fn parent(mut self, parent: impl Into<NodeId>) -> Self {
         self.node_builder().parent = Some(parent.into());
@@ -84,6 +89,7 @@ pub struct NodeBuilder {
     surface: Option<SurfaceRole>,
     name: Option<String>,
     tooltip: Option<String>,
+    drop_target: Option<DropTarget>,
     enabled: bool,
     parent: Option<NodeId>,
     children: Vec<NodeId>,
@@ -98,6 +104,7 @@ impl NodeBuilder {
             surface: None,
             name: None,
             tooltip: None,
+            drop_target: None,
             enabled: true,
             parent: None,
             children: Vec::new(),
@@ -119,6 +126,10 @@ impl NodeBuilder {
     /// Takes the parent out, for a builder that attaches another node than the one this builder creates.
     pub(crate) fn take_parent(&mut self) -> Option<NodeId> {
         self.parent.take()
+    }
+    /// Takes the drop target out, for a builder that gives it to another node than the one this builder creates.
+    pub(crate) fn take_drop_target(&mut self) -> Option<DropTarget> {
+        self.drop_target.take()
     }
     /// Takes the children out, for a builder that puts them in another node than the one this builder creates.
     pub(crate) fn take_children(&mut self) -> Vec<NodeId> {
@@ -157,6 +168,9 @@ impl NodeBuilder {
         }
         if let Some(tooltip) = &self.tooltip {
             gui.set_tooltip(node, Some(tooltip));
+        }
+        if self.drop_target.is_some() {
+            gui.set_drop_target(node, self.drop_target);
         }
         if !self.enabled {
             gui.set_enabled(node, false);

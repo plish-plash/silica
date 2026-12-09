@@ -840,10 +840,10 @@ impl<K: TextKind> TextField<K> {
         }
         highlights
     }
-    /// The point in the text, relative to its top left corner, under the pointer.
-    fn hit_point(&self, input: &GuiInput, area: &Area) -> (f32, f32) {
+    /// The point in the text, relative to its top left corner, under `pointer`.
+    fn hit_point(&self, pointer: PhysicalPoint, area: &Area) -> (f32, f32) {
         let (left, top) = self.text_origin(area.content_rect);
-        (input.pointer.x as f32 - left, input.pointer.y as f32 - top)
+        (pointer.x as f32 - left, pointer.y as f32 - top)
     }
 }
 
@@ -1034,7 +1034,7 @@ impl<K: TextKind> Widget for TextField<K> {
             } if input.pointer_over(area.content_rect) || input.pointer_over(area.background_rect) => {
                 self.remove_preedit();
                 self.last_edit = None;
-                let (x, y) = self.hit_point(input, area);
+                let (x, y) = self.hit_point(input.pointer, area);
                 let password = self.secret.is_some();
                 self.drive(|driver| match clicks {
                     1 if input.modifiers.shift => driver.shift_click_extension(x, y),
@@ -1055,7 +1055,7 @@ impl<K: TextKind> Widget for TextField<K> {
             } if input.pointer_over(area.background_rect) => {
                 self.remove_preedit();
                 self.last_edit = None;
-                let (x, y) = self.hit_point(input, area);
+                let (x, y) = self.hit_point(input.pointer, area);
                 self.drive(|driver| driver.move_to_point(x, y));
                 context.queue(&self.paste_primary, ());
                 Outcome {
@@ -1064,7 +1064,7 @@ impl<K: TextKind> Widget for TextField<K> {
                 }
             }
             InputKind::PointerMove if input.captured => {
-                let (x, y) = self.hit_point(input, area);
+                let (x, y) = self.hit_point(input.pointer, area);
                 self.drive(|driver| driver.extend_selection_to_point(x, y));
                 Outcome {
                     consumed: true,
@@ -1267,6 +1267,28 @@ impl<K: TextKind> Widget for TextField<K> {
         {
             node.set_text_selection(TextSelection { anchor, focus });
         }
+    }
+    /// A field takes dropped text, as it takes pasted text, but for a password field, whose text never comes from
+    /// somewhere visible, and a field inside another widget (a spin box's), which commits its text itself.
+    fn drop_kind(&self, kinds: &[DragKind]) -> Option<DragKind> {
+        let takes = self.secret.is_none() && self.on_focus_lost.is_none() && kinds.contains(&DragKind::Text);
+        takes.then_some(DragKind::Text)
+    }
+    /// Inserts the dropped text where it was dropped, as an edit that can be undone.
+    fn accept_drop(&mut self, data: &DragData, pointer: PhysicalPoint, context: &mut InputContext) {
+        let Some(text) = data.get_text() else {
+            return;
+        };
+        self.remove_preedit();
+        self.last_edit = None;
+        let (x, y) = self.hit_point(pointer, context.area());
+        self.drive(|driver| driver.move_to_point(x, y));
+        if self.insert(text, EditKind::Other).changed {
+            context.queue(&self.on_changed, self.text());
+            context.request_layout();
+        }
+        self.follow_caret();
+        context.request_redraw();
     }
     fn accessibility_action(
         &mut self,

@@ -98,6 +98,17 @@ impl<'a> InputContext<'a> {
     pub fn request_timer(&mut self, delay: std::time::Duration) {
         self.executor.request_timer(delay);
     }
+    /// Starts dragging `data` from this widget, which has captured the pointer with a press of the primary button and
+    /// seen it move at least [`drag_distance`](Self::drag_distance) since. `alternative` is the command that does the
+    /// same without a pointer, and the drag starts only if it is enabled. See [`Gui::start_drag`].
+    pub fn start_drag(&mut self, alternative: CommandId, data: DragData) {
+        self.executor.request_drag(alternative, data);
+    }
+    /// How far the pointer moves from a press before it is a drag rather than a click, in physical pixels. See
+    /// [`Gui::drag_distance`].
+    pub fn drag_distance(&self) -> f32 {
+        Gui::drag_distance_at(self.area.scale)
+    }
 }
 
 /// What [`Widget::draw`] gets: the renderer to draw with, the widget's area, and the foreground color for text and

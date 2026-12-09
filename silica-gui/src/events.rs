@@ -126,6 +126,8 @@ pub struct EventExecutor {
     window_requests: Vec<WindowRequest>,
     /// The timers widgets asked for: when each widget's [`timer`](Widget::timer) is due.
     pub(crate) timers: Vec<(NodeId, web_time::Instant)>,
+    /// The drag a widget started, with the command that does the same without a pointer.
+    drag: Option<(CommandId, DragData)>,
 }
 
 impl EventExecutor {
@@ -265,6 +267,10 @@ impl EventExecutor {
     pub(crate) fn request_window(&mut self, request: WindowRequest) {
         self.window_requests.push(request);
     }
+    /// Asks for a drag of `data` to start. Widgets call this through [`InputContext::start_drag`].
+    pub(crate) fn request_drag(&mut self, alternative: CommandId, data: DragData) {
+        self.drag = Some((alternative, data));
+    }
     /// Passes the requests made so far on to `gui`, which keeps them until it is laid out or rendered, or for those
     /// asked of the window, until the host takes them.
     pub(crate) fn apply_requests(&mut self, gui: &mut Gui) {
@@ -272,6 +278,9 @@ impl EventExecutor {
             gui.request_window(request);
         }
         gui.add_timers(self.timers.drain(..));
+        if let Some((alternative, data)) = self.drag.take() {
+            gui.start_drag(alternative, data);
+        }
         if std::mem::take(&mut self.layout) {
             gui.needs_layout = true;
         }

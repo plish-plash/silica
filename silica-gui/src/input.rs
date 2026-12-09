@@ -270,6 +270,10 @@ pub enum CursorIcon {
     NotAllowed,
     /// Something can be moved in any direction.
     Move,
+    /// What is being dragged would be copied here if it were dropped.
+    Copy,
+    /// What is being dragged can't be dropped here.
+    NoDrop,
     /// Something can be resized horizontally, such as a column or a vertical splitter.
     ResizeHorizontal,
     /// Something can be resized vertically, such as a row or a horizontal splitter.
@@ -592,6 +596,10 @@ impl Gui {
         let Some(kind) = self.input_kind(surface, &event) else {
             return (EventExecutor::new(), Some(event));
         };
+        // While something from this GUI is dragged, the pointer carries it rather than operating widgets.
+        if self.dragging_inside() {
+            return (self.drag_input(&kind), None);
+        }
         let base_region = self.base_region(self.root);
         let modal = self.popups.iter().rposition(|popup| popup.modal);
         // The popups, topmost first, each with the region it is seen through, whether it is waiting for a surface or
@@ -780,6 +788,47 @@ impl Gui {
         executor.apply_requests(self);
         let unhandled_event = if handled { None } else { Some(event) };
         (executor, unhandled_event)
+    }
+
+    /// Clears the hover state of every widget, as if the pointer had left them, when a drag starts or ends.
+    pub(crate) fn clear_hover(&mut self) {
+        let popups: Vec<_> = self
+            .popups
+            .iter()
+            .rev()
+            .filter(|popup| popup.state != PopupState::Pending)
+            .map(|popup| (popup.node, self.base_region(popup.node)))
+            .collect();
+        let base_region = self.base_region(self.root);
+        let mut dispatch = Dispatch {
+            nodes: &mut self.nodes,
+            theme: &self.theme,
+            children: &self.children,
+            surfaces: &self.surfaces,
+            disabled: &self.disabled,
+            input: GuiInput {
+                event: InputKind::PointerLeave,
+                pointer: self.pointer,
+                blocked: true,
+                captured: false,
+                focused: false,
+                focus_within: false,
+                modifiers: self.modifiers,
+            },
+            executor: EventExecutor::new(),
+            focus_within: Vec::new(),
+            skip: Vec::new(),
+            hit: None,
+            cursor: None,
+        };
+        for (node, region) in popups {
+            dispatch.tree(node, region, false);
+        }
+        dispatch.tree(self.root, base_region, false);
+        let mut executor = dispatch.executor;
+        executor.current = None;
+        self.deferred.take_events(&mut executor);
+        executor.apply_requests(self);
     }
 
     /// The focused widget and its ancestors, nearest first. Empty without a focused widget.

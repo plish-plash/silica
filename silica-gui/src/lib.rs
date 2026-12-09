@@ -147,6 +147,7 @@ mod command;
 mod context;
 mod context_menu;
 mod dialog;
+mod drag;
 mod events;
 mod file_dialog;
 mod glyph;
@@ -189,13 +190,22 @@ pub use zeroize::Zeroizing;
 
 pub(crate) use crate::events::CurrentWidget;
 pub use crate::{
-    clipboard::*, command::*, context::*, dialog::*, events::*, file_dialog::*, input::*, metric_style::*, popup::*,
-    shortcut::*, text_layout::*, widget::*, window::*,
+    clipboard::*, command::*, context::*, dialog::*, drag::*, events::*, file_dialog::*, input::*, metric_style::*,
+    popup::*, shortcut::*, text_layout::*, widget::*, window::*,
 };
 use crate::{
     popup::{Popup, PopupState},
     render::{GuiRenderer, ScrollRegion},
 };
+
+/// The nodes that indicators are drawn around.
+#[derive(Clone, Copy)]
+struct Indicators {
+    /// The node the focus indicator is drawn around.
+    focus: Option<NodeId>,
+    /// The node the drop ring is drawn around: the target of the drag in progress.
+    drop_target: Option<NodeId>,
+}
 
 new_key_type! {
     /// Identifies a node in a [`Gui`]'s tree.
@@ -310,6 +320,10 @@ pub struct Gui {
     tooltips: SecondaryMap<NodeId, String>,
     /// What the tooltip is doing.
     tooltip_state: tooltip::TooltipState,
+    /// What each node that accepts drops accepts.
+    drop_targets: SecondaryMap<NodeId, DropTarget>,
+    /// The drag in progress, if any.
+    drag: Option<drag::DragState>,
     /// When each widget's timer is due.
     timers: SecondaryMap<NodeId, web_time::Instant>,
     /// The file dialogs shown and not answered yet, with their handlers.
@@ -383,6 +397,8 @@ impl Gui {
             dialog_response: None,
             tooltips: SecondaryMap::new(),
             tooltip_state: Default::default(),
+            drop_targets: SecondaryMap::new(),
+            drag: None,
             timers: SecondaryMap::new(),
             file_dialogs: SlotMap::with_key(),
             file_dialogs_shown_by_host: false,
@@ -509,6 +525,8 @@ impl Gui {
         self.timers.clear();
         self.tooltips.clear();
         self.tooltip_state = Default::default();
+        self.drop_targets.clear();
+        self.drag = None;
         self.file_dialog_requests.clear();
         self.dialog_requests.clear();
         self.captured = None;
@@ -652,7 +670,7 @@ impl Gui {
         }
     }
 
-    /// Draws `id` and its subtree. `focus` is the node to draw the focus indicator around, if any.
+    /// Draws `id` and its subtree, with the focus indicator and the drop ring around the nodes in `indicators`.
     fn render_node(
         id: NodeId,
         nodes: &mut SlotMap<NodeId, Node>,
@@ -660,7 +678,7 @@ impl Gui {
         surfaces: &SecondaryMap<NodeId, SurfaceRole>,
         disabled: &SecondaryMap<NodeId, ()>,
         renderer: &mut GuiRenderer,
-        focus: Option<NodeId>,
+        indicators: Indicators,
     ) {
         let node = nodes.get_mut(id).unwrap();
         if node.area.hidden {
@@ -687,7 +705,7 @@ impl Gui {
         }
         if let Some(node_children) = children.get(id) {
             for child in node_children.iter() {
-                Self::render_node(*child, nodes, children, surfaces, disabled, renderer, focus);
+                Self::render_node(*child, nodes, children, surfaces, disabled, renderer, indicators);
             }
         }
         while renderer.scroll.len() > scroll_count {
@@ -696,7 +714,7 @@ impl Gui {
         renderer.foreground = foreground;
         renderer.highlighted = highlighted;
         renderer.disabled = parent_disabled;
-        if focus == Some(id) {
+        if indicators.focus == Some(id) {
             let node = &nodes[id];
             let (role, rect) = node
                 .widget
@@ -704,6 +722,20 @@ impl Gui {
                 .map_or((VisualRole::FOCUS, node.area.border_rect()), |widget| {
                     (widget.focus_role(), widget.focus_rect(&node.area, &renderer.theme))
                 });
+            renderer.draw_visual(role, VisualState::default(), rect);
+        }
+        // The drop ring has the shape of the focus indicator, and a node without a widget, such as a panel, is square.
+        if indicators.drop_target == Some(id) {
+            let node = &nodes[id];
+            let (role, rect) =
+                node.widget
+                    .as_ref()
+                    .map_or((VisualRole::DROP_SQUARE, node.area.border_rect()), |widget| {
+                        (
+                            drag::drop_role(widget.focus_role()),
+                            widget.focus_rect(&node.area, &renderer.theme),
+                        )
+                    });
             renderer.draw_visual(role, VisualState::default(), rect);
         }
     }
@@ -736,7 +768,10 @@ impl Gui {
             .get_or_insert_with(|| resources.upload_atlas(gpu, self.theme.atlas()))
             .bind_group()
             .clone();
-        let focus = self.focus_indicator();
+        let indicators = Indicators {
+            focus: self.focus_indicator(),
+            drop_target: self.drop_indicator(),
+        };
         // Every surface is drawn in the same frame of the glyph atlas, so that drawing one doesn't evict the glyphs of
         // another.
         resources.begin_frame();
@@ -780,7 +815,7 @@ impl Gui {
                     &self.surfaces,
                     &self.disabled,
                     &mut renderer,
-                    focus,
+                    indicators,
                 );
             }
             drop(renderer);

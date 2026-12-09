@@ -401,6 +401,15 @@ impl VisualRole {
     /// The focus indicator of a text field (or a spin box), drawn over the field's frame, so inside its border. Falls
     /// back to [`FOCUS_SQUARE`](Self::FOCUS_SQUARE).
     pub const FOCUS_SQUARE_FIELD: VisualRole = VisualRole("focus.square.field");
+    /// The ring around what something dragged would be dropped on, shaped like [`FOCUS`](Self::FOCUS) and drawn over
+    /// the same rectangle, in another color, while what is dragged is over something that accepts it.
+    pub const DROP: VisualRole = VisualRole("drop");
+    /// The drop ring around something with square corners, shaped like [`FOCUS_SQUARE`](Self::FOCUS_SQUARE). Falls
+    /// back to [`DROP`](Self::DROP).
+    pub const DROP_SQUARE: VisualRole = VisualRole("drop.square");
+    /// The drop ring around a text field, shaped like [`FOCUS_SQUARE_FIELD`](Self::FOCUS_SQUARE_FIELD). Falls back to
+    /// [`DROP_SQUARE`](Self::DROP_SQUARE).
+    pub const DROP_SQUARE_FIELD: VisualRole = VisualRole("drop.square.field");
     /// The visual roles every theme must define. The other `button.` roles fall back to [`BUTTON`](Self::BUTTON).
     pub const BUILT_IN: &[VisualRole] = &[
         Self::BUTTON,
@@ -415,6 +424,7 @@ impl VisualRole {
         Self::LIST_ROW,
         Self::SPLITTER_HANDLE,
         Self::FOCUS,
+        Self::DROP,
     ];
 }
 

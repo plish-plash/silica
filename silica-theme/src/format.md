@@ -130,8 +130,11 @@ All metrics except `button.padding`, `field.padding`, `segment.overlap`, `list.r
 | `focus` | The focus indicator of widgets with rounded corners, drawn over the focused widget's border box. |
 | `focus.square` | The focus indicator of something with square corners and no border of its own, such as a list's current row or a scroll area inside its panel, drawn at its edge. Falls back to `focus`. |
 | `focus.square.field` | The focus indicator of a text field or spin box, drawn over the field's frame, so inside its border. Falls back to `focus.square`. |
+| `drop` | The ring around what something dragged would be dropped on, while it is over something that accepts it: shaped like `focus`, over the same rectangle, in another color. |
+| `drop.square` | The drop ring around something with square corners, shaped like `focus.square`. Falls back to `drop`. |
+| `drop.square.field` | The drop ring around a text field, shaped like `focus.square.field`. Falls back to `drop.square`. |
 
-Of these, `button`, `checkmark`, `arrow.down`, `arrow.up.small`, `arrow.down.small`, `grip`, `track`, `progress`, `group.title`, `list.row`, `splitter.handle` and `focus` must be defined; the others fall back to them.
+Of these, `button`, `checkmark`, `arrow.down`, `arrow.up.small`, `arrow.down.small`, `grip`, `track`, `progress`, `group.title`, `list.row`, `splitter.handle`, `focus` and `drop` must be defined; the others fall back to them.
 
 ## Metric
 

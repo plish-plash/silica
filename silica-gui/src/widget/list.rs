@@ -15,6 +15,8 @@ pub enum ListLayout {
 
 /// The function that builds the content of an item's row.
 type BuildRow<T> = Rc<dyn Fn(&mut Gui, &T) -> NodeId>;
+/// What dragging items out of a list carries, from the items, and the command that does the same from the keyboard.
+type DragItems<T> = (CommandId, Rc<dyn Fn(&[&T]) -> DragData>);
 
 /// A list of items the user can select, scrolled vertically in a panel.
 ///
@@ -37,6 +39,10 @@ type BuildRow<T> = Rc<dyn Fn(&mut Gui, &T) -> NodeId>;
 /// for Tab, and the focus indicator goes around it. Assistive technology sees a list box whose options are named by the
 /// labels in the rows.
 ///
+/// A list can let its selected items be dragged out of it ([`set_drag`](WidgetId::set_drag)), to drop on something
+/// that accepts them. Dropping on a list is up to the app ([`Builder::drop_target`]), and the ring goes around the
+/// list's panel.
+///
 /// Every item has a row, however many there are; a list that only builds the rows in view is planned (ROADMAP, Future
 /// work). Create one with [`ListView::builder`] or [`ListView::multiple_builder`].
 pub struct ListView<T, M = SingleSelection> {
@@ -52,6 +58,8 @@ pub struct ListView<T, M = SingleSelection> {
     selection_bar: Option<NodeId>,
     /// The commands of the selection action bar.
     selection_actions: Vec<CommandId>,
+    /// What dragging the selected items carries, if they can be dragged.
+    drag: Option<DragItems<T>>,
     mode: PhantomData<M>,
 }
 
@@ -68,6 +76,8 @@ struct ListState {
     rects: Vec<PhysicalRect>,
     rows: Vec<WidgetId<ListRow>>,
     focused: bool,
+    /// Whether the selected items can be dragged out.
+    draggable: bool,
 }
 
 /// Something a row or the content tells the list view, which raises the app's events.
@@ -79,6 +89,8 @@ enum Notify {
     Activate(usize),
     /// A row was clicked, so the list takes the focus.
     Focus,
+    /// The pointer moved far enough with the button held on a selected row: the selection is dragged.
+    Drag,
 }
 
 impl ListState {
@@ -252,6 +264,8 @@ fn make_row<T>(
                 state: state.clone(),
                 notify: notify.clone(),
                 hovered: false,
+                press: None,
+                select_on_release: false,
             },
         )
 }
@@ -466,6 +480,24 @@ impl<T: 'static, M: 'static> WidgetId<ListView<T, M>> {
         }
         self.enable_selection_actions(gui);
     }
+    /// Lets the selected items be dragged out of the list, carrying what `data` makes of them, in order, to drop on
+    /// something that accepts it: pressing a selected row and moving the pointer drags every selected item, and
+    /// pressing another row selects it alone and drags it.
+    ///
+    /// `alternative` is the command that does the same from the keyboard, such as Copy, to paste the items elsewhere
+    /// (DESIGN.md, principle 7): usually one of the list's [selection actions](Self::set_selection_actions). The items
+    /// can be dragged only while it is enabled. Like the selection actions, this is a setter so that the command's
+    /// handler can use the list's handle.
+    pub fn set_drag<F>(&self, gui: &mut Gui, alternative: CommandId, data: F)
+    where
+        F: Fn(&[&T]) -> DragData + 'static,
+    {
+        let Some(list) = gui.get_widget_mut(*self) else {
+            return;
+        };
+        list.drag = Some((alternative, Rc::new(data)));
+        list.state.borrow_mut().draggable = true;
+    }
     /// Enables the selection action bar's commands while something is selected, and disables them while nothing is.
     fn enable_selection_actions(&self, gui: &mut Gui) {
         let Some(list) = gui.get_widget(*self) else {
@@ -582,6 +614,11 @@ struct ListRow {
     state: Rc<RefCell<ListState>>,
     notify: EventFn<Notify>,
     hovered: bool,
+    /// Where the primary button was pressed on the row, while it is held, if the list's items can be dragged.
+    press: Option<PhysicalPoint>,
+    /// Whether releasing the button selects the row alone: it was pressed in a selection of several items, which a
+    /// drag would carry, so the selection stays as it is until the button is released without a drag.
+    select_on_release: bool,
 }
 
 impl Widget for ListRow {
@@ -602,9 +639,19 @@ impl Widget for ListRow {
                 button: PointerButton::Primary,
                 clicks,
             } if over => {
-                if self.state.borrow_mut().click(self.index, input.modifiers) {
+                let mut state = self.state.borrow_mut();
+                let selected = state.selected.get(self.index).copied().unwrap_or(false);
+                self.select_on_release = state.draggable && selected && input.modifiers == Modifiers::NONE;
+                if self.select_on_release {
+                    state.current = Some(self.index);
+                    state.anchor = Some(self.index);
+                } else if state.click(self.index, input.modifiers) {
                     context.queue(&self.notify, Notify::Selection);
                 }
+                // A drag carries the selection, so it starts from a selected row: not one Ctrl+click deselected.
+                let selected = state.selected.get(self.index).copied().unwrap_or(false);
+                self.press = (state.draggable && selected).then_some(input.pointer);
+                drop(state);
                 if clicks >= 2 {
                     context.queue(&self.notify, Notify::Activate(self.index));
                 }
@@ -629,6 +676,26 @@ impl Widget for ListRow {
                 drop(state);
                 context.queue(&self.notify, Notify::Focus);
                 context.request_redraw();
+                InputAction::Block
+            }
+            InputKind::PointerMove if input.captured => {
+                if let Some(press) = self.press
+                    && (input.pointer - press).to_f32().length() >= context.drag_distance()
+                {
+                    self.press = None;
+                    self.select_on_release = false;
+                    context.queue(&self.notify, Notify::Drag);
+                }
+                InputAction::Block
+            }
+            InputKind::PointerUp {
+                button: PointerButton::Primary,
+            } if input.captured => {
+                self.press = None;
+                if std::mem::take(&mut self.select_on_release) && self.state.borrow_mut().select_only(self.index) {
+                    context.queue(&self.notify, Notify::Selection);
+                    context.request_redraw();
+                }
                 InputAction::Block
             }
             _ => InputAction::Pass,
@@ -839,6 +906,10 @@ impl<T: 'static, M: 'static> ListViewBuilder<T, M> {
             selected,
             on_activated,
         } = self;
+        let mut node = node;
+        // A drop target goes around the panel the rows scroll in, where the focus indicator goes, rather than the
+        // selection action bar too.
+        let drop_target = node.take_drop_target();
         let state = Rc::new(RefCell::new(ListState {
             multiple,
             layout,
@@ -848,6 +919,7 @@ impl<T: 'static, M: 'static> ListViewBuilder<T, M> {
             rects: Vec::new(),
             rows: Vec::new(),
             focused: false,
+            draggable: false,
         }));
         let placeholder = EventFn::new(|_, _| {});
         let content: NodeId = Gui::node_builder()
@@ -877,6 +949,7 @@ impl<T: 'static, M: 'static> ListViewBuilder<T, M> {
             .modify_style(|style| style.grow = true)
             .child(content)
             .build_parts(gui);
+        gui.set_drop_target(frame, drop_target);
         let node = node.modify_style(|style| style.direction = Direction::Column);
         let list = node.child(frame).build_widget(
             gui,
@@ -889,6 +962,7 @@ impl<T: 'static, M: 'static> ListViewBuilder<T, M> {
                 frame: frame.into(),
                 selection_bar: None,
                 selection_actions: Vec::new(),
+                drag: None,
                 mode: PhantomData::<M>,
             },
         );
@@ -905,6 +979,19 @@ impl<T: 'static, M: 'static> ListViewBuilder<T, M> {
                 }
             }
             Notify::Focus => context.gui().set_focus(content),
+            Notify::Drag => {
+                let indices = notify_state.borrow().selection();
+                let gui = context.gui();
+                let Some(view) = gui.get_widget(list) else {
+                    return;
+                };
+                let Some((alternative, data)) = &view.drag else {
+                    return;
+                };
+                let items: Vec<&T> = indices.iter().filter_map(|index| view.items.get(*index)).collect();
+                let (alternative, data) = (*alternative, data(&items));
+                gui.start_drag(alternative, data);
+            }
         });
         if let Some(list) = gui.get_widget_mut(list) {
             list.notify = notify.clone();
