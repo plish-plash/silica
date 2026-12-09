@@ -4,8 +4,9 @@
 //! An [`AssetSource`] opens files by a `/`-separated path relative to its root. The `load_*` functions read a file
 //! from any source and convert it, and every error is an [`AssetError`] naming the source and the path.
 //!
-//! This crate has no GPU types: PNGs are decoded into CPU [`Image`]s, and the crates that draw them upload them.
-//! It depends only on `silica-color`. `silica-gui` uses it to load themes (see
+//! This crate has no GPU types: PNGs are decoded into CPU [`Bitmap`]s, SVGs are parsed into [`Svg`]s and rendered on
+//! the CPU, and the crates that draw them upload what they render. An [`Image`] is either one. It depends only on
+//! `silica-color` in the workspace, and renders SVGs with `resvg`. `silica-gui` uses it to load themes (see
 //! `silica_theme::Theme::load`).
 //!
 //! # Cargo features
@@ -35,6 +36,7 @@
 
 #![warn(missing_docs)]
 
+mod bitmap;
 mod image;
 
 use std::{
@@ -51,7 +53,7 @@ use serde::de::DeserializeOwned;
 #[cfg(feature = "zip")]
 use zip::{ZipArchive, read::ZipFileSeek};
 
-pub use crate::image::*;
+pub use crate::{bitmap::*, image::*};
 
 type AssetPath = str;
 
@@ -337,10 +339,25 @@ pub fn load_yaml<S: AssetSource, T: DeserializeOwned + 'static>(asset_source: &m
     serde_saphyr::from_reader(reader)
         .map_err(|e| AssetError::with_path(asset_source, path, IoError::new(ErrorKind::InvalidData, e)))
 }
-/// Reads and decodes the PNG at `path`. See [`Image::read`] for the supported formats.
+/// Reads the image at `path`: an SVG if its name ends in `.svg` ([`load_svg`]), and otherwise a PNG
+/// ([`load_bitmap`]).
 pub fn load_image<S: AssetSource>(asset_source: &mut S, path: &AssetPath) -> Result<Image> {
+    if path.ends_with(".svg") {
+        load_svg(asset_source, path).map(Image::from)
+    } else {
+        load_bitmap(asset_source, path).map(Image::from)
+    }
+}
+/// Reads and parses the SVG at `path`. See [`Svg::from_data`].
+pub fn load_svg<S: AssetSource>(asset_source: &mut S, path: &AssetPath) -> Result<Svg> {
+    let data = load_bytes(asset_source, path)?;
+    Svg::from_data(&data)
+        .map_err(|e| AssetError::with_path(asset_source, path, IoError::new(ErrorKind::InvalidData, e)))
+}
+/// Reads and decodes the PNG at `path`. See [`Bitmap::read`] for the supported formats.
+pub fn load_bitmap<S: AssetSource>(asset_source: &mut S, path: &AssetPath) -> Result<Bitmap> {
     let reader = asset_source.load(path)?;
-    Image::read(reader).map_err(|e| {
+    Bitmap::read(reader).map_err(|e| {
         let error = match e {
             png::DecodingError::IoError(error) => error,
             png::DecodingError::Format(_) => IoError::new(ErrorKind::InvalidData, e),

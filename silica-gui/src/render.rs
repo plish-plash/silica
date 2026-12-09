@@ -1,4 +1,5 @@
 use std::{
+    collections::HashMap,
     hash::{Hash, Hasher},
     num::NonZeroU64,
     ops::Range,
@@ -8,9 +9,9 @@ use std::{
 use bytemuck::{Pod, Zeroable};
 use euclid::{Box2D, point2, size2};
 use parley::{Layout, PositionedLayoutItem};
-use silica_asset::Image;
+use silica_asset::{Bitmap, Image};
 use silica_layout::{PhysicalPoint, PhysicalRect, PhysicalVector, ScaleFactor};
-use silica_theme::{IconImage, PartColors, TextBrush};
+use silica_theme::{PartColors, TextBrush};
 use silica_wgpu::{Gpu, ResizableBuffer, TargetSize, Texture, TextureConfig, UvRect, draw::DrawQuad, wgpu};
 
 use crate::{
@@ -219,6 +220,17 @@ pub struct GuiResources {
     texture_config: TextureConfig,
     quad_pipeline: QuadPipeline,
     glyph_atlas: GlyphAtlas,
+    /// The textures of images too large for the glyph atlas, by image id and size (0 by 0 for a bitmap, which is
+    /// uploaded at its own size).
+    images: HashMap<(u64, u32, u32), ImageTexture>,
+    /// The frame being drawn, counted by [`begin_frame`](Self::begin_frame).
+    frame: u64,
+}
+
+/// The texture of an image drawn by [`GuiRenderer::draw_image`], and the frame it was last drawn in.
+struct ImageTexture {
+    texture: Texture,
+    used: u64,
 }
 
 impl GuiResources {
@@ -232,6 +244,8 @@ impl GuiResources {
             texture_config,
             quad_pipeline,
             glyph_atlas: GlyphAtlas::new(),
+            images: HashMap::new(),
+            frame: 0,
         }
     }
     /// The render target size last given to [`resize`](Self::resize).
@@ -246,19 +260,19 @@ impl GuiResources {
     pub fn texture_config(&self) -> &TextureConfig {
         &self.texture_config
     }
-    /// Uploads `image` to a new texture that can be drawn with [`GuiRenderer::draw_quad`].
-    pub fn upload_image(&self, gpu: Gpu, image: &Image) -> Texture {
+    /// Uploads `bitmap` to a new texture that can be drawn with [`GuiRenderer::draw_quad`].
+    pub fn upload_bitmap(&self, gpu: Gpu, bitmap: &Bitmap) -> Texture {
         Texture::new_with_data(
             gpu,
             &self.texture_config,
-            image.size().cast_unit(),
+            bitmap.size().cast_unit(),
             wgpu::TextureFormat::Rgba8UnormSrgb,
-            image.data(),
+            bitmap.data(),
         )
     }
     /// Uploads a theme's atlas. Its channels are coverage, not colors, so they are stored as they are, without sRGB
     /// decoding.
-    pub(crate) fn upload_atlas(&self, gpu: Gpu, image: &Image) -> Texture {
+    pub(crate) fn upload_atlas(&self, gpu: Gpu, image: &Bitmap) -> Texture {
         Texture::new_with_data(
             gpu,
             &self.texture_config,
@@ -271,10 +285,13 @@ impl GuiResources {
     pub fn resize(&mut self, size: TargetSize) {
         self.size = size;
     }
-    /// Starts a frame of the glyph atlas: glyphs drawn before this can be evicted. Called once for every surface the
-    /// GUI draws, before any of them.
+    /// Starts a frame of the glyph atlas: glyphs drawn before this can be evicted. Drops the textures of the images
+    /// that weren't drawn in the frame before. Called once for every surface the GUI draws, before any of them.
     pub(crate) fn begin_frame(&mut self) {
         self.glyph_atlas.begin_frame();
+        let previous = self.frame;
+        self.images.retain(|_, image| image.used == previous);
+        self.frame += 1;
     }
 }
 
@@ -446,6 +463,8 @@ pub struct GuiRenderer<'a> {
 }
 
 impl<'a> GuiRenderer<'a> {
+    /// The longest side, in physical pixels, of the images [`draw_image`](Self::draw_image) keeps in the glyph atlas.
+    pub const ATLAS_IMAGE_SIZE: u32 = 256;
     /// Texture coordinates that tell the shader to skip the texture and draw a solid color.
     pub const UV_WHITE: UvRect = UvRect::new(point2(-2.0, 0.0), point2(-2.0, 0.0));
 
@@ -507,20 +526,20 @@ impl<'a> GuiRenderer<'a> {
         let texture = self.theme_texture.clone();
         self.push_quad(texture, quad.into());
     }
-    /// Uploads `image` to a texture for [`draw_quad`](Self::draw_quad), for a widget that shows an image that is
-    /// content. Keep the texture and draw it in later frames, along with the [`target_format`](Self::target_format) it
-    /// was uploaded for: a host that renders to targets of another format draws with other resources, which need their
-    /// own texture.
-    pub fn upload_image(&mut self, image: &Image) -> Texture {
-        self.resources.upload_image(self.gpu, image)
+    /// Uploads `bitmap` to a texture for [`draw_quad`](Self::draw_quad), for a widget that draws a texture of its own.
+    /// Keep the texture and draw it in later frames, along with the [`target_format`](Self::target_format) it was
+    /// uploaded for: a host that renders to targets of another format draws with other resources, which need their own
+    /// texture. To draw an [`Image`], [`draw_image`](Self::draw_image) does this itself.
+    pub fn upload_bitmap(&mut self, bitmap: &Bitmap) -> Texture {
+        self.resources.upload_bitmap(self.gpu, bitmap)
     }
-    /// The format of the render target the frame is drawn to, which [`upload_image`](Self::upload_image)'s textures are
-    /// for.
+    /// The format of the render target the frame is drawn to, which [`upload_bitmap`](Self::upload_bitmap)'s textures
+    /// are for.
     pub fn target_format(&self) -> wgpu::TextureFormat {
         self.resources.format()
     }
     /// Draws a quad from another texture, such as an image that is content. The texture must have been created with
-    /// [`GuiResources::texture_config`], for example by [`GuiResources::upload_image`].
+    /// [`GuiResources::texture_config`], for example by [`GuiResources::upload_bitmap`].
     pub fn draw_quad(&mut self, texture: &Texture, quad: Quad) {
         self.push_quad(texture.bind_group().clone(), quad.into());
     }
@@ -647,29 +666,106 @@ impl<'a> GuiRenderer<'a> {
             }
         }
     }
-    /// Draws `icon` `size` physical pixels square with its top left corner at `origin`, in `color`. It is rasterized
-    /// into the glyph atlas the first time it is drawn at that size.
-    pub(crate) fn draw_icon_image(&mut self, icon: &IconImage, size: u32, origin: PhysicalPoint, color: Rgba) {
-        let key = AtlasKey::Icon { id: icon.id(), size };
+    /// Draws `icon` as a mask `size` physical pixels square with its top left corner at `origin`, in `color`. It is
+    /// rendered into the glyph atlas the first time it is drawn at that size.
+    pub(crate) fn draw_icon_image(&mut self, icon: &Image, size: u32, origin: PhysicalPoint, color: Rgba) {
+        let rect = Box2D::from_origin_and_size(origin, size2(size as i32, size as i32));
+        let key = AtlasKey::Mask { id: icon.id(), size };
+        self.draw_from_atlas(key, rect, color, || icon.render_mask(size));
+    }
+    /// Draws `image` in its own colors, stretched over `rect`, in physical pixels. Keep its proportions by choosing
+    /// `rect`, as a [`Picture`](crate::Picture) does.
+    ///
+    /// An SVG is rendered at the size it is drawn, so it is sharp at any scale, and a bitmap is scaled. Small images
+    /// (up to [`ATLAS_IMAGE_SIZE`](Self::ATLAS_IMAGE_SIZE) pixels on their longer side) are rendered into the glyph
+    /// atlas once for each size, and drawn with the text, so many of them, such as the icons of a grid of files, cost
+    /// little. Larger ones get a texture of their own, kept while they are drawn in every frame: a bitmap's at its own
+    /// size, scaled when drawn, and an SVG's at the size it is drawn.
+    pub fn draw_image(&mut self, image: &Image, rect: PhysicalRect) {
+        if rect.is_empty() {
+            return;
+        }
+        let (width, height) = (rect.width() as u32, rect.height() as u32);
+        if width.max(height) <= Self::ATLAS_IMAGE_SIZE {
+            let key = AtlasKey::Image {
+                id: image.id(),
+                width,
+                height,
+            };
+            self.draw_from_atlas(key, rect.to_box2d(), Rgba::WHITE, || image.render(width, height));
+            return;
+        }
+        // A bitmap is uploaded once at its own size, whatever size it is drawn at.
+        let key = match image.bitmap() {
+            Some(_) => (image.id(), 0, 0),
+            None => (image.id(), width, height),
+        };
+        let resources = &mut *self.resources;
+        let frame = resources.frame;
+        let texture = match resources.images.entry(key) {
+            std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                let bitmap = match image.bitmap() {
+                    Some(bitmap) => std::borrow::Cow::Borrowed(bitmap),
+                    None => match image.render(width, height) {
+                        Some(bitmap) => std::borrow::Cow::Owned(bitmap),
+                        None => return,
+                    },
+                };
+                let texture = Texture::new_with_data(
+                    self.gpu,
+                    &resources.texture_config,
+                    bitmap.size().cast_unit(),
+                    wgpu::TextureFormat::Rgba8UnormSrgb,
+                    bitmap.data(),
+                );
+                entry.insert(ImageTexture { texture, used: frame })
+            }
+        };
+        texture.used = frame;
+        let bind_group = texture.texture.bind_group().clone();
+        let quad = Quad {
+            rect: rect.to_box2d(),
+            uv: UvRect::new(point2(0.0, 0.0), point2(1.0, 1.0)),
+            color: Rgba::WHITE,
+        };
+        self.push_quad(bind_group, quad.into());
+    }
+    /// The image the GUI's [`IconProvider`](crate::IconProvider) gives for the first of `names` it has, each falling
+    /// back along its dashes before the next, to be drawn `size` logical pixels square in its colors (see
+    /// [`IconProvider::picture`](crate::IconProvider::picture)); `None` without a provider, or if it has none of them.
+    /// What it finds is kept until the provider or the theme changes, so this is cheap to call in every frame.
+    pub fn find_picture(&mut self, names: &[impl AsRef<str>], size: u32) -> Option<Image> {
+        self.icons.find_picture(names, size, self.scale)
+    }
+    /// Draws what `render` renders (white with coverage for a mask, or colors) over `rect`, from the glyph atlas under
+    /// `key`, rendering it into the atlas if it isn't there yet.
+    fn draw_from_atlas(
+        &mut self,
+        key: AtlasKey,
+        rect: Box2D<i32, Physical>,
+        color: Rgba,
+        render: impl FnOnce() -> Option<Bitmap>,
+    ) {
         let atlas = &mut self.resources.glyph_atlas;
-        let image = atlas.get(self.gpu, &self.resources.texture_config, key, |_| {
-            let image = icon.rasterize(size)?;
+        let glyph = atlas.get(self.gpu, &self.resources.texture_config, key, |_| {
+            let bitmap = render()?;
             Some(GlyphImage {
                 left: 0,
                 top: 0,
-                width: size,
-                height: size,
-                color: false,
-                data: image.data().to_vec(),
+                width: bitmap.width() as u32,
+                height: bitmap.height() as u32,
+                color: !matches!(key, AtlasKey::Mask { .. }),
+                data: bitmap.data().to_vec(),
             })
         });
-        let (Some(image), Some(texture)) = (image, atlas.texture()) else {
+        let (Some(glyph), Some(texture)) = (glyph, atlas.texture()) else {
             return;
         };
         let texture = texture.bind_group().clone();
         let quad = Quad {
-            rect: Box2D::from_origin_and_size(origin, size2(size as i32, size as i32)),
-            uv: image.uv,
+            rect,
+            uv: glyph.uv,
             color,
         };
         self.push_quad(texture, quad.into());

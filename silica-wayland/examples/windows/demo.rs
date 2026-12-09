@@ -27,6 +27,25 @@ fn file_name(path: &Path) -> String {
         .into_owned()
 }
 
+/// The icon a file is listed with if the icon theme has none for it: a plain page, in color.
+const FILE_SVG: &[u8] = br##"<svg width="16" height="16" xmlns="http://www.w3.org/2000/svg">
+  <path d="M3.5,1.5 H10 L12.5,4 V14.5 H3.5 Z" fill="#fafafa" stroke="#888"/>
+</svg>"##;
+
+/// The icon theme's names for the icon of a file like `path`, as a file browser would give them from its mime type: the
+/// type's own icon, then its generic one.
+fn icon_names(path: &Path) -> &'static [&'static str] {
+    match path.extension().and_then(|extension| extension.to_str()) {
+        Some("rs") => &["text-rust", "text-x-generic"],
+        Some("md") => &["text-markdown", "text-x-generic"],
+        Some("png") => &["image-png", "image-x-generic"],
+        Some("jpg" | "jpeg") => &["image-jpeg", "image-x-generic"],
+        Some("toml" | "txt") => &["text-x-generic"],
+        _ if path.is_dir() => &["folder"],
+        _ => &["application-octet-stream", "unknown"],
+    }
+}
+
 /// The paths of `files` as text, one to a line, as Copy puts them on the clipboard and a drag offers them to text.
 fn paths_text(files: &[&PathBuf]) -> String {
     let paths: Vec<_> = files.iter().map(|path| path.to_string_lossy()).collect();
@@ -113,8 +132,20 @@ impl Demo {
         let fullscreen = Button::checkbox_builder("Fullscreen").build(gui, |mut context, on| {
             context.app::<Demo>().send(Message::SetFullscreen(on));
         });
-        let files = ListView::multiple_builder("Files", |gui, path: &PathBuf| {
-            Label::builder(&file_name(path)).build(gui).into()
+        // Each file is listed with its icon from the desktop's icon theme, in color.
+        let file_icon = Image::from_svg(FILE_SVG).unwrap();
+        let files = ListView::multiple_builder("Files", move |gui, path: &PathBuf| {
+            let icon = Picture::decorative_builder(file_icon.clone())
+                .named(icon_names(path))
+                .size(Size::new(4, 4))
+                .build(gui);
+            let name = Label::builder(&file_name(path)).build(gui);
+            Gui::row()
+                .cross_align(Align::Center)
+                .gap(MetricRole::SPACING_RELATED)
+                .child(icon)
+                .child(name)
+                .build(gui)
         })
         .items(starting_files())
         .min_height(50)

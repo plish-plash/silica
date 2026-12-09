@@ -17,8 +17,8 @@ use calloop::{
 };
 use silica_app::{App, AppContext, Backend, Capabilities, MessageSender, WindowId, WindowOptions};
 use silica_gui::{
-    DialogId, DialogRequest, DialogResponse, EventExecutor, FileDialogId, FileDialogRequest, Gui, HostCapabilities,
-    HostRequest, IconProvider, Image, InputPurpose, KeyInput, Limit, NodeId, PhysicalSizeLimit, PopupEvent,
+    Bitmap, DialogId, DialogRequest, DialogResponse, EventExecutor, FileDialogId, FileDialogRequest, Gui,
+    HostCapabilities, HostRequest, IconProvider, InputPurpose, KeyInput, Limit, NodeId, PhysicalSizeLimit, PopupEvent,
     PopupPlacement, PopupSide, Themes, Variant, WindowRequest,
 };
 use smithay_client_toolkit::{
@@ -1257,7 +1257,7 @@ impl<A: App> Wayland<A> {
     /// `images` of different sizes (square, gamma-encoded), the best of which is used if the theme lacks it. Apps
     /// with a desktop file rarely need this: their icon comes from it, by their app ID. Returns whether it could:
     /// `false` if the window is closed or isn't an ordinary window, or the compositor doesn't support the protocol.
-    pub fn set_window_icon(&mut self, window: WindowId, name: Option<&str>, images: &[Image]) -> bool {
+    pub fn set_window_icon(&mut self, window: WindowId, name: Option<&str>, images: &[Bitmap]) -> bool {
         let Some(manager) = self.protocols.icon.clone() else {
             return false;
         };

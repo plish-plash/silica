@@ -1,4 +1,5 @@
-//! The glyph atlas: rasterized glyphs and icons packed into one texture, drawn as quads with the rest of the GUI.
+//! The glyph atlas: rasterized glyphs, icons and small images packed into one texture, drawn as quads with the rest of
+//! the GUI.
 
 use std::collections::HashMap;
 
@@ -24,14 +25,21 @@ pub(crate) struct GlyphKey {
     pub skew: u32,
 }
 
-/// What identifies an image in the atlas: a glyph, or an icon rasterized at a size.
+/// What identifies an image in the atlas: a glyph, an image rendered as an icon's mask, or an image rendered in its
+/// colors, each at a size.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum AtlasKey {
     Glyph(GlyphKey),
-    /// An icon's [id](silica_theme::IconImage::id), and its size in physical pixels.
-    Icon {
+    /// An [image's id](silica_asset::Image::id), and the size of its square mask in physical pixels.
+    Mask {
         id: u64,
         size: u32,
+    },
+    /// An image's id, and its size in physical pixels.
+    Image {
+        id: u64,
+        width: u32,
+        height: u32,
     },
 }
 
@@ -54,7 +62,8 @@ struct Entry {
 }
 
 /// Rasterized glyphs, packed into a texture that grows as needed. Icons are kept here too: drawn in one color, they are
-/// what a glyph is, a white image with its coverage in alpha.
+/// what a glyph is, a white image with its coverage in alpha. So are small pictures, in their colors, as color glyphs
+/// (emoji) are.
 ///
 /// Glyphs not drawn in the current frame are evicted when the texture is full. If that doesn't make room, the atlas
 /// starts over with a new texture, twice as large up to the device's limit: quads recorded earlier in the frame keep

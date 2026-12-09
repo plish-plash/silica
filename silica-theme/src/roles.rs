@@ -4,13 +4,13 @@ use std::fmt;
 
 use euclid::{Box2D, SideOffsets2D};
 use serde::Deserialize;
-use silica_asset::Image;
+use silica_asset::Bitmap;
 use silica_color::Rgba;
 
 /// A rectangle in a theme's atlas, in pixels: `min` is inclusive and `max` exclusive.
-pub type AtlasRect = Box2D<u32, Image>;
+pub type AtlasRect = Box2D<u32, Bitmap>;
 /// The size of a nine-slice's corners on each side, in atlas pixels.
-pub type AtlasInsets = SideOffsets2D<u32, Image>;
+pub type AtlasInsets = SideOffsets2D<u32, Bitmap>;
 
 macro_rules! role_type {
     ($(#[$doc:meta])* $name:ident) => {
@@ -63,8 +63,8 @@ role_type! {
     VisualRole
 }
 
-/// What an icon shows, such as opening a document. The theme gives each role an [`IconImage`](crate::IconImage), drawn in
-/// the foreground color, and an app adds its own with an [`Extension`](crate::Extension).
+/// What an icon shows, such as opening a document. The theme gives each role an [`Image`](silica_asset::Image), drawn
+/// as a template in the foreground color, and an app adds its own with an [`Extension`](crate::Extension).
 ///
 /// Names follow the freedesktop icon naming specification (`document-open`, `edit-delete`), so that the same names find
 /// icons in a Linux icon theme. A role that isn't defined falls back to the role named without its last dash-separated

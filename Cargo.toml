@@ -51,8 +51,8 @@ pollster = "1.0"
 raw-window-handle = "0.6"
 # silica-winit shows each platform's file dialogs with it.
 rfd = { version = "0.18", default-features = false }
-# Rasterizes SVGs: theme icons in silica-theme, and the atlas in the atlas tool. Crates turn off its default features,
-# which read system fonts.
+# Renders SVGs: images in silica-asset, and the atlas in the atlas tool. Crates turn off its default features, which
+# read system fonts.
 resvg = "0.51"
 serde = "1.0"
 serde-saphyr = "3.0"

@@ -38,7 +38,6 @@
 
 mod extension;
 mod fonts;
-mod icon;
 mod roles;
 
 use std::{
@@ -52,13 +51,12 @@ use euclid::SideOffsets2D;
 /// The text layout library whose contexts [`FontSystem`] holds.
 pub use parley;
 use serde::{Deserialize, Deserializer, de::Error as _};
-use silica_asset::{AssetError, AssetSource, Image, MemorySource};
+use silica_asset::{AssetError, AssetSource, Bitmap, Image, MemorySource};
 use silica_color::Rgba;
 
 pub use crate::{
     extension::{Extension, ExtensionError},
     fonts::{FontSystem, SystemFonts, TextBrush},
-    icon::{IconError, IconImage},
     roles::*,
 };
 
@@ -211,7 +209,7 @@ struct ThemeConfig {
 pub struct Theme {
     variant: Variant,
     font_system: FontSystem,
-    atlas: Rc<Image>,
+    atlas: Rc<Bitmap>,
     texture_scale: f32,
     colors: HashMap<String, Rgba>,
     fonts: HashMap<String, Font>,
@@ -219,7 +217,7 @@ pub struct Theme {
     surfaces: HashMap<String, Look>,
     states: StateRules,
     visuals: HashMap<String, Visual>,
-    icons: HashMap<String, IconImage>,
+    icons: HashMap<String, Image>,
 }
 
 /// The fonts of the built-in themes, Inter in two weights, embedded once for both.
@@ -354,7 +352,7 @@ impl Theme {
                 .map_err(|message| invalid(asset_source, format!("surface {name}: {message}")))?;
             surfaces.insert(name, look);
         }
-        let atlas = silica_asset::load_image(asset_source, &config.texture)?;
+        let atlas = silica_asset::load_bitmap(asset_source, &config.texture)?;
         let icons = load_icons(asset_source, config.icons)?;
         let theme = Theme {
             variant: config.variant,
@@ -524,7 +522,7 @@ impl Theme {
         &self.font_system
     }
     /// The atlas image that every visual's images are in. Each image in it is a template (see [`PartColors`]).
-    pub fn atlas(&self) -> &Image {
+    pub fn atlas(&self) -> &Bitmap {
         &self.atlas
     }
     /// How many atlas pixels make one logical pixel: images are drawn at their size in the atlas divided by this. An
@@ -561,12 +559,12 @@ impl Theme {
     /// The icon for `role`, falling back along its dash-separated name ([`IconRole::fallbacks`]), or `None` if neither
     /// it nor any role it falls back to is defined. Every built-in icon is defined. Icons are templates, drawn in the
     /// foreground color.
-    pub fn icon(&self, role: IconRole) -> Option<&IconImage> {
+    pub fn icon(&self, role: IconRole) -> Option<&Image> {
         role.fallbacks().find_map(|name| self.icons.get(name))
     }
     /// The icon named exactly `name`, without falling back, or `None` if the theme doesn't define it. For looking an
     /// icon up in several places, each name before the shorter one it falls back to.
-    pub fn icon_named(&self, name: &str) -> Option<&IconImage> {
+    pub fn icon_named(&self, name: &str) -> Option<&Image> {
         self.icons.get(name)
     }
     /// The look for `role`, falling back along its name, or `None` if neither it nor any role it falls back to is
@@ -607,17 +605,14 @@ impl Theme {
 pub(crate) fn load_icons<S: AssetSource>(
     asset_source: &mut S,
     icons: HashMap<String, String>,
-) -> Result<HashMap<String, IconImage>, AssetError> {
-    let mut loaded: HashMap<String, IconImage> = HashMap::new();
+) -> Result<HashMap<String, Image>, AssetError> {
+    let mut loaded: HashMap<String, Image> = HashMap::new();
     let mut result = HashMap::new();
     for (name, path) in icons {
         let icon = match loaded.get(&path) {
             Some(icon) => icon.clone(),
             None => {
-                let data = silica_asset::load_bytes(asset_source, &path)?;
-                let icon = IconImage::from_svg(&data).map_err(|error| {
-                    AssetError::with_path(&*asset_source, &path, IoError::new(ErrorKind::InvalidData, error))
-                })?;
+                let icon = Image::from(silica_asset::load_svg(asset_source, &path)?);
                 loaded.insert(path, icon.clone());
                 icon
             }
@@ -1229,7 +1224,7 @@ surfaces:
 
         // From memory, icons are added in code.
         assert!(Extension::from_bytes("test", yaml).is_err());
-        let icon = IconImage::from_svg(svg).unwrap();
+        let icon = Image::from_svg(svg).unwrap();
         let extension = Extension::default().with_icon("myapp-frobnicate", icon.clone());
         let theme = Theme::light().extend(&extension).unwrap();
         assert_eq!(theme.icon(IconRole::new("myapp-frobnicate-more")), Some(&icon));

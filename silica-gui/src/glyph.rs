@@ -258,7 +258,7 @@ fn bitmap(font: &FontRef, glyph: GlyphId, request: &GlyphRequest) -> Option<Glyp
     // Premultiplied RGBA, so that scaling blends colors correctly.
     let pixels: Vec<[f32; 4]> = match bitmap.data {
         BitmapData::Png(data) => {
-            let image = silica_asset::Image::read(std::io::Cursor::new(data)).ok()?;
+            let image = silica_asset::Bitmap::read(std::io::Cursor::new(data)).ok()?;
             if image.width() != width || image.height() != height {
                 return None;
             }

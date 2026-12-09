@@ -10,7 +10,7 @@ use serde::Deserialize;
 use silica_asset::{AssetError, AssetSource, MemorySource};
 use silica_color::Rgba;
 
-use crate::{Font, IconImage, Look, Metric, MetricConfig, Theme, Variant, Visual, fallbacks, load_icons};
+use crate::{Font, Image, Look, Metric, MetricConfig, Theme, Variant, Visual, fallbacks, load_icons};
 
 /// A value in an extension: a literal, or the name of another role of the same kind.
 #[derive(Clone, Debug, Deserialize)]
@@ -85,7 +85,7 @@ struct ExtensionConfig {
 #[derive(Debug, Default)]
 pub struct Extension {
     config: ExtensionConfig,
-    icons: HashMap<String, IconImage>,
+    icons: HashMap<String, Image>,
 }
 
 /// The error from [`Theme::extend`]: a reference that names no role, or references that form a cycle. It names the
@@ -139,9 +139,9 @@ impl Extension {
         })
     }
     /// The extension with the icon `name` added, or replaced, such as an SVG embedded in the program and parsed with
-    /// [`IconImage::from_svg`]. Name it as in the freedesktop icon naming specification, starting with the app's name
+    /// [`Image::from_svg`]. Name it as in the freedesktop icon naming specification, starting with the app's name
     /// for an icon of its own (`myapp-frobnicate`), so that it never takes the name of an icon of an icon theme.
-    pub fn with_icon(mut self, name: impl Into<String>, icon: IconImage) -> Self {
+    pub fn with_icon(mut self, name: impl Into<String>, icon: Image) -> Self {
         self.icons.insert(name.into(), icon);
         self
     }

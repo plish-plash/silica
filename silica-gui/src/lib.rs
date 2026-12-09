@@ -181,16 +181,16 @@ mod window;
 
 use std::{any::Any, marker::PhantomData, rc::Rc};
 
-/// A decoded image, such as what a [`Picture`] shows.
-pub use silica_asset::Image;
+/// Images: what a [`Picture`] shows and an [`Icon`] draws, from decoded pixels or SVGs.
+pub use silica_asset::{Bitmap, BitmapSize, Image, ImageSize, Svg, SvgError};
 pub use silica_color::*;
 pub use silica_layout::*;
 /// Theme data, re-exported for its value types, such as [`Look`](silica_theme::Look).
 pub use silica_theme;
 pub use silica_theme::{
-    ColorRole, CommandRole, Extension, ExtensionError, Font, FontRole, FontSystem, IconError, IconImage, IconRole,
-    Interaction, Metric, MetricRole, MissingRoles, PartColors, RoleSet, SurfaceRole, SystemFonts, Theme, Themes,
-    Variant, VariantMismatch, VisualRole, VisualState,
+    ColorRole, CommandRole, Extension, ExtensionError, Font, FontRole, FontSystem, IconRole, Interaction, Metric,
+    MetricRole, MissingRoles, PartColors, RoleSet, SurfaceRole, SystemFonts, Theme, Themes, Variant, VariantMismatch,
+    VisualRole, VisualState,
 };
 pub use silica_wgpu::draw::Sides;
 use silica_wgpu::{Gpu, Texture, wgpu};

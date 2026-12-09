@@ -1,21 +1,34 @@
 //! The icons of the user's freedesktop icon theme, as the GUIs' icon provider.
 
-use std::{cell::RefCell, collections::HashMap, fs::File, io::BufReader, path::PathBuf, sync::Arc};
+use std::{
+    cell::{Cell, RefCell},
+    collections::HashMap,
+    fs::File,
+    io::BufReader,
+    path::PathBuf,
+    sync::Arc,
+};
 
 use icon::{FileType, Icons, Theme};
-use silica_gui::{IconImage, IconProvider, Image, ScaleFactor};
+use silica_gui::{Bitmap, IconProvider, Image, ScaleFactor};
 
-/// The symbolic icons of an installed icon theme (the freedesktop icon theme specification), found with the `icon`
-/// crate, which follows the theme's inheritance down to `hicolor`.
+/// The icons of an installed icon theme (the freedesktop icon theme specification), found with the `icon` crate, which
+/// follows the theme's inheritance down to `hicolor`.
 ///
-/// For each name, it looks for `name-symbolic`, then `name` if that icon is drawn in one color
-/// ([`IconImage::is_one_color`]): GUIs draw icons as templates in the foreground color, so a full-color icon would
-/// become a silhouette, and the theme's icon is used instead. Only the coverage of an icon is used, so the colors and
-/// recoloring classes of symbolic icons don't matter.
+/// For each icon's name, it looks for `name-symbolic`, then `name` if that icon is drawn in one color
+/// ([`Image::is_one_color`]): GUIs draw icons as templates in the foreground color, so a full-color icon would become a
+/// silhouette, and the theme's icon is used instead. Only the coverage of an icon is used, so the colors and recoloring
+/// classes of symbolic icons don't matter. Pictures, drawn in their own colors, are looked up by their name alone.
 pub(crate) struct SystemIcons {
     theme: Arc<Theme>,
-    /// Each file loaded so far, shared by every window: `None` if it couldn't be read or isn't drawn in one color.
-    loaded: RefCell<HashMap<PathBuf, Option<IconImage>>>,
+    /// Each file loaded so far, shared by every window and by icons and pictures: `None` if it couldn't be read.
+    loaded: RefCell<HashMap<PathBuf, Option<Loaded>>>,
+}
+
+/// An image loaded from a file, and whether it is drawn in one color, found out the first time it is used as an icon.
+struct Loaded {
+    image: Image,
+    one_color: Cell<Option<bool>>,
 }
 
 impl SystemIcons {
@@ -36,45 +49,60 @@ impl SystemIcons {
             loaded: RefCell::default(),
         })
     }
-    /// The icon in `path`, if it can be read and, unless it is `symbolic`, is drawn in one color.
-    fn load(&self, path: PathBuf, file_type: FileType, symbolic: bool) -> Option<IconImage> {
-        self.loaded
-            .borrow_mut()
-            .entry(path)
+    /// The image named `name` for `size` logical pixels at `scale`, if the theme has it and it can be read. Unless
+    /// `full_color`, only if it is symbolic or drawn in one color.
+    fn find(&self, name: &str, size: u32, scale: ScaleFactor, symbolic: bool, full_color: bool) -> Option<Image> {
+        // Icon themes have whole scales: at a fractional one, the next larger is scaled down.
+        let scale = (scale.get().ceil() as u32).max(1);
+        let file = self.theme.find_icon(name, size, scale)?;
+        let mut loaded = self.loaded.borrow_mut();
+        let loaded = loaded
+            .entry(file.path().to_owned())
             .or_insert_with_key(|path| {
-                let icon = match file_type {
+                let image = match file.file_type() {
                     FileType::Svg => {
                         let data = std::fs::read(path).ok()?;
-                        IconImage::from_svg(&data)
+                        Image::from_svg(&data)
                             .inspect_err(|error| log::warn!("can't use the icon {}: {error}", path.display()))
                             .ok()?
                     }
                     FileType::Png => {
                         let file = File::open(path).ok()?;
-                        let image = Image::read(BufReader::new(file))
+                        Bitmap::read(BufReader::new(file))
                             .inspect_err(|error| log::warn!("can't use the icon {}: {error}", path.display()))
-                            .ok()?;
-                        IconImage::from_bitmap(image)
+                            .ok()?
+                            .into()
                     }
                     FileType::Xpm => return None,
                 };
-                (symbolic || icon.is_one_color()).then_some(icon)
+                Some(Loaded {
+                    image,
+                    one_color: Cell::new(None),
+                })
             })
-            .clone()
+            .as_ref()?;
+        let one_color = || match loaded.one_color.get() {
+            Some(one_color) => one_color,
+            None => {
+                let one_color = loaded.image.is_one_color();
+                loaded.one_color.set(Some(one_color));
+                one_color
+            }
+        };
+        let usable = full_color || symbolic || one_color();
+        usable.then(|| loaded.image.clone())
     }
 }
 
 impl IconProvider for SystemIcons {
-    fn icon(&self, name: &str, size: u32, scale: ScaleFactor) -> Option<IconImage> {
-        // Icon themes have whole scales: at a fractional one, the next larger is scaled down.
-        let scale = (scale.get().ceil() as u32).max(1);
+    fn icon(&self, name: &str, size: u32, scale: ScaleFactor) -> Option<Image> {
         let symbolic = format!("{name}-symbolic");
         [(symbolic.as_str(), true), (name, false)]
             .into_iter()
-            .find_map(|(name, symbolic)| {
-                let file = self.theme.find_icon(name, size, scale)?;
-                self.load(file.path().to_owned(), file.file_type(), symbolic)
-            })
+            .find_map(|(name, symbolic)| self.find(name, size, scale, symbolic, false))
+    }
+    fn picture(&self, name: &str, size: u32, scale: ScaleFactor) -> Option<Image> {
+        self.find(name, size, scale, false, true)
     }
 }
 
@@ -134,6 +162,11 @@ mod tests {
             assert!(find("missing").is_none());
             // Each file is loaded once.
             assert_eq!(find("both"), Some(both));
+            // Pictures are any icon of the name, in color.
+            let picture = |name| theme.picture(name, 16, ScaleFactor::identity());
+            assert!(!picture("colorful").unwrap().is_one_color());
+            assert!(picture("plain").is_some());
+            assert!(picture("broken").is_none());
         });
         std::fs::remove_dir_all(&root).unwrap();
         if let Err(panic) = result {
