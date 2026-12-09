@@ -1,4 +1,5 @@
-//! Icons and pictures: every built-in icon as an icon-only button, a button with an icon and a label, and a picture.
+//! Icons and pictures: every built-in icon as an icon-only button, an icon of the app's own, a button with an icon and
+//! a label, and a picture.
 //!
 //! Run it with:
 //!
@@ -10,11 +11,26 @@
 //! - show the theme's icons, named as in the freedesktop icon naming specification, which follow the theme and are
 //!   drawn in the text color (dimmed on a disabled button);
 //! - name icon-only buttons for assistive technology, which the builder requires;
+//! - add a symbolic icon of the app's own with a theme extension, and check that the themes have it;
 //! - show an image that is content, which keeps its own colors, with alt text for assistive technology.
 
 use silica_app::WindowOptions;
 use silica_gui::*;
 use silica_winit::run;
+
+/// The app's own icon, named after the app so that it never takes the name of an icon in an icon theme.
+const STAR: IconRole = IconRole::new("icons-example-star");
+/// The roles the app uses beyond the built-in ones, which its themes are checked to have.
+const ROLES: RoleSet = RoleSet {
+    icons: &[STAR],
+    ..RoleSet::EMPTY
+};
+/// The star's SVG, drawn like the built-in icons: 1.5-unit strokes with round joins on a 16-unit canvas. It is drawn in
+/// the text color, whatever color the SVG has. An app would usually keep it in a file of its own.
+const STAR_SVG: &[u8] = br##"<svg width="16" height="16" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg">
+  <path d="M8,2.35 L9.62,6.38 L13.94,6.67 L10.62,9.45 L11.67,13.66 L8,11.35 L4.33,13.66 L5.38,9.45 L2.06,6.67 L6.38,6.38 Z"
+    fill="none" stroke="#000" stroke-width="1.5" stroke-linejoin="round"/>
+</svg>"##;
 
 /// A colorful image made in code, standing in for a photo or an app's own artwork.
 fn gradient(width: usize, height: usize) -> Image {
@@ -44,6 +60,12 @@ fn build_gui(gui: &mut Gui) -> NodeId {
         })
         .collect();
     let icons = Gui::row().gap(MetricRole::SPACING_RELATED).children(buttons).build(gui);
+    // The app's own icon is used like any other.
+    let star = Button::builder("Add to favorites")
+        .icon(STAR)
+        .build(gui, move |mut context| {
+            status.set_text(context.gui(), "Added to favorites.")
+        });
     // Icons dim with the button they are on.
     let save = Button::builder("Save")
         .icon(IconRole::DOCUMENT_SAVE)
@@ -56,6 +78,7 @@ fn build_gui(gui: &mut Gui) -> NodeId {
         .gap(MetricRole::SPACING_RELATED)
         .child(save)
         .child(disabled)
+        .child(star)
         .build(gui);
     // A picture keeps its own colors, and shrinks to fit if there isn't room for its natural size.
     let picture = Picture::builder(gradient(240, 120), "A gradient from blue to pink and green").build(gui);
@@ -72,5 +95,13 @@ fn build_gui(gui: &mut Gui) -> NodeId {
 
 fn main() {
     let options = WindowOptions::new("Icons Example");
-    run(options, Themes::built_in(), (), build_gui);
+    // The built-in themes, with the app's icon added and checked: a missing icon stops the app here.
+    let star = IconImage::from_svg(STAR_SVG).unwrap();
+    let extension = Extension::default().with_icon(STAR.name(), star);
+    let themes = Themes::built_in()
+        .extend(&extension)
+        .unwrap()
+        .with_roles(ROLES)
+        .unwrap();
+    run(options, themes, (), build_gui);
 }

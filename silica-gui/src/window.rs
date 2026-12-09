@@ -33,8 +33,8 @@ impl Gui {
     }
     /// Sets the commands of the app action bar: a few app-wide actions, such as New, Open and Save, which the desktop
     /// backends show at the start of the title bar they draw, before the title, or at the start of a bar along the top
-    /// of the window where they draw none (DESIGN.md, principle 12). Each shows its command's icon alone where it has one,
-    /// named by the command. Pass `[]` for none, the default.
+    /// of the window where they draw none (DESIGN.md, principle 12). Each shows its command's icon alone where it has
+    /// one, named by the command. Pass `[]` for none, the default.
     ///
     /// At most [`ActionBar::MAX_APP_ACTIONS`] commands, so that it stays a few common actions; more doesn't compile:
     ///

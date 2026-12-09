@@ -188,7 +188,7 @@ Action bars have no background or border: they are a row of buttons, spaced like
 - The target format may be sRGB or not: on a target that isn't, the quad shader encodes sRGB, for text as for everything else.
 
 ### Theming
-A theme is data: a configuration file, a texture atlas of templates and fonts, loaded from any `AssetSource` by `silica-theme`. `silica-theme` has no GPU types, so a `Gui` can be built in tests without a device; `silica-gui` uploads the atlas and draws the roles. The theme defines **roles** of five kinds:
+A theme is data: a configuration file, a texture atlas of templates, icons (SVGs) and fonts, loaded from any `AssetSource` by `silica-theme`. `silica-theme` has no GPU types, so a `Gui` can be built in tests without a device; `silica-gui` uploads the atlas and draws the roles. The theme defines **roles** of five kinds:
 
 | Kind | Examples | Value |
 |---|---|---|
@@ -232,6 +232,13 @@ visuals:
 
 **Validation.** The app declares the roles it uses as a role set in code, and passes the role set when the theme loads. Loading fails, naming each missing role, if the base theme and its extensions don't define (or fall back to a definition of) every role in the set. A role can therefore never be missing while the UI is running.
 
+**Icons.** Icon roles (`IconRole`) are named as in the freedesktop icon naming specification and fall back along their dashes (`edit-clear-all` → `edit-clear`). Their images aren't in the atlas: they are SVGs (`IconImage`), rasterized when first drawn at their size in physical pixels, as masks of their coverage drawn in the foreground color, and kept in the glyph atlas beside the glyphs. They come from two places, asked in order for each name before falling back to a shorter one:
+
+1. the host's `IconProvider` (`Gui::set_icon_provider`), if it has one: `silica-wayland`'s gives the symbolic icons of the user's freedesktop icon theme, and an embedded host can give icons from its own assets;
+2. the theme, with the app's icons from its extensions, which add symbolic icons of the app's own (named after the app, `myapp-frobnicate`) or replace the theme's.
+
+Since the role set is checked against the theme with its extensions, every icon an app uses has a fallback, whatever the host provides. A theme can't opt out of the user's icon theme: its icons are the fallback, and a complete icon set belongs in an icon theme. Looking each name up in every source first means an app's `myapp-frobnicate` is found before an icon theme's `myapp`, which would be the app's full-color launcher icon.
+
 **Where themes come from.**
 
 - **Built-in.** `silica-theme` embeds a light and a dark theme with `include_bytes!`. They need no files and are always available.
@@ -244,7 +251,7 @@ visuals:
 
 The host enables system fonts by creating a `SystemFonts` and loading its themes with it (`Theme::load_with`, `Themes::built_in_with`). `SystemFonts` asks the platform's font service (fontconfig, DirectWrite or Core Text, through the `fontique` crate) rather than reading every installed font, and loads only what is needed: the faces of the families a theme names, at the weights its font roles use, and, for characters no loaded font has, the system's fallback font for their script and the user's locale. Fallback happens while text is shaped: parley asks fontique for a fallback font for each run of characters that the text's families lack, and fontique reads a font's file only when a run needs it.
 
-> **Current state:** color, font, metric, surface and visual roles, with fallback along the name and derived states; the theme file format is documented in the docs of `silica_theme::Theme` ([source](silica-theme/src/format.md)). Focus is drawn by the `focus` visuals over the focused widget, rather than as a state of each visual. Extensions are `silica_theme::Extension`, applied with `Theme::extend`; surfaces and visuals in an extension can only name other roles, since an extension can't add to the atlas. Role sets are `RoleSet` constants, checked by `Themes::with_roles` before the app starts and by `Gui::set_theme` and `Gui::set_roles`. Not yet: system themes, and the desktop's configured UI font (Phase 8). Built-in roles are checked when a theme loads. An app that doesn't declare a role set still draws nothing, with a warning, for a role the theme lacks.
+> **Current state:** color, font, metric, surface and visual roles, with fallback along the name and derived states; the theme file format is documented in the docs of `silica_theme::Theme` ([source](silica-theme/src/format.md)). Focus is drawn by the `focus` visuals over the focused widget, rather than as a state of each visual. Extensions are `silica_theme::Extension`, applied with `Theme::extend`; surfaces and visuals in an extension can only name other roles, since an extension can't add to the atlas. Role sets are `RoleSet` constants, checked by `Themes::with_roles` before the app starts and by `Gui::set_theme` and `Gui::set_roles`. Icons are as described, with `IconProvider` in `silica-gui`. Not yet: system themes, the desktop's configured UI font, and the icons of the user's icon theme in `silica-wayland` (Phase 8). Built-in roles are checked when a theme loads. An app that doesn't declare a role set still draws nothing, with a warning, for a role the theme lacks.
 
 ### Embedding
 Silica can run inside a host that owns the window, such as a game engine. The responsibilities are split as follows.

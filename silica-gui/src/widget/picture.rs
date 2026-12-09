@@ -3,11 +3,12 @@ use silica_wgpu::{Texture, UvRect, wgpu};
 
 use crate::*;
 
-/// A symbolic icon from the theme, drawn in the foreground color, so that it dims on a disabled button as a label does.
+/// A symbolic icon, drawn in the foreground color, so that it dims on a disabled button as a label does. It comes from
+/// the GUI's [`IconProvider`], if it has one, or the theme with the app's extensions.
 ///
 /// It is decoration: assistive technology doesn't see it, because what it means is said by the widget it is in (an
 /// icon-only button's name, for example) or the text next to it. It is [`MetricRole::ICON_SIZE`] square, and the icon
-/// is drawn at its own size in the middle. Create one with [`Icon::builder`]; buttons show one with
+/// fills it. Create one with [`Icon::builder`]; buttons show one with
 /// [`Button::icon_builder`] or [`icon`](ButtonBuilder::<PushButton>::icon).
 pub struct Icon {
     role: IconRole,

@@ -138,9 +138,10 @@
 //!
 //! **Optionally**, the host applies [`Gui::cursor`], enables its input method while [`Gui::text_input`] is `Some`
 //! (telling it the caret's area and whether a password is typed), installs a system clipboard ([`Gui::set_clipboard`];
-//! the default is private to the GUI), gives [`Gui::accessibility_tree`] to AccessKit, and runs widget timers: it
-//! wakes when [`Gui::next_timer`] is due, if no input came first, and calls [`Gui::handle_timers`], running the
-//! executor it returns. Without timers, a text field's caret doesn't blink and a spin box's held button doesn't repeat.
+//! the default is private to the GUI), puts icons of its own in front of the theme's ([`Gui::set_icon_provider`]),
+//! gives [`Gui::accessibility_tree`] to AccessKit, and runs widget timers: it wakes when [`Gui::next_timer`] is due, if
+//! no input came first, and calls [`Gui::handle_timers`], running the executor it returns. Without timers, a text
+//! field's caret doesn't blink and a spin box's held button doesn't repeat.
 //!
 //! **Self-contained.** An embedded app takes nothing from the system: with a built-in or embedded theme and its
 //! bundled fonts, silica reads no files, settings or fonts of the system. Leave the `system` feature off, so that
@@ -161,6 +162,7 @@ mod file_dialog;
 mod glyph;
 mod glyph_atlas;
 mod host;
+mod icon_provider;
 mod input;
 mod metric_style;
 mod popup;
@@ -186,9 +188,9 @@ pub use silica_layout::*;
 /// Theme data, re-exported for its value types, such as [`Look`](silica_theme::Look).
 pub use silica_theme;
 pub use silica_theme::{
-    ColorRole, CommandRole, Extension, ExtensionError, Font, FontRole, FontSystem, IconRole, Interaction, Metric,
-    MetricRole, MissingRoles, PartColors, RoleSet, SurfaceRole, SystemFonts, Theme, Themes, Variant, VariantMismatch,
-    VisualRole, VisualState,
+    ColorRole, CommandRole, Extension, ExtensionError, Font, FontRole, FontSystem, IconError, IconImage, IconRole,
+    Interaction, Metric, MetricRole, MissingRoles, PartColors, RoleSet, SurfaceRole, SystemFonts, Theme, Themes,
+    Variant, VariantMismatch, VisualRole, VisualState,
 };
 pub use silica_wgpu::draw::Sides;
 use silica_wgpu::{Gpu, Texture, wgpu};
@@ -199,8 +201,9 @@ pub use zeroize::Zeroizing;
 
 pub(crate) use crate::events::CurrentWidget;
 pub use crate::{
-    clipboard::*, command::*, context::*, dialog::*, drag::*, events::*, file_dialog::*, host::*, input::*,
-    metric_style::*, popup::*, shortcut::*, text_layout::*, widget::*, window::*,
+    clipboard::*, command::*, context::*, dialog::*, drag::*, events::*, file_dialog::*, host::*,
+    icon_provider::IconProvider, input::*, metric_style::*, popup::*, shortcut::*, text_layout::*, widget::*,
+    window::*,
 };
 use crate::{
     popup::{Popup, PopupState},
@@ -345,6 +348,7 @@ pub struct Gui {
     needs_redraw: bool,
     frame: Option<render::Frame>,
     theme_texture: Option<Texture>,
+    icons: icon_provider::IconLookup,
     exit_requested: bool,
     commands: SlotMap<CommandId, Command>,
     /// The commands of the app action bar, which the host shows.
@@ -395,6 +399,7 @@ impl Gui {
             needs_redraw: true,
             frame: None,
             theme_texture: None,
+            icons: Default::default(),
             exit_requested: false,
             commands: SlotMap::with_key(),
             app_actions: Vec::new(),
@@ -409,6 +414,16 @@ impl Gui {
     /// installs the system clipboard.
     pub fn set_clipboard(&mut self, clipboard: Box<dyn Clipboard>) {
         self.clipboard = clipboard;
+    }
+    /// The icons the host puts in front of the theme's, if any.
+    pub fn icon_provider(&self) -> Option<&Rc<dyn IconProvider>> {
+        self.icons.provider()
+    }
+    /// Puts the icons of `provider` in front of the theme's (see [`IconProvider`]), or with `None`, draws only the
+    /// theme's icons, which is the default. Icons are looked up again, and drawn at the next frame.
+    pub fn set_icon_provider(&mut self, provider: Option<Rc<dyn IconProvider>>) {
+        self.icons.set_provider(provider);
+        self.needs_redraw = true;
     }
     /// The theme the GUI is drawn with.
     pub fn theme(&self) -> &Rc<Theme> {
@@ -448,6 +463,7 @@ impl Gui {
         theme.check_roles(&self.roles)?;
         self.theme = theme;
         self.theme_texture = None;
+        self.icons.clear();
         for node in self.nodes.values_mut() {
             if let Some(widget) = node.widget.as_mut() {
                 widget.theme_changed(&self.theme);
@@ -781,14 +797,15 @@ impl Gui {
                 Some(index) => &mut self.popups[index].frame,
             }
             .get_or_insert_with(|| render::Frame::new(gpu));
+            frame.begin(size);
             let mut renderer = GuiRenderer::new(
                 self.theme.clone(),
                 theme_texture.clone(),
                 gpu,
                 resources,
                 frame,
+                &mut self.icons,
                 self.scale,
-                size,
             );
             for top in tops {
                 Self::render_node(

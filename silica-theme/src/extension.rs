@@ -1,12 +1,16 @@
 //! Theme extensions: an app's own roles, added on top of a base theme.
 
-use std::{collections::HashMap, fmt};
+use std::{
+    collections::HashMap,
+    fmt,
+    io::{Error as IoError, ErrorKind},
+};
 
 use serde::Deserialize;
 use silica_asset::{AssetError, AssetSource, MemorySource};
 use silica_color::Rgba;
 
-use crate::{Font, Look, Metric, MetricConfig, Theme, Variant, Visual, fallbacks};
+use crate::{Font, IconImage, Look, Metric, MetricConfig, Theme, Variant, Visual, fallbacks, load_icons};
 
 /// A value in an extension: a literal, or the name of another role of the same kind.
 #[derive(Clone, Debug, Deserialize)]
@@ -62,6 +66,8 @@ struct ExtensionConfig {
     metrics: HashMap<String, Entry<Value<MetricConfig>>>,
     surfaces: HashMap<String, Entry<Reference>>,
     visuals: HashMap<String, Entry<Reference>>,
+    /// The path of each icon's SVG, in the asset source the extension is loaded from.
+    icons: HashMap<String, String>,
 }
 
 /// An app's own roles, added on top of a base theme with [`Theme::extend`].
@@ -72,10 +78,14 @@ struct ExtensionConfig {
 /// whichever theme is loaded), or a value for each variant (light and dark). Visuals and surfaces can only be
 /// references, since their images are in the base theme's atlas.
 ///
+/// An extension also adds icons: symbolic icons of the app's own, or replacements for the theme's. Their SVGs are
+/// files next to the extension's, or added in code with [`with_icon`](Self::with_icon).
+///
 /// The format is described in the docs of [`Theme`].
 #[derive(Debug, Default)]
 pub struct Extension {
     config: ExtensionConfig,
+    icons: HashMap<String, IconImage>,
 }
 
 /// The error from [`Theme::extend`]: a reference that names no role, or references that form a cycle. It names the
@@ -93,25 +103,47 @@ impl fmt::Display for ExtensionError {
 impl std::error::Error for ExtensionError {}
 
 impl Extension {
-    /// Loads an extension from the YAML file at `path` in `asset_source`.
+    /// Loads an extension from the YAML file at `path` in `asset_source`, and the SVGs of its icons, whose paths are
+    /// relative to the root of `asset_source`.
     ///
     /// # Errors
     ///
-    /// Returns an error if the file is missing, or isn't a valid extension. The error names the file.
+    /// Returns an error if a file is missing, the extension isn't valid, or an icon isn't a valid SVG. The error names
+    /// the file.
     pub fn load<S: AssetSource>(asset_source: &mut S, path: &str) -> Result<Self, AssetError> {
-        Ok(Extension {
-            config: silica_asset::load_yaml(asset_source, path)?,
-        })
+        let mut config: ExtensionConfig = silica_asset::load_yaml(asset_source, path)?;
+        let icons = load_icons(asset_source, std::mem::take(&mut config.icons))?;
+        Ok(Extension { config, icons })
     }
     /// Reads an extension from YAML in memory, such as a file embedded in the program with `include_bytes!`. `name`
-    /// names it in errors.
+    /// names it in errors. It has no files to load icons from, so add its icons with [`with_icon`](Self::with_icon).
     ///
     /// # Errors
     ///
-    /// Returns an error if `yaml` isn't a valid extension. The error names `name`.
+    /// Returns an error if `yaml` isn't a valid extension, or it has an `icons` section. The error names `name`.
     pub fn from_bytes(name: &str, yaml: &'static [u8]) -> Result<Self, AssetError> {
         let mut source = MemorySource::new(name).with("extension.yaml", yaml);
-        Self::load(&mut source, "extension.yaml")
+        let config: ExtensionConfig = silica_asset::load_yaml(&mut source, "extension.yaml")?;
+        if !config.icons.is_empty() {
+            let message =
+                "an extension read from memory has no files for its icons: add them with Extension::with_icon";
+            return Err(AssetError::with_path(
+                &source,
+                "extension.yaml",
+                IoError::new(ErrorKind::InvalidData, message),
+            ));
+        }
+        Ok(Extension {
+            config,
+            icons: HashMap::new(),
+        })
+    }
+    /// The extension with the icon `name` added, or replaced, such as an SVG embedded in the program and parsed with
+    /// [`IconImage::from_svg`]. Name it as in the freedesktop icon naming specification, starting with the app's name
+    /// for an icon of its own (`myapp-frobnicate`), so that it never takes the name of an icon of an icon theme.
+    pub fn with_icon(mut self, name: impl Into<String>, icon: IconImage) -> Self {
+        self.icons.insert(name.into(), icon);
+        self
     }
 }
 
@@ -177,8 +209,8 @@ fn apply<T: Clone, V>(
 }
 
 impl Theme {
-    /// A copy of the theme with the roles of `extension` added, resolved for this theme's variant. A role the theme
-    /// already has is replaced.
+    /// A copy of the theme with the roles and icons of `extension` added, resolved for this theme's variant. A role or
+    /// icon the theme already has is replaced.
     ///
     /// # Errors
     ///
@@ -210,6 +242,9 @@ impl Theme {
             Reference::value,
         )?;
         apply::<Visual, _>("visual", &config.visuals, &mut theme.visuals, variant, Reference::value)?;
+        theme
+            .icons
+            .extend(extension.icons.iter().map(|(name, icon)| (name.clone(), icon.clone())));
         Ok(theme)
     }
 }

@@ -1,4 +1,4 @@
-//! Theme data for silica: colors and visuals named by typed roles, the template images in the theme's atlas, and the
+//! Theme data for silica: colors and visuals named by typed roles, the template images in the theme's atlas, icons and
 //! fonts, loaded from any [`AssetSource`].
 //!
 //! UI code names what things are for, with roles such as [`ColorRole::ACCENT`] or [`VisualRole::BUTTON_DELETE`], and
@@ -38,6 +38,7 @@
 
 mod extension;
 mod fonts;
+mod icon;
 mod roles;
 
 use std::{
@@ -57,6 +58,7 @@ use silica_color::Rgba;
 pub use crate::{
     extension::{Extension, ExtensionError},
     fonts::{FontSystem, SystemFonts, TextBrush},
+    icon::{IconError, IconImage},
     roles::*,
 };
 
@@ -192,24 +194,18 @@ struct ThemeConfig {
     surfaces: HashMap<String, LookConfig>,
     states: StateRules,
     visuals: HashMap<String, VisualConfig>,
+    /// The path of each icon's SVG.
     #[serde(default)]
-    icons: HashMap<String, IconConfig>,
+    icons: HashMap<String, String>,
 }
 
-/// An icon in `config.yaml`: a template image in the atlas, drawn in the foreground color.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct IconConfig {
-    rect: AtlasRect,
-}
-
-/// A theme: colors and visuals for roles, the atlas their images come from, and fonts.
+/// A theme: colors and visuals for roles, the atlas their images come from, icons and fonts.
 ///
 /// A theme is only data. `silica-gui` draws its roles. Load one with [`load`](Self::load), or use a built-in one.
 ///
 /// The format of a theme follows.
 ///
-/// Cloning is cheap: the atlas and fonts are shared.
+/// Cloning is cheap: the atlas, icons and fonts are shared.
 #[doc = include_str!("format.md")]
 #[derive(Clone)]
 pub struct Theme {
@@ -223,7 +219,7 @@ pub struct Theme {
     surfaces: HashMap<String, Look>,
     states: StateRules,
     visuals: HashMap<String, Visual>,
-    icons: HashMap<String, AtlasRect>,
+    icons: HashMap<String, IconImage>,
 }
 
 /// The fonts of the built-in themes, Inter in two weights, embedded once for both.
@@ -233,16 +229,33 @@ const BUILT_IN_FONTS: [(&str, &[u8]); 2] = [
 ];
 /// The atlas of the built-in themes. It holds templates, which have no colors, so both themes share it.
 const BUILT_IN_ATLAS: &[u8] = include_bytes!("../themes/atlas.png");
+/// The icons of the built-in themes, which have no colors either, at the paths their `config.yaml` files name.
+macro_rules! built_in_icons {
+    ($($name:literal),* $(,)?) => {
+        [$((concat!("icons/", $name, ".svg"), include_bytes!(concat!("../themes/icons/", $name, ".svg")) as &[u8])),*]
+    };
+}
+const BUILT_IN_ICONS: [(&str, &[u8]); 15] = built_in_icons![
+    "document-open",
+    "document-save",
+    "edit-clear",
+    "edit-delete",
+    "edit-find",
+    "go-next",
+    "go-previous",
+    "go-up",
+    "list-add",
+    "list-remove",
+    "view-refresh",
+    "window-close",
+    "window-maximize",
+    "window-minimize",
+    "window-restore",
+];
 
 /// `name`, then each shorter name made by removing its last dot-separated part: `a.b.c`, `a.b`, `a`.
 fn fallbacks(name: &str) -> impl Iterator<Item = &str> {
     std::iter::successors(Some(name), |name| name.rsplit_once('.').map(|(rest, _)| rest))
-}
-
-/// An icon's `name`, then each shorter name made by removing its last dash-separated part, as the freedesktop icon
-/// naming specification falls back: `edit-clear-all`, `edit-clear`, `edit`.
-fn icon_fallbacks(name: &str) -> impl Iterator<Item = &str> {
-    std::iter::successors(Some(name), |name| name.rsplit_once('-').map(|(rest, _)| rest))
 }
 
 impl Theme {
@@ -277,7 +290,7 @@ impl Theme {
         let mut source = MemorySource::new(name)
             .with("config.yaml", config)
             .with("atlas.png", BUILT_IN_ATLAS);
-        for (path, data) in BUILT_IN_FONTS {
+        for (path, data) in BUILT_IN_FONTS.into_iter().chain(BUILT_IN_ICONS) {
             source = source.with(path, data);
         }
         Self::load_with(&mut source, system_fonts).unwrap_or_else(|error| panic!("the {name} is invalid: {error}"))
@@ -288,8 +301,8 @@ impl Theme {
     /// # Errors
     ///
     /// Returns an error if a file is missing, `config.yaml` is invalid, a built-in role ([`ColorRole::BUILT_IN`],
-    /// [`VisualRole::BUILT_IN`]) is missing, an image isn't inside the atlas, or the theme names a system font. The
-    /// error names the file and the problem.
+    /// [`VisualRole::BUILT_IN`]) is missing, an image isn't inside the atlas, an icon isn't a valid SVG, or the theme
+    /// names a system font. The error names the file and the problem.
     pub fn load<S: AssetSource>(asset_source: &mut S) -> Result<Self, AssetError> {
         Self::load_with(asset_source, None)
     }
@@ -342,6 +355,7 @@ impl Theme {
             surfaces.insert(name, look);
         }
         let atlas = silica_asset::load_image(asset_source, &config.texture)?;
+        let icons = load_icons(asset_source, config.icons)?;
         let theme = Theme {
             variant: config.variant,
             font_system,
@@ -360,7 +374,7 @@ impl Theme {
             surfaces,
             states: config.states,
             visuals,
-            icons: config.icons.into_iter().map(|(name, icon)| (name, icon.rect)).collect(),
+            icons,
         };
         theme.check().map_err(|message| invalid(asset_source, message))?;
         Ok(theme)
@@ -449,15 +463,6 @@ impl Theme {
         for role in IconRole::BUILT_IN {
             if self.icon(*role).is_none() {
                 return Err(format!("the icon {} is missing", role.name()));
-            }
-        }
-        let bounds = AtlasRect::from_size(self.atlas.size());
-        for (name, rect) in &self.icons {
-            if rect.is_empty() || !bounds.contains_box(rect) {
-                return Err(format!(
-                    "icon {name}: rect {rect:?} is empty or outside the {:?} atlas",
-                    self.atlas.size()
-                ));
             }
         }
         for (name, visual) in &self.visuals {
@@ -553,10 +558,16 @@ impl Theme {
     pub fn metric_sides(&self, role: MetricRole) -> Option<Metric> {
         fallbacks(role.name()).find_map(|name| self.metrics.get(name).copied())
     }
-    /// The atlas image for `role`, falling back along its dash-separated name, or `None` if neither it nor any role it
-    /// falls back to is defined. Every built-in icon is defined. Icons are templates, drawn in the foreground color.
-    pub fn icon(&self, role: IconRole) -> Option<AtlasRect> {
-        icon_fallbacks(role.name()).find_map(|name| self.icons.get(name).copied())
+    /// The icon for `role`, falling back along its dash-separated name ([`IconRole::fallbacks`]), or `None` if neither
+    /// it nor any role it falls back to is defined. Every built-in icon is defined. Icons are templates, drawn in the
+    /// foreground color.
+    pub fn icon(&self, role: IconRole) -> Option<&IconImage> {
+        role.fallbacks().find_map(|name| self.icons.get(name))
+    }
+    /// The icon named exactly `name`, without falling back, or `None` if the theme doesn't define it. For looking an
+    /// icon up in several places, each name before the shorter one it falls back to.
+    pub fn icon_named(&self, name: &str) -> Option<&IconImage> {
+        self.icons.get(name)
     }
     /// The look for `role`, falling back along its name, or `None` if neither it nor any role it falls back to is
     /// defined. Every built-in role is defined.
@@ -590,6 +601,30 @@ impl Theme {
     pub fn look(&self, role: VisualRole, state: VisualState) -> Option<(Look, Tint)> {
         self.visual(role).map(|visual| visual.look(state, &self.states))
     }
+}
+
+/// Loads each icon's SVG from `asset_source`. `icons` maps names to paths; names with the same path share its image.
+pub(crate) fn load_icons<S: AssetSource>(
+    asset_source: &mut S,
+    icons: HashMap<String, String>,
+) -> Result<HashMap<String, IconImage>, AssetError> {
+    let mut loaded: HashMap<String, IconImage> = HashMap::new();
+    let mut result = HashMap::new();
+    for (name, path) in icons {
+        let icon = match loaded.get(&path) {
+            Some(icon) => icon.clone(),
+            None => {
+                let data = silica_asset::load_bytes(asset_source, &path)?;
+                let icon = IconImage::from_svg(&data).map_err(|error| {
+                    AssetError::with_path(&*asset_source, &path, IoError::new(ErrorKind::InvalidData, error))
+                })?;
+                loaded.insert(path, icon.clone());
+                icon
+            }
+        };
+        result.insert(name, icon);
+    }
+    Ok(result)
 }
 
 /// Whether a theme is light (dark text on a light background) or dark.
@@ -937,9 +972,11 @@ mod tests {
         );
         assert_eq!(theme.icon(IconRole::new("no-such-icon")), None);
         assert_eq!(
-            icon_fallbacks("edit-clear-all").collect::<Vec<_>>(),
+            IconRole::new("edit-clear-all").fallbacks().collect::<Vec<_>>(),
             ["edit-clear-all", "edit-clear", "edit"]
         );
+        assert_eq!(theme.icon_named("edit-clear-all"), None);
+        assert_eq!(theme.icon_named("edit-clear"), theme.icon(IconRole::EDIT_CLEAR));
     }
 
     #[test]
@@ -1169,6 +1206,43 @@ surfaces:
     }
 
     #[test]
+    fn extensions_add_icons() {
+        let svg =
+            br#"<svg width="16" height="16" xmlns="http://www.w3.org/2000/svg"><rect width="8" height="8"/></svg>"#;
+        let yaml = b"icons:\n  myapp-frobnicate: icons/frobnicate.svg\n  edit-delete: icons/frobnicate.svg\n";
+        let mut source = MemorySource::new("test")
+            .with("extension.yaml", &yaml[..])
+            .with("icons/frobnicate.svg", &svg[..]);
+        let extension = Extension::load(&mut source, "extension.yaml").unwrap();
+        let base = Theme::light();
+        let theme = base.extend(&extension).unwrap();
+        let own = theme.icon(IconRole::new("myapp-frobnicate")).unwrap();
+        // An icon the theme has is replaced, and others are kept.
+        assert_eq!(theme.icon(IconRole::EDIT_DELETE), Some(own));
+        assert_eq!(theme.icon(IconRole::LIST_ADD), base.icon(IconRole::LIST_ADD));
+        assert!(base.icon(IconRole::new("myapp-frobnicate")).is_none());
+        const ROLES: RoleSet = RoleSet {
+            icons: &[IconRole::new("myapp-frobnicate")],
+            ..RoleSet::EMPTY
+        };
+        assert!(theme.check_roles(&ROLES).is_ok());
+
+        // From memory, icons are added in code.
+        assert!(Extension::from_bytes("test", yaml).is_err());
+        let icon = IconImage::from_svg(svg).unwrap();
+        let extension = Extension::default().with_icon("myapp-frobnicate", icon.clone());
+        let theme = Theme::light().extend(&extension).unwrap();
+        assert_eq!(theme.icon(IconRole::new("myapp-frobnicate-more")), Some(&icon));
+
+        // An icon that isn't an SVG fails the load, naming the file.
+        let mut source = MemorySource::new("test")
+            .with("extension.yaml", &yaml[..])
+            .with("icons/frobnicate.svg", &b"not an svg"[..]);
+        let error = Extension::load(&mut source, "extension.yaml").unwrap_err().to_string();
+        assert!(error.contains("icons/frobnicate.svg"), "{error}");
+    }
+
+    #[test]
     fn extension_errors_name_the_role() {
         let unknown = Theme::light().extend(&extension("colors: { status.error: nothing }"));
         let error = unknown.err().unwrap().to_string();
@@ -1207,7 +1281,7 @@ surfaces:
         let mut source = MemorySource::new("test theme")
             .with("config.yaml", config.leak().as_bytes())
             .with("atlas.png", BUILT_IN_ATLAS);
-        for (path, data) in BUILT_IN_FONTS {
+        for (path, data) in BUILT_IN_FONTS.into_iter().chain(BUILT_IN_ICONS) {
             source = source.with(path, data);
         }
         source
@@ -1229,7 +1303,7 @@ surfaces:
             let mut source = MemorySource::new("test theme")
                 .with("config.yaml", config.leak().as_bytes())
                 .with("atlas.png", BUILT_IN_ATLAS);
-            for (path, data) in BUILT_IN_FONTS {
+            for (path, data) in BUILT_IN_FONTS.into_iter().chain(BUILT_IN_ICONS) {
                 source = source.with(path, data);
             }
             let error = Theme::load(&mut source).err().unwrap();

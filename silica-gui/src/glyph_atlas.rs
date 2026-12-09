@@ -1,4 +1,4 @@
-//! The glyph atlas: rasterized glyphs packed into one texture, drawn as quads with the rest of the GUI.
+//! The glyph atlas: rasterized glyphs and icons packed into one texture, drawn as quads with the rest of the GUI.
 
 use std::collections::HashMap;
 
@@ -24,6 +24,17 @@ pub(crate) struct GlyphKey {
     pub skew: u32,
 }
 
+/// What identifies an image in the atlas: a glyph, or an icon rasterized at a size.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum AtlasKey {
+    Glyph(GlyphKey),
+    /// An icon's [id](silica_theme::IconImage::id), and its size in physical pixels.
+    Icon {
+        id: u64,
+        size: u32,
+    },
+}
+
 /// Where a glyph's image is: its rectangle in the atlas, and its offset from the glyph's origin.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct AtlasGlyph {
@@ -42,7 +53,8 @@ struct Entry {
     used: u64,
 }
 
-/// Rasterized glyphs, packed into a texture that grows as needed.
+/// Rasterized glyphs, packed into a texture that grows as needed. Icons are kept here too: drawn in one color, they are
+/// what a glyph is, a white image with its coverage in alpha.
 ///
 /// Glyphs not drawn in the current frame are evicted when the texture is full. If that doesn't make room, the atlas
 /// starts over with a new texture, twice as large up to the device's limit: quads recorded earlier in the frame keep
@@ -52,7 +64,7 @@ pub(crate) struct GlyphAtlas {
     texture: Option<Texture>,
     allocator: AtlasAllocator,
     size: u32,
-    entries: HashMap<GlyphKey, Entry>,
+    entries: HashMap<AtlasKey, Entry>,
     frame: u64,
 }
 
@@ -80,13 +92,13 @@ impl GlyphAtlas {
     pub fn texture(&self) -> Option<&Texture> {
         self.texture.as_ref()
     }
-    /// The glyph `key`, rasterized by `rasterize` and uploaded if it isn't in the atlas yet. Returns `None` for a glyph
-    /// that draws nothing.
+    /// The glyph or icon `key`, rasterized by `rasterize` and uploaded if it isn't in the atlas yet. Returns `None` for
+    /// one that draws nothing.
     pub fn get(
         &mut self,
         gpu: Gpu,
         config: &TextureConfig,
-        key: GlyphKey,
+        key: AtlasKey,
         rasterize: impl FnOnce(&mut Rasterizer) -> Option<GlyphImage>,
     ) -> Option<AtlasGlyph> {
         let frame = self.frame;

@@ -8,8 +8,8 @@ use silica_theme::{AtlasRect, Look, Shape, Tint};
 use silica_wgpu::{Uv, draw::*};
 
 use crate::{
-    ColorRole, Font, FontRole, IconRole, Interaction, PartColors, Physical, PhysicalRect, Rgba, SurfaceRole, Theme,
-    VisualRole, VisualState,
+    ColorRole, Font, FontRole, IconRole, Interaction, MetricRole, PartColors, Physical, PhysicalRect, Rgba,
+    SurfaceRole, Theme, VisualRole, VisualState,
     render::{GuiRenderer, TemplateQuad},
 };
 
@@ -79,15 +79,19 @@ impl GuiRenderer<'_> {
         self.draw_look(&look, tint, rect.to_box2d(), joined);
         foreground
     }
-    /// Draws the icon `role` at its own size in the middle of `rect`, in the current foreground color. An icon the
-    /// theme doesn't have (even after falling back along its name) draws nothing, and logs a warning.
+    /// Draws the icon `role` in the middle of `rect`, [`MetricRole::ICON_SIZE`] square, in the current foreground
+    /// color. It comes from the GUI's [`IconProvider`](crate::IconProvider) or the theme (see there for the order),
+    /// and is rasterized at its size in physical pixels the first time it is drawn. An icon neither has (even after
+    /// falling back along its name) draws nothing, and logs a warning.
     pub fn draw_icon(&mut self, role: IconRole, rect: PhysicalRect) {
-        let Some(image) = self.theme.icon(role) else {
-            log::warn!("the theme has no icon for {role:?}");
+        let logical = self.theme.metric(MetricRole::ICON_SIZE).unwrap_or_default().round();
+        let Some(icon) = self.icons.find(&self.theme, role, logical as u32, self.scale) else {
+            log::warn!("no icon for {role:?}");
             return;
         };
-        let colors = PartColors::splat(self.foreground);
-        self.draw_centered_image(image, rect.to_box2d(), colors);
+        let size = (logical * self.scale.get()).round() as i32;
+        let origin = rect.center() - euclid::size2(size, size) / 2;
+        self.draw_icon_image(&icon, size as u32, origin, self.foreground);
     }
     /// Draws `role` over `rect`, a node's border box, and sets the foreground for the node's content if the surface has
     /// one. A role the theme doesn't define draws nothing, and logs a warning.

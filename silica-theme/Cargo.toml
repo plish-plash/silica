@@ -8,6 +8,9 @@ repository.workspace = true
 [dependencies]
 silica-asset.workspace = true
 silica-color.workspace = true
+# Parses and rasterizes SVG icons. No text, fonts or raster images, so nothing is read from the system and it builds
+# for the web.
+resvg = { workspace = true, default-features = false }
 euclid = { workspace = true, features = ["serde"] }
 # `logging`: ICU4X's data errors (such as no line-breaking dictionary for Thai without the `complex-scripts`
 # feature) go to `log`, rather than to stderr in debug builds.

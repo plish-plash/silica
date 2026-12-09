@@ -63,12 +63,12 @@ role_type! {
     VisualRole
 }
 
-/// What an icon shows, such as opening a document. The theme gives each role an image in its atlas, drawn in the
-/// foreground color.
+/// What an icon shows, such as opening a document. The theme gives each role an [`IconImage`](crate::IconImage), drawn in
+/// the foreground color, and an app adds its own with an [`Extension`](crate::Extension).
 ///
-/// Names follow the freedesktop icon naming specification (`document-open`, `edit-delete`), so that the same names can
-/// later find icons in a Linux icon theme. A role the theme doesn't define falls back to the role named without its
-/// last dash-separated part, as the specification says: `edit-clear-all`, then `edit-clear`, then `edit`.
+/// Names follow the freedesktop icon naming specification (`document-open`, `edit-delete`), so that the same names find
+/// icons in a Linux icon theme. A role that isn't defined falls back to the role named without its last dash-separated
+/// part, as the specification says: `edit-clear-all`, then `edit-clear`, then `edit` ([`fallbacks`](Self::fallbacks)).
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct IconRole(&'static str);
 
@@ -129,6 +129,11 @@ impl IconRole {
     /// The role's name.
     pub const fn name(&self) -> &'static str {
         self.0
+    }
+    /// The role's name, then each shorter name made by removing its last dash-separated part, as the freedesktop icon
+    /// naming specification falls back: `edit-clear-all`, `edit-clear`, `edit`.
+    pub fn fallbacks(&self) -> impl Iterator<Item = &'static str> + use<> {
+        std::iter::successors(Some(self.0), |name| name.rsplit_once('-').map(|(rest, _)| rest))
     }
 }
 impl fmt::Debug for IconRole {

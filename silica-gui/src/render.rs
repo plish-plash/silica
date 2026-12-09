@@ -10,13 +10,14 @@ use euclid::{Box2D, point2, size2};
 use parley::{Layout, PositionedLayoutItem};
 use silica_asset::Image;
 use silica_layout::{PhysicalPoint, PhysicalRect, PhysicalVector, ScaleFactor};
-use silica_theme::{PartColors, TextBrush};
+use silica_theme::{IconImage, PartColors, TextBrush};
 use silica_wgpu::{Gpu, ResizableBuffer, TargetSize, Texture, TextureConfig, UvRect, draw::DrawQuad, wgpu};
 
 use crate::{
     ColorRole, Physical, Rgba, TextLayout, Theme,
-    glyph::{GlyphRequest, SUBPIXEL_STEPS},
-    glyph_atlas::{GlyphAtlas, GlyphKey},
+    glyph::{GlyphImage, GlyphRequest, SUBPIXEL_STEPS},
+    glyph_atlas::{AtlasKey, GlyphAtlas, GlyphKey},
+    icon_provider::IconLookup,
 };
 
 /// A rectangle drawn by the GUI pipeline: a region of a texture, multiplied by a color.
@@ -203,7 +204,7 @@ impl QuadPipeline {
 }
 
 /// The GPU resources the GUI renders with, for one render target format: the quad pipeline, the texture
-/// configuration and the glyph atlas.
+/// configuration and the glyph atlas, which holds the icons too.
 ///
 /// Create one with the format of the target you render the GUI into, and call [`resize`](Self::resize) whenever the
 /// target's size changes, including once before the first frame. The same resources draw the popups that have surfaces
@@ -317,7 +318,7 @@ impl Frame {
         }
     }
     /// Starts recording a frame for a target of `size`.
-    fn begin(&mut self, size: TargetSize) {
+    pub(crate) fn begin(&mut self, size: TargetSize) {
         self.quads.clear();
         self.commands.clear();
         self.size = size;
@@ -440,6 +441,8 @@ pub struct GuiRenderer<'a> {
     pub(crate) frame: &'a mut Frame,
     pub(crate) scroll: Vec<ScrollRegion>,
     pub(crate) scale: ScaleFactor,
+    /// Where icons are found: the GUI's icon provider, then the theme.
+    pub(crate) icons: &'a mut IconLookup,
 }
 
 impl<'a> GuiRenderer<'a> {
@@ -452,10 +455,9 @@ impl<'a> GuiRenderer<'a> {
         gpu: Gpu<'a>,
         resources: &'a mut GuiResources,
         frame: &'a mut Frame,
+        icons: &'a mut IconLookup,
         scale: ScaleFactor,
-        target_size: TargetSize,
     ) -> Self {
-        frame.begin(target_size);
         let foreground = crate::theme::role_color(&theme, ColorRole::FOREGROUND);
         GuiRenderer {
             theme,
@@ -468,6 +470,7 @@ impl<'a> GuiRenderer<'a> {
             frame,
             scroll: Vec::new(),
             scale,
+            icons,
         }
     }
     /// The scale factor the GUI is drawn at. Themes and widgets convert their logical sizes with it.
@@ -597,28 +600,30 @@ impl<'a> GuiRenderer<'a> {
                         subpixel: subpixel as u8,
                         ..key
                     };
-                    let atlas_glyph =
-                        self.resources
-                            .glyph_atlas
-                            .get(self.gpu, &self.resources.texture_config, key, |rasterizer| {
-                                let coords: Vec<_> = coords
-                                    .iter()
-                                    .map(|coord| skrifa::instance::NormalizedCoord::from_bits(coord.to_bits()))
-                                    .collect();
-                                rasterizer.rasterize(
-                                    key.font,
-                                    &GlyphRequest {
-                                        data: font.data.data(),
-                                        index: font.index,
-                                        glyph: glyph.id,
-                                        size: run.font_size(),
-                                        coords: &coords,
-                                        subpixel: key.subpixel,
-                                        embolden: key.embolden,
-                                        skew: synthesis.skew(),
-                                    },
-                                )
-                            });
+                    let atlas_glyph = self.resources.glyph_atlas.get(
+                        self.gpu,
+                        &self.resources.texture_config,
+                        AtlasKey::Glyph(key),
+                        |rasterizer| {
+                            let coords: Vec<_> = coords
+                                .iter()
+                                .map(|coord| skrifa::instance::NormalizedCoord::from_bits(coord.to_bits()))
+                                .collect();
+                            rasterizer.rasterize(
+                                key.font,
+                                &GlyphRequest {
+                                    data: font.data.data(),
+                                    index: font.index,
+                                    glyph: glyph.id,
+                                    size: run.font_size(),
+                                    coords: &coords,
+                                    subpixel: key.subpixel,
+                                    embolden: key.embolden,
+                                    skew: synthesis.skew(),
+                                },
+                            )
+                        },
+                    );
                     let (Some(atlas_glyph), Some(texture)) = (atlas_glyph, self.resources.glyph_atlas.texture()) else {
                         continue;
                     };
@@ -641,6 +646,33 @@ impl<'a> GuiRenderer<'a> {
                 }
             }
         }
+    }
+    /// Draws `icon` `size` physical pixels square with its top left corner at `origin`, in `color`. It is rasterized
+    /// into the glyph atlas the first time it is drawn at that size.
+    pub(crate) fn draw_icon_image(&mut self, icon: &IconImage, size: u32, origin: PhysicalPoint, color: Rgba) {
+        let key = AtlasKey::Icon { id: icon.id(), size };
+        let atlas = &mut self.resources.glyph_atlas;
+        let image = atlas.get(self.gpu, &self.resources.texture_config, key, |_| {
+            let image = icon.rasterize(size)?;
+            Some(GlyphImage {
+                left: 0,
+                top: 0,
+                width: size,
+                height: size,
+                color: false,
+                data: image.data().to_vec(),
+            })
+        });
+        let (Some(image), Some(texture)) = (image, atlas.texture()) else {
+            return;
+        };
+        let texture = texture.bind_group().clone();
+        let quad = Quad {
+            rect: Box2D::from_origin_and_size(origin, size2(size as i32, size as i32)),
+            uv: image.uv,
+            color,
+        };
+        self.push_quad(texture, quad.into());
     }
 
     fn region(&self) -> ScrollRegion {
