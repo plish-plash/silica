@@ -82,7 +82,7 @@ A theme must define these roles, or roles they fall back to. Apps can use roles 
 | `group.padding` | The space between a group box's panel and its content. |
 | `group.gap` | The space between the widgets in a group box. |
 | `list.row_padding` | Side offsets: the space between a list view's row (or grid cell) and its content, and around a list view's selection action bar, so that its buttons line up with the rows' content. |
-| `splitter.width` | The thickness of a splitter's divider, which can be grabbed anywhere along it. Its line is a `separator.width` thick, in the `separator` color. |
+| `splitter.width` | The thickness of a splitter's divider, which can be grabbed anywhere along it. Its line is a `separator.width` thick, in the `separator` color. Make it wider than the `splitter.handle`, so that the handle has space between it and the panes. |
 | `scrollbar.width` | The thickness of a scroll area's scrollbars, and the size of the empty square where two of them meet. |
 | `icon.size` | The size of an icon's square. Icons are drawn at their size in the atlas, in the middle of it. |
 | `separator.width` | The thickness of a separator. |

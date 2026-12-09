@@ -124,7 +124,8 @@ themes:
         group.padding: 12
         group.gap: 8
         list.row_padding: [4, 8]
-        splitter.width: 8
+        # Wider than the handle (8 with its shadow), so the handle has space on either side, which can be grabbed too.
+        splitter.width: 16
         scrollbar.width: 16
         icon.size: 16
         spin.button_width: 16

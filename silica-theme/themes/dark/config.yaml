@@ -29,7 +29,7 @@ metrics:
   group.padding: 12
   group.gap: 8
   list.row_padding: [4, 8]
-  splitter.width: 8
+  splitter.width: 16
   scrollbar.width: 16
   icon.size: 16
   spin.button_width: 16

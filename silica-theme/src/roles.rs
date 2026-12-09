@@ -234,7 +234,8 @@ impl MetricRole {
     /// The space between a list view's row (or grid cell) and its content, and around its selection action bar: side
     /// offsets.
     pub const LIST_ROW_PADDING: MetricRole = MetricRole("list.row_padding");
-    /// The thickness of a splitter's divider, which can be grabbed anywhere along it.
+    /// The thickness of a splitter's divider, which can be grabbed anywhere along it. It should be wider than the
+    /// splitter's handle, so that the handle has space between it and the panes.
     pub const SPLITTER_WIDTH: MetricRole = MetricRole("splitter.width");
     /// The thickness of a scroll area's scrollbars. Their handles are at least
     /// [`CONTROL_HEIGHT`](Self::CONTROL_HEIGHT) long.
