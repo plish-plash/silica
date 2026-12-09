@@ -65,9 +65,11 @@ fn build_gui(gui: &mut Gui) -> NodeId {
     });
 
     // Adding acts on the app, so it goes in the app action bar, which shows it as its icon in the title bar or along
-    // the top of the window. Its handler changes the lists through their handles.
+    // the top of the window. Its handler changes the lists through their handles. It makes something new, so its
+    // command has the create role, which colors its button.
     let add = Command::builder("Add Planet")
         .icon(IconRole::LIST_ADD)
+        .role(CommandRole::CREATE)
         .shortcut(Shortcut::new(Modifiers::COMMAND, Key::N))
         .build(gui, move |mut context| {
             let app = context.app::<App>();
@@ -80,9 +82,11 @@ fn build_gui(gui: &mut Gui) -> NodeId {
         });
     gui.set_app_actions([add]);
     // Removing acts on the selected items, so it goes in the list's selection action bar, above the list, which
-    // enables it only while something is selected. The list's context menu offers it too.
+    // enables it only while something is selected. The list's context menu offers it too. It is destructive, so its
+    // command has the delete role, and its button is red (but not its menu item).
     let remove = Command::builder("Remove")
         .icon(IconRole::EDIT_DELETE)
+        .role(CommandRole::DELETE)
         .shortcut(Shortcut::new(Modifiers::NONE, Key::Delete))
         .build(gui, move |mut context| {
             let gui = context.gui();

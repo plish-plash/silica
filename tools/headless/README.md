@@ -55,8 +55,8 @@ would open them on the desktop, so run examples that show file dialogs with `por
 (with `xdg-desktop-portal-gtk`) in its own D-Bus session, on the headless sway:
 
 ```sh
-tools/headless/portal.sh windows &    # Ctrl+O, Add Files…
-tools/headless/portal.sh gallery &    # Ctrl+Shift+S, Save As…
+tools/headless/portal.sh windows &    # Ctrl+O, Add Files
+tools/headless/portal.sh gallery &    # Ctrl+Shift+S, Save As
 ```
 
 It refuses to run unless the headless sway's env file is sourced, and gives the portal its own data, config and cache

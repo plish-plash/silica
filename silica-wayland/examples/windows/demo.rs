@@ -106,9 +106,10 @@ impl Demo {
             .build(gui, |_, _| {});
         // Deleting acts on the selected files, so it is a selection action, shown above the list and enabled while
         // something is selected. The list also offers it as its context menu: right-click a file, or press the Menu key
-        // or Shift+F10.
-        let delete = Command::builder("Delete…")
+        // or Shift+F10. It is destructive, so its command has the delete role, and its button is red.
+        let delete = Command::builder("Delete")
             .icon(IconRole::EDIT_DELETE)
+            .role(CommandRole::DELETE)
             .shortcut(Shortcut::new(Modifiers::NONE, Key::Delete))
             .build(gui, move |mut context| Demo::confirm_delete(context.gui(), files));
         files.set_selection_actions(gui, [delete]);
@@ -118,7 +119,7 @@ impl Demo {
         let new_window = Command::builder("New Window")
             .shortcut(Shortcut::new(Modifiers::COMMAND, Key::N))
             .build(gui, |mut context| context.app::<Demo>().send(Message::NewWindow));
-        let add_files = Command::builder("Add Files…")
+        let add_files = Command::builder("Add Files")
             .icon(IconRole::LIST_ADD)
             .shortcut(Shortcut::new(Modifiers::COMMAND, Key::O))
             .build(gui, move |mut context| {

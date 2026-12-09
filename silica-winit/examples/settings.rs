@@ -160,7 +160,7 @@ fn build_gui(gui: &mut Gui) -> NodeId {
     // Clearing the history is destructive, so its command has the delete role, and its button is red. It asks first,
     // in a modal dialog whose destructive button isn't the default, so Enter doesn't confirm it.
     let clear_history =
-        Command::builder("Clear Recent Files…")
+        Command::builder("Clear Recent Files")
             .role(CommandRole::DELETE)
             .build(gui, move |mut context| {
                 Dialog::confirmation_builder(
