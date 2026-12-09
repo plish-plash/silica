@@ -8,6 +8,10 @@
 //! runs wherever winit does, with one window: popups, such as menus and dropdown lists, stay inside it. Apps that
 //! should feel native on Linux use `silica-wayland` instead (ROADMAP Phase 7.3).
 //!
+//! Drags stay inside the window, since winit can't start the platform's drags. Files dropped from other apps (on X11,
+//! Windows and macOS: winit reports none on Wayland) go to the window's one drop target for files, since winit doesn't
+//! say where in the window they are ([`Gui::drag_anywhere`](silica_gui::Gui::drag_anywhere)).
+//!
 //! Hosts that own their window and render loop, such as a game engine, use `silica-gui` directly instead (see
 //! ARCHITECTURE.md, Embedding). If they are built on winit, they can still use this crate's conversions from winit
 //! events ([`input_events`], [`winit_cursor`]) and its [`SystemClipboard`]; the `embed` example shows one.

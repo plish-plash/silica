@@ -1,15 +1,16 @@
 //! What [`run_app`](crate::run_app) runs: the app, its window, and the event loop that drives them.
 
 use std::{
+    path::PathBuf,
     sync::{Arc, Mutex},
     time::Instant,
 };
 
 use silica_app::{App, AppContext, Backend, Capabilities, MessageSender, WindowId, WindowOptions};
 use silica_gui::{
-    CursorIcon, EventExecutor, FileDialogId, Gui, InputEvent, InputPurpose, KeyInput, KeyboardEvent as _, Limit,
-    NodeId, PhysicalPoint, PhysicalRect, PhysicalSizeLimit, TextInput, Themes, Variant, WindowFrame,
-    render::GuiResources,
+    CursorIcon, DragData, DragKind, EventExecutor, FileDialogId, Gui, InputEvent, InputPurpose, KeyInput,
+    KeyboardEvent as _, Limit, NodeId, PhysicalPoint, PhysicalRect, PhysicalSizeLimit, TextInput, Themes, Variant,
+    WindowFrame, render::GuiResources,
 };
 use silica_wgpu::TargetSize;
 use winit::{
@@ -389,6 +390,9 @@ pub(crate) struct Runner<A: App> {
     shared: Shared<A::Message>,
     started: bool,
     modifiers: ModifiersState,
+    /// The files dropped on the window since the event loop last waited: winit reports each file of a drop on its
+    /// own, and they are dropped together once the loop is about to wait.
+    dropped_files: Vec<PathBuf>,
 }
 
 impl<A: App> Runner<A> {
@@ -404,6 +408,7 @@ impl<A: App> Runner<A> {
             },
             started: false,
             modifiers: ModifiersState::empty(),
+            dropped_files: Vec::new(),
         }
     }
     /// Calls the app back with a context, then applies what it changed: redraws the window if its GUI needs it, and
@@ -445,6 +450,18 @@ impl<A: App> Runner<A> {
 impl<A: App> ApplicationHandler<UserEvent<A::Message>> for Runner<A> {
     /// Calls the widget timers that are due, and waits for the next one, or for input.
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if !self.dropped_files.is_empty()
+            && let Some(window) = self.shared.window.as_mut()
+        {
+            let files = std::mem::take(&mut self.dropped_files);
+            // A platform that reports no hover before the drop still drops on the window's target.
+            if !window.gui.is_dragging() {
+                window.gui.drag_enter([DragKind::Files]);
+                window.gui.drag_anywhere();
+            }
+            let executor = window.gui.drag_drop(DragData::files(files));
+            self.execute(event_loop, executor);
+        }
         let now = Instant::now();
         if let Some(window) = self.shared.window.as_mut()
             && window.gui.next_timer().is_some_and(|at| at <= now)
@@ -525,6 +542,20 @@ impl<A: App> ApplicationHandler<UserEvent<A::Message>> for Runner<A> {
                 window.window.request_redraw();
             }
             WindowEvent::RedrawRequested => window.render(),
+            // winit says only that files are over the window, not where, so the window's one target for files takes
+            // them (`Gui::drag_anywhere`). It reports no drags of text, and none at all on Wayland.
+            WindowEvent::HoveredFile(_) => {
+                if !window.gui.is_dragging() {
+                    window.gui.drag_enter([DragKind::Files]);
+                    window.gui.drag_anywhere();
+                    window.update();
+                }
+            }
+            WindowEvent::HoveredFileCancelled => {
+                window.gui.drag_leave();
+                window.update();
+            }
+            WindowEvent::DroppedFile(path) => self.dropped_files.push(path.clone()),
             _ => {
                 // Kept for the key events that follow, and passed on to the GUI for the pointer events.
                 if let WindowEvent::ModifiersChanged(modifiers) = &event {

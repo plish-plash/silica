@@ -212,3 +212,27 @@ fn a_host_that_runs_drags_takes_them_and_they_dont_drop_back_on_their_source() {
     gui.drag_drop(data).execute(&mut gui, &mut ());
     assert_eq!(*dropped.borrow(), ["Venus"]);
 }
+
+#[test]
+fn a_drag_whose_position_is_unknown_goes_to_the_only_target() {
+    let DragGui {
+        mut gui, list, panel, ..
+    } = drag_gui();
+    let open = Command::builder("Open").build(&mut gui, |_| {});
+    let dropped = Rc::new(RefCell::new(Vec::new()));
+    let sink = dropped.clone();
+    let target = DropTarget::files(open, move |_, files| sink.borrow_mut().extend(files));
+    gui.set_drop_target(panel, Some(target.clone()));
+    gui.drag_enter([DragKind::Files]);
+    assert_eq!(gui.drag_anywhere(), Some(DragKind::Files));
+    assert_eq!(gui.drag_target(), Some(panel));
+    gui.drag_drop(DragData::files([PathBuf::from("/tmp/a.txt")]))
+        .execute(&mut gui, &mut ());
+    assert_eq!(*dropped.borrow(), [PathBuf::from("/tmp/a.txt")]);
+
+    // With two targets, the user couldn't choose, so neither takes it.
+    list.set_drop_target(&mut gui, Some(target));
+    gui.drag_enter([DragKind::Files]);
+    assert_eq!(gui.drag_anywhere(), None);
+    gui.drag_leave();
+}

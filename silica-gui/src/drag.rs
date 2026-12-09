@@ -175,6 +175,8 @@ pub(crate) struct DragState {
     data: Option<DragData>,
     /// The node under the pointer that accepts the drag, and the kind it takes.
     target: Option<(NodeId, DragKind)>,
+    /// Whether the host doesn't know where the drag is (see [`Gui::drag_anywhere`]).
+    anywhere: bool,
 }
 
 impl Gui {
@@ -234,6 +236,7 @@ impl Gui {
             kinds: data.kinds(),
             data: Some(data),
             target: None,
+            anywhere: false,
         });
         self.update_drag_target();
     }
@@ -295,6 +298,7 @@ impl Gui {
             kinds: kinds.into_iter().collect(),
             data: None,
             target: None,
+            anywhere: false,
         });
     }
     /// Moves the drag from elsewhere to `point`, in the coordinates of [`set_area`](Self::set_area), and returns the
@@ -305,8 +309,49 @@ impl Gui {
         self.pointer = point;
         self.pointer_surface = None;
         self.pointer_inside = true;
+        if let Some(drag) = &mut self.drag {
+            drag.anywhere = false;
+        }
         self.update_drag_target();
         self.drag.as_ref()?.target.map(|(_, kind)| kind)
+    }
+    /// Places the drag from elsewhere over the window when the host can't tell where in it the drag is, as winit
+    /// reports only that files are over the window, and returns the kind of data its target accepts, if any: the
+    /// target is the one node in the window that accepts it, if exactly one does, so that a drop goes where the ring
+    /// shows. With several, it isn't accepted anywhere, since the user couldn't choose. A widget that takes the drop
+    /// is told it was dropped in its middle.
+    pub fn drag_anywhere(&mut self) -> Option<DragKind> {
+        let kinds = self.drag.as_ref()?.kinds.clone();
+        let mut accepting = Vec::new();
+        if !self.popups.iter().any(|popup| popup.modal) {
+            self.collect_accepting(self.root, &kinds, &mut accepting);
+        }
+        let target = match accepting[..] {
+            [target] => Some(target),
+            _ => None,
+        };
+        let drag = self.drag.as_mut()?;
+        drag.anywhere = true;
+        if drag.target != target {
+            drag.target = target;
+            self.needs_redraw = true;
+        }
+        target.map(|(_, kind)| kind)
+    }
+    /// Adds the shown nodes in `id`'s subtree that accept one of `kinds` to `accepting`, with the kind each takes.
+    fn collect_accepting(&self, id: NodeId, kinds: &[DragKind], accepting: &mut Vec<(NodeId, DragKind)>) {
+        let Some(node) = self.nodes.get(id) else {
+            return;
+        };
+        if node.area.hidden || node.style.visibility != Visibility::Visible {
+            return;
+        }
+        if let Some(kind) = self.accepted_kind(id, kinds) {
+            accepting.push((id, kind));
+        }
+        for child in self.children.get(id).map(Vec::as_slice).unwrap_or_default() {
+            self.collect_accepting(*child, kinds, accepting);
+        }
     }
     /// Ends the drag from elsewhere without a drop: it left the surface, or was cancelled.
     pub fn drag_leave(&mut self) {
@@ -321,7 +366,7 @@ impl Gui {
     pub fn drag_drop(&mut self, data: DragData) -> EventExecutor {
         let mut executor = EventExecutor::new();
         if let Some(drag) = self.drag.take_if(|drag| drag.data.is_none()) {
-            self.deliver_drop(drag.target, &data, &mut executor);
+            self.deliver_drop(&drag, &data, &mut executor);
             self.drag_source = None;
             self.cursor = CursorIcon::Default;
             self.needs_redraw = true;
@@ -342,7 +387,7 @@ impl Gui {
                 if let Some(drag) = self.drag.take()
                     && let Some(data) = &drag.data
                 {
-                    self.deliver_drop(drag.target, data, &mut executor);
+                    self.deliver_drop(&drag, data, &mut executor);
                 }
                 self.drag_source = None;
                 self.needs_redraw = true;
@@ -356,9 +401,9 @@ impl Gui {
         }
         executor
     }
-    /// Gives `data` to the `target` of a drag, if it accepts it.
-    fn deliver_drop(&mut self, target: Option<(NodeId, DragKind)>, data: &DragData, executor: &mut EventExecutor) {
-        let Some((id, kind)) = target else {
+    /// Gives `data` to the target of `drag`, if it accepts it.
+    fn deliver_drop(&mut self, drag: &DragState, data: &DragData, executor: &mut EventExecutor) {
+        let Some((id, kind)) = drag.target else {
             return;
         };
         if !data.kinds().contains(&kind) || self.accepted_kind(id, &[kind]).is_none() {
@@ -373,7 +418,13 @@ impl Gui {
             if let Some(widget) = node.widget.as_mut() {
                 executor.current = Some(CurrentWidget::of(id, widget.as_ref()));
                 let mut context = InputContext::new(&node.area, executor, &self.theme, focus_within);
-                widget.accept_drop(data, self.pointer - region.offset, &mut context);
+                // Where the host doesn't know, the drop is in the middle of the widget.
+                let point = if drag.anywhere {
+                    node.area.content_rect.center()
+                } else {
+                    self.pointer - region.offset
+                };
+                widget.accept_drop(data, point, &mut context);
                 executor.current = None;
             }
         }
