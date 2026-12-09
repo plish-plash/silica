@@ -108,6 +108,7 @@ impl Gui {
         self.surfaces.remove(node);
         self.metric_styles.remove(node);
         self.names.remove(node);
+        self.timers.remove(node);
         self.context_menus.remove(node);
         self.disabled.remove(node);
         self.labelled_by.remove(node);
@@ -123,6 +124,7 @@ impl Gui {
                 self.surfaces.remove(child);
                 self.metric_styles.remove(child);
                 self.names.remove(child);
+                self.timers.remove(child);
                 self.context_menus.remove(child);
                 self.disabled.remove(child);
                 self.labelled_by.remove(child);

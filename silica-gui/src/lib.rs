@@ -130,7 +130,9 @@
 //!
 //! **Optionally**, the host applies [`Gui::cursor`], enables its input method while [`Gui::text_input`] is `Some`
 //! (telling it the caret's area and whether a password is typed), installs a system clipboard ([`Gui::set_clipboard`];
-//! the default is private to the GUI), and gives [`Gui::accessibility_tree`] to AccessKit.
+//! the default is private to the GUI), gives [`Gui::accessibility_tree`] to AccessKit, and runs widget timers: it
+//! wakes when [`Gui::next_timer`] is due, if no input came first, and calls [`Gui::handle_timers`], running the
+//! executor it returns. Without timers, a text field's caret doesn't blink and a spin box's held button doesn't repeat.
 //!
 //! **Self-contained.** An embedded app takes nothing from the system: with a built-in or embedded theme and its
 //! bundled fonts, silica reads no files, settings or fonts of the system. Leave the `system` feature off, so that
@@ -159,6 +161,7 @@ mod shortcut;
 mod tests;
 mod text_layout;
 mod theme;
+mod timer;
 mod tree;
 mod widget;
 mod window;
@@ -302,6 +305,8 @@ pub struct Gui {
     dialog_requests: Vec<DialogRequest>,
     /// In a dialog's own window, the user's answer, until the host takes it.
     dialog_response: Option<DialogResponse>,
+    /// When each widget's timer is due.
+    timers: SecondaryMap<NodeId, web_time::Instant>,
     /// The file dialogs shown and not answered yet, with their handlers.
     file_dialogs: SlotMap<FileDialogId, EventFn<Vec<std::path::PathBuf>>>,
     /// Whether the host shows file dialogs.
@@ -371,6 +376,7 @@ impl Gui {
             dialog_windows: false,
             dialog_requests: Vec::new(),
             dialog_response: None,
+            timers: SecondaryMap::new(),
             file_dialogs: SlotMap::with_key(),
             file_dialogs_shown_by_host: false,
             file_dialog_requests: Vec::new(),
@@ -493,6 +499,7 @@ impl Gui {
         self.close_all_popups();
         self.dialogs.clear();
         self.file_dialogs.clear();
+        self.timers.clear();
         self.file_dialog_requests.clear();
         self.dialog_requests.clear();
         self.captured = None;

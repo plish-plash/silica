@@ -1,4 +1,4 @@
-use std::{marker::PhantomData, ops::Range};
+use std::{marker::PhantomData, ops::Range, time::Duration};
 
 use euclid::SideOffsets2D;
 use parley::{
@@ -6,9 +6,15 @@ use parley::{
     StyleProperty,
 };
 use silica_theme::TextBrush;
+use web_time::Instant;
 use zeroize::Zeroizing;
 
 use crate::*;
+
+/// How long a caret's blink takes: shown for half of it, then hidden for half. GTK's default.
+const CARET_BLINK: Duration = Duration::from_millis(1200);
+/// How long a caret blinks after it last moved, before it stays shown. GTK's default.
+const CARET_BLINK_FOR: Duration = Duration::from_secs(10);
 
 /// Builds a [`TextField`]. Create one with [`TextField::builder`].
 ///
@@ -281,7 +287,9 @@ fn drive<R>(
 /// The type parameter is the kind of field, as on [`TextFieldBuilder`]: a plain field is a `TextField`, and a password
 /// field a `TextField<Password>`, which gives the app its text as a [`Zeroizing<String>`].
 ///
-/// The caret doesn't blink yet: hosts have no timers (ROADMAP Phase 4.6).
+/// While the field has the focus, its caret blinks, and stops blinking, shown, after a while without typing, so that
+/// an idle window doesn't keep waking up. Moving it or typing shows it again at once. (On a host without timers, see
+/// [`Gui::next_timer`], it doesn't blink.)
 pub struct TextField<K: TextKind = PlainText> {
     /// The minimum number of lines of a multi-line field, or `None` for a single-line field.
     rows: Option<u32>,
@@ -300,6 +308,10 @@ pub struct TextField<K: TextKind = PlainText> {
     /// The width of the content box at the last layout.
     view_width: f32,
     focused: bool,
+    /// Whether the caret is in the shown half of its blink.
+    pub(crate) caret_shown: bool,
+    /// When the caret last moved, or the field gained the focus, after which it blinks for [`CARET_BLINK_FOR`].
+    caret_moved: Instant,
     undo: Vec<Snapshot>,
     redo: Vec<Snapshot>,
     last_edit: Option<EditKind>,
@@ -350,6 +362,8 @@ impl<K: TextKind> TextField<K> {
             scroll_x: 0.0,
             view_width: 0.0,
             focused: false,
+            caret_shown: true,
+            caret_moved: Instant::now(),
             undo: Vec::new(),
             redo: Vec::new(),
             last_edit: None,
@@ -1086,6 +1100,11 @@ impl<K: TextKind> Widget for TextField<K> {
             self.follow_caret();
             context.request_redraw();
             context.request_reveal();
+            if self.focused {
+                self.caret_moved = Instant::now();
+                self.caret_shown = true;
+                context.request_timer(CARET_BLINK / 2);
+            }
         }
         if outcome.consumed {
             InputAction::Block
@@ -1120,6 +1139,7 @@ impl<K: TextKind> Widget for TextField<K> {
             fill(renderer, *rect, foreground);
         }
         if self.focused
+            && self.caret_shown
             && let Some(caret) = self.caret()
         {
             let x = (left + caret.x0 as f32).round() as i32;
@@ -1140,6 +1160,11 @@ impl<K: TextKind> Widget for TextField<K> {
     }
     fn focus_changed(&mut self, focused: bool, context: &mut FocusContext) {
         self.focused = focused;
+        self.caret_shown = true;
+        if focused {
+            self.caret_moved = Instant::now();
+            context.request_timer(CARET_BLINK / 2);
+        }
         if !focused && let Some(on_focus_lost) = &self.on_focus_lost {
             context.queue(on_focus_lost, self.text());
         }
@@ -1147,6 +1172,22 @@ impl<K: TextKind> Widget for TextField<K> {
             self.remove_preedit();
             self.last_edit = None;
         }
+    }
+    fn timer(&mut self, context: &mut InputContext) {
+        if !self.focused {
+            return;
+        }
+        if self.caret_moved.elapsed() >= CARET_BLINK_FOR {
+            // Stopped blinking: shown until the caret moves.
+            if !self.caret_shown {
+                self.caret_shown = true;
+                context.request_redraw();
+            }
+            return;
+        }
+        self.caret_shown = !self.caret_shown;
+        context.request_redraw();
+        context.request_timer(CARET_BLINK / 2);
     }
     fn text_input_purpose(&self) -> InputPurpose {
         if K::PASSWORD {

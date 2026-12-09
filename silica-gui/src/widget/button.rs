@@ -600,7 +600,13 @@ pub struct Button<K = PushButton> {
     on_clicked: ButtonEvent<K>,
     /// The sides where a segment is joined to its neighbors.
     joined: Sides,
+    /// For a stepper, whether the primary button is held after pressing it, so that it repeats.
+    held: bool,
 }
+
+/// How long a stepper is held before it starts repeating, and how often it repeats then.
+const REPEAT_DELAY: std::time::Duration = std::time::Duration::from_millis(500);
+const REPEAT_INTERVAL: std::time::Duration = std::time::Duration::from_millis(50);
 
 impl Button {
     pub(super) fn style() -> Style {
@@ -711,6 +717,7 @@ impl<K: 'static> Button<K> {
             destructive: false,
             is_default: false,
             state: ButtonState::Normal,
+            held: false,
             shortcut: None,
             toggled,
             on_clicked,
@@ -808,6 +815,19 @@ impl<K: 'static> Widget for Button<K> {
         if state_input.changed {
             context.request_redraw();
         }
+        if self.kind == ButtonKind::Stepper {
+            // A stepper steps when pressed rather than when released, and again and again while it is held, until
+            // the button is released; it pauses while the pointer is off it.
+            if !input.captured && input.event.is_primary_down() && self.state == ButtonState::Press {
+                self.held = true;
+                self.activate(context);
+                context.request_timer(REPEAT_DELAY);
+            } else if input.blocked || (input.captured && input.event.is_primary_up()) {
+                // Released, or disabled or covered by a modal popup while held.
+                self.held = false;
+            }
+            return state_input.action;
+        }
         if state_input.clicked {
             self.activate(context);
         }
@@ -830,6 +850,14 @@ impl<K: 'static> Widget for Button<K> {
             }
         }
         state_input.action
+    }
+    fn timer(&mut self, context: &mut InputContext) {
+        if self.held {
+            if self.state == ButtonState::Press {
+                self.activate(context);
+            }
+            context.request_timer(REPEAT_INTERVAL);
+        }
     }
     fn draw(&mut self, context: &mut DrawContext) {
         let mut rect = context.area().content_rect;

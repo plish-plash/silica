@@ -154,6 +154,15 @@ pub trait Widget: Upcast + 'static {
     /// popup is already removed; queue an event on `context` so that what opened it can clean up, as a dropdown's menu
     /// does. The events run with the next events the host runs. The default does nothing.
     fn dismissed(&mut self, context: &mut FocusContext) {}
+    /// Called once when the timer the widget asked for is due ([`InputContext::request_timer`],
+    /// [`FocusContext::request_timer`]), for what happens over time without input: a caret blinking, or a held
+    /// button repeating. A widget has one timer at a time, and asks again here to be called again. Queue events and
+    /// request redraws on `context`, as in [`input`](Self::input). Timers aren't exact: the host calls this as soon as
+    /// it can after the timer is due, and a widget deleted first isn't called. The default does nothing.
+    ///
+    /// Timers need the host's help (see [`Gui::next_timer`]); a host that doesn't call [`Gui::handle_timers`] never
+    /// calls this, so a widget must work without it, as a caret that doesn't blink still shows where typing goes.
+    fn timer(&mut self, context: &mut InputContext) {}
     /// The part of the widget to scroll into view when it is focused from the keyboard or asks for it with
     /// [`InputContext::request_reveal`], in the same coordinates as `area`. The default is the content box.
     fn reveal_rect(&self, area: &Area) -> PhysicalRect {

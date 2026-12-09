@@ -1,6 +1,9 @@
 //! What [`run_app`](crate::run_app) runs: the app, its window, and the event loop that drives them.
 
-use std::sync::{Arc, Mutex};
+use std::{
+    sync::{Arc, Mutex},
+    time::Instant,
+};
 
 use silica_app::{App, AppContext, Backend, Capabilities, MessageSender, WindowId, WindowOptions};
 use silica_gui::{
@@ -13,7 +16,7 @@ use winit::{
     application::ApplicationHandler,
     dpi::{LogicalSize, PhysicalPosition, PhysicalSize},
     event::WindowEvent,
-    event_loop::{ActiveEventLoop, EventLoopProxy},
+    event_loop::{ActiveEventLoop, ControlFlow, EventLoopProxy},
     keyboard::ModifiersState,
     window::{ImePurpose, Window, WindowAttributes},
 };
@@ -440,6 +443,18 @@ impl<A: App> Runner<A> {
 }
 
 impl<A: App> ApplicationHandler<UserEvent<A::Message>> for Runner<A> {
+    /// Calls the widget timers that are due, and waits for the next one, or for input.
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        let now = Instant::now();
+        if let Some(window) = self.shared.window.as_mut()
+            && window.gui.next_timer().is_some_and(|at| at <= now)
+        {
+            let executor = window.gui.handle_timers(now);
+            self.execute(event_loop, executor);
+        }
+        let next = self.shared.window.as_ref().and_then(|window| window.gui.next_timer());
+        event_loop.set_control_flow(next.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
+    }
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if !self.started {
             self.started = true;

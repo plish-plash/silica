@@ -14,8 +14,10 @@
 //! - It passes input to [`Gui::handle_input`] (using `silica_winit`'s winit conversions), runs the GUI's events with
 //!   its own state, and uses the input that the GUI returns unhandled: a click outside the panel changes the scene.
 //! - It draws only when the GUI or the scene changed, asking [`Gui::needs_redraw`].
+//! - It wakes when the GUI's next timer is due ([`Gui::next_timer`]), such as a caret's blink, and runs the timers
+//!   ([`Gui::handle_timers`]). A game that draws every frame would run them once per frame instead.
 
-use std::sync::Arc;
+use std::{sync::Arc, time::Instant};
 
 use silica_gui::{render::GuiResources, *};
 use silica_wgpu::{Gpu, TargetSize, wgpu};
@@ -23,7 +25,7 @@ use silica_winit::{input_events, winit_cursor};
 use winit::{
     application::ApplicationHandler,
     event::WindowEvent,
-    event_loop::{ActiveEventLoop, EventLoop},
+    event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
     keyboard::ModifiersState,
     window::{Window, WindowId},
 };
@@ -352,6 +354,19 @@ impl Host {
 struct App(Option<Host>);
 
 impl ApplicationHandler for App {
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        let Some(host) = self.0.as_mut() else {
+            return;
+        };
+        let now = Instant::now();
+        if host.gui.next_timer().is_some_and(|at| at <= now) {
+            host.gui.handle_timers(now).execute(&mut host.gui, &mut host.scene);
+            if host.gui.needs_redraw() {
+                host.window.request_redraw();
+            }
+        }
+        event_loop.set_control_flow(host.gui.next_timer().map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
+    }
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.0.is_none() {
             self.0 = Some(Host::new(event_loop));

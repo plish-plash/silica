@@ -93,6 +93,11 @@ impl<'a> InputContext<'a> {
     pub fn request_window(&mut self, request: WindowRequest) {
         self.executor.request_window(request);
     }
+    /// Asks for the widget's [`timer`](Widget::timer) to be called once, after `delay`, replacing a timer it asked
+    /// for before. See [`Widget::timer`].
+    pub fn request_timer(&mut self, delay: std::time::Duration) {
+        self.executor.request_timer(delay);
+    }
 }
 
 /// What [`Widget::draw`] gets: the renderer to draw with, the widget's area, and the foreground color for text and
@@ -185,5 +190,10 @@ impl<'a> FocusContext<'a> {
     /// Panics if `W` is a widget type other than this widget's: a widget may only raise its own events.
     pub fn queue<P: 'static, W: 'static>(&mut self, event: &EventFn<P, W>, param: P) {
         self.executor.queue(event, param);
+    }
+    /// Asks for the widget's [`timer`](Widget::timer) to be called once, after `delay`, replacing a timer it asked
+    /// for before, such as a text field's caret starting to blink when it gains the focus.
+    pub fn request_timer(&mut self, delay: std::time::Duration) {
+        self.executor.request_timer(delay);
     }
 }

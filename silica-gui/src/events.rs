@@ -124,6 +124,8 @@ pub struct EventExecutor {
     layout: bool,
     reveal: Option<NodeId>,
     window_requests: Vec<WindowRequest>,
+    /// The timers widgets asked for: when each widget's [`timer`](Widget::timer) is due.
+    pub(crate) timers: Vec<(NodeId, web_time::Instant)>,
 }
 
 impl EventExecutor {
@@ -251,6 +253,13 @@ impl EventExecutor {
             self.reveal = Some(current.node);
         }
     }
+    /// Asks for the current widget's [`timer`](Widget::timer) to be called after `delay`. Widgets call this through
+    /// [`InputContext::request_timer`] and [`FocusContext::request_timer`].
+    pub(crate) fn request_timer(&mut self, delay: std::time::Duration) {
+        if let Some(current) = self.current {
+            self.timers.push((current.node, web_time::Instant::now() + delay));
+        }
+    }
     /// Asks the host to do something with the window. Widgets call this through [`InputContext::request_window`], and
     /// handlers call [`Gui::request_window`].
     pub(crate) fn request_window(&mut self, request: WindowRequest) {
@@ -262,6 +271,7 @@ impl EventExecutor {
         for request in self.window_requests.drain(..) {
             gui.request_window(request);
         }
+        gui.add_timers(self.timers.drain(..));
         if std::mem::take(&mut self.layout) {
             gui.needs_layout = true;
         }

@@ -1,6 +1,13 @@
 //! The backend's state, the event loop, and how input and Wayland events reach the GUIs and the app.
 
-use std::{any::Any, cell::RefCell, collections::HashMap, rc::Rc, sync::Mutex, time::Duration};
+use std::{
+    any::Any,
+    cell::RefCell,
+    collections::HashMap,
+    rc::Rc,
+    sync::Mutex,
+    time::{Duration, Instant},
+};
 
 use accesskit::ActionRequest;
 use calloop::{
@@ -286,6 +293,7 @@ pub(crate) fn run<A: App>(themes: Themes, app: A, hooks: Hooks<A>) {
     runtime.call(|app, context| app.start(context));
 
     while !runtime.state.exit {
+        runtime.run_timers();
         runtime.draw_all();
         // A window that wanted a frame but got none (its surface was being reconfigured) tries again soon.
         let retry = runtime
@@ -293,7 +301,17 @@ pub(crate) fn run<A: App>(themes: Themes, app: A, hooks: Hooks<A>) {
             .windows
             .iter()
             .any(|window| window.configured && !window.frame_pending && window.gui.needs_redraw());
-        let timeout = retry.then_some(Duration::from_millis(16));
+        let retry = retry.then_some(Duration::from_millis(16));
+        // Without input, the loop wakes when the next widget timer is due.
+        let now = Instant::now();
+        let timer = (runtime.state.windows.iter())
+            .filter_map(|window| window.gui.next_timer())
+            .min()
+            .map(|at| at.saturating_duration_since(now));
+        let timeout = match (retry, timer) {
+            (Some(retry), Some(timer)) => Some(retry.min(timer)),
+            (retry, timer) => retry.or(timer),
+        };
         event_loop
             .dispatch(timeout, &mut runtime)
             .expect("failed to dispatch events");
@@ -323,6 +341,20 @@ impl<A: App> Runtime<A> {
             self.announced_outputs.remove(index);
             let removed = self.hooks.output_removed;
             self.call(|app, context| removed(app, context, &output));
+        }
+    }
+    /// Calls the widget timers that are due, in every window.
+    fn run_timers(&mut self) {
+        let now = Instant::now();
+        let due: Vec<WindowId> = (self.state.windows.iter())
+            .filter(|window| window.gui.next_timer().is_some_and(|at| at <= now))
+            .map(|window| window.id)
+            .collect();
+        for id in due {
+            if let Some(window) = self.state.window_mut(id) {
+                let executor = window.gui.handle_timers(now);
+                self.execute(id, executor);
+            }
         }
     }
     /// Runs the events a window's GUI raised, then applies what they changed.

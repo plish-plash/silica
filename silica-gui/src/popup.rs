@@ -499,6 +499,8 @@ impl Gui {
                 self.deferred.current = Some(CurrentWidget::of(id, widget.as_ref()));
                 widget.dismissed(&mut FocusContext::new(&mut self.deferred));
                 self.deferred.current = None;
+                let timers = std::mem::take(&mut self.deferred.timers);
+                self.add_timers(timers);
             }
         }
         self.needs_redraw = true;

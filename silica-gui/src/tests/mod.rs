@@ -22,6 +22,7 @@ mod spin;
 mod split;
 mod splitter;
 mod text;
+mod timer;
 mod titlebar;
 mod tree;
 
