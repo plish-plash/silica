@@ -36,21 +36,21 @@ impl Gui {
         let node = node.into();
         let commands: Vec<CommandId> = commands.into_iter().collect();
         if commands.is_empty() {
-            self.context_menus.remove(node);
+            self.tables.context_menus.remove(node);
         } else if self.nodes.contains_key(node) {
-            self.context_menus.insert(node, commands);
+            self.tables.context_menus.insert(node, commands);
         }
     }
     /// The commands of `node`'s context menu (see [`set_context_menu`](Self::set_context_menu)). Empty if it has
     /// none.
     pub fn context_menu(&self, node: impl Into<NodeId>) -> &[CommandId] {
-        self.context_menus.get(node.into()).map_or(&[], Vec::as_slice)
+        self.tables.context_menus.get(node.into()).map_or(&[], Vec::as_slice)
     }
     /// The nearest of `node` and its ancestors with a context menu, if it is enabled.
     pub(crate) fn context_menu_owner(&self, node: NodeId) -> Option<NodeId> {
         let mut next = Some(node);
         while let Some(id) = next {
-            if self.context_menus.contains_key(id) {
+            if self.tables.context_menus.contains_key(id) {
                 return self.enabled(id).then_some(id);
             }
             next = self.parents.get(id).copied();

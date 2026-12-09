@@ -639,8 +639,8 @@ impl Gui {
             nodes: &mut self.nodes,
             theme: &self.theme,
             children: &self.children,
-            surfaces: &self.surfaces,
-            disabled: &self.disabled,
+            surfaces: &self.tables.surfaces,
+            disabled: &self.tables.disabled,
             input: GuiInput {
                 event: kind.clone(),
                 pointer: self.pointer,
@@ -806,8 +806,8 @@ impl Gui {
             nodes: &mut self.nodes,
             theme: &self.theme,
             children: &self.children,
-            surfaces: &self.surfaces,
-            disabled: &self.disabled,
+            surfaces: &self.tables.surfaces,
+            disabled: &self.tables.disabled,
             input: GuiInput {
                 event: InputKind::PointerLeave,
                 pointer: self.pointer,
@@ -964,7 +964,7 @@ impl Gui {
     /// [`set_enabled`](Self::set_enabled)).
     pub fn enabled(&self, node: impl Into<NodeId>) -> bool {
         let node = node.into();
-        self.nodes.contains_key(node) && !Self::disabled_in(&self.disabled, &self.parents, node)
+        self.nodes.contains_key(node) && !Self::disabled_in(&self.tables.disabled, &self.parents, node)
     }
     /// Enables or disables `node` and everything inside it, and requests a redraw. A disabled widget is drawn in its
     /// disabled state, can't take the focus, sees no input but pointer events (always blocked, so it clears its hover
@@ -977,13 +977,13 @@ impl Gui {
     /// [`Builder::enabled`].
     pub fn set_enabled(&mut self, node: impl Into<NodeId>, enabled: bool) {
         let node = node.into();
-        if !self.nodes.contains_key(node) || enabled != self.disabled.contains_key(node) {
+        if !self.nodes.contains_key(node) || enabled != self.tables.disabled.contains_key(node) {
             return;
         }
         if enabled {
-            self.disabled.remove(node);
+            self.tables.disabled.remove(node);
         } else {
-            self.disabled.insert(node, ());
+            self.tables.disabled.insert(node, ());
             if self.focused.is_some_and(|id| self.is_inside(id, node)) {
                 self.set_focus_state(None, self.focus_visible);
             }

@@ -100,7 +100,7 @@ impl Gui {
     /// text field's or a slider's. `None` for a node without one, such as a button, which is named by its label, or
     /// if the node has been deleted.
     pub fn name(&self, node: impl Into<NodeId>) -> Option<&str> {
-        self.names.get(node.into()).map(String::as_str)
+        self.tables.names.get(node.into()).map(String::as_str)
     }
     /// Gives `node` a name of its own, replacing the one it had, and requests a redraw, so assistive technology hears
     /// of it. Does nothing if the node has been deleted. A name can be replaced but not removed, so a control whose
@@ -111,20 +111,20 @@ impl Gui {
     pub fn set_name(&mut self, node: impl Into<NodeId>, name: &str) {
         let node = node.into();
         if self.nodes.contains_key(node) {
-            self.names.insert(node, name.to_string());
+            self.tables.names.insert(node, name.to_string());
             self.needs_redraw = true;
         }
     }
     /// The node that labels `node` for assistive technology, if one does (see [`set_labelled_by`](Self::set_labelled_by)).
     pub fn labelled_by(&self, node: impl Into<NodeId>) -> Option<NodeId> {
-        self.labelled_by.get(node.into()).copied()
+        self.tables.labelled_by.get(node.into()).copied()
     }
     /// Tells assistive technology that `label`, a node showing text, labels `node`, such as a form's label for its
     /// control. Does nothing if either node has been deleted.
     pub fn set_labelled_by(&mut self, node: impl Into<NodeId>, label: impl Into<NodeId>) {
         let (node, label) = (node.into(), label.into());
         if self.nodes.contains_key(node) && self.nodes.contains_key(label) {
-            self.labelled_by.insert(node, label);
+            self.tables.labelled_by.insert(node, label);
             self.needs_redraw = true;
         }
     }
@@ -180,13 +180,13 @@ impl Gui {
         }
         let mut access = AccessNode::new(Role::GenericContainer);
         access.set_bounds(access_rect(node.area.content_rect.translate(region.offset)));
-        if let Some(tooltip) = self.tooltips.get(id) {
+        if let Some(tooltip) = self.tables.tooltips.get(id) {
             access.set_description(tooltip.as_str());
         }
-        if let Some(name) = self.names.get(id) {
+        if let Some(name) = self.tables.names.get(id) {
             access.set_label(name.as_str());
         }
-        if let Some(label) = self.labelled_by.get(id)
+        if let Some(label) = self.tables.labelled_by.get(id)
             && self.nodes.contains_key(*label)
         {
             access.push_labelled_by(access_id(*label));
@@ -222,7 +222,7 @@ impl Gui {
                 nodes.push((child_id, child));
             }
         }
-        if self.context_menus.contains_key(id) && self.enabled(id) {
+        if self.tables.context_menus.contains_key(id) && self.enabled(id) {
             access.add_action(Action::ShowContextMenu);
         }
         if access.is_hidden() {
@@ -255,7 +255,7 @@ impl Gui {
             // Disabled widgets offer no actions; a request may still arrive from an older tree.
         } else if request.action == Action::Focus {
             self.set_focus(id);
-        } else if request.action == Action::ShowContextMenu && self.context_menus.contains_key(id) {
+        } else if request.action == Action::ShowContextMenu && self.tables.context_menus.contains_key(id) {
             // Below the focused item if the focus is inside the node, as from the keyboard.
             let at = self.focused.filter(|_| focus_within).unwrap_or(id);
             executor.queue_context_menu(id, crate::context_menu::ContextMenuAt::Node(at));

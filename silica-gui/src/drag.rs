@@ -204,17 +204,17 @@ impl Gui {
         }
         match target {
             Some(target) => {
-                self.drop_targets.insert(node, target);
+                self.tables.drop_targets.insert(node, target);
             }
             None => {
-                self.drop_targets.remove(node);
+                self.tables.drop_targets.remove(node);
             }
         }
         self.needs_redraw = true;
     }
     /// `node`'s drop target, if it has one (see [`set_drop_target`](Self::set_drop_target)).
     pub fn drop_target(&self, node: impl Into<NodeId>) -> Option<&DropTarget> {
-        self.drop_targets.get(node.into())
+        self.tables.drop_targets.get(node.into())
     }
 
     /// Starts dragging `data`, while the primary button is held on a widget that captured the pointer: from then until
@@ -403,7 +403,7 @@ impl Gui {
         if !data.kinds().contains(&kind) || self.accepted_kind(id, &[kind]).is_none() {
             return;
         }
-        if let Some(target) = self.drop_targets.get(id) {
+        if let Some(target) = self.tables.drop_targets.get(id) {
             (target.deliver)(executor, data);
         } else {
             let region = self.region_of(id);
@@ -465,7 +465,7 @@ impl Gui {
         if !self.enabled(id) || self.drag_source.is_some_and(|source| self.is_inside(source, id)) {
             return None;
         }
-        if let Some(target) = self.drop_targets.get(id) {
+        if let Some(target) = self.tables.drop_targets.get(id) {
             return (kinds.contains(&target.kind) && target.alternative.is_enabled(self)).then_some(target.kind);
         }
         self.nodes[id].widget.as_ref()?.drop_kind(kinds)

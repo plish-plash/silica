@@ -32,7 +32,7 @@ fn shown(gui: &Gui) -> Option<(NodeId, String)> {
     let popup = gui
         .popups
         .iter()
-        .find(|popup| gui.surfaces.get(popup.node) == Some(&SurfaceRole::POPUP_TOOLTIP))?;
+        .find(|popup| gui.tables.surfaces.get(popup.node) == Some(&SurfaceRole::POPUP_TOOLTIP))?;
     let label = WidgetId::<Label>(gui.children(popup.node)[0], std::marker::PhantomData);
     Some((popup.node, gui.get_widget(label)?.text()))
 }

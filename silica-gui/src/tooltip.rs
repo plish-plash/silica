@@ -53,10 +53,10 @@ impl Gui {
         }
         match text {
             Some(text) => {
-                self.tooltips.insert(node, text.to_string());
+                self.tables.tooltips.insert(node, text.to_string());
             }
             None => {
-                self.tooltips.remove(node);
+                self.tables.tooltips.remove(node);
                 if self.tooltip_state.owner() == Some(node) {
                     self.hide_tooltip();
                 }
@@ -71,13 +71,13 @@ impl Gui {
     }
     /// `node`'s tooltip, if it has one (see [`set_tooltip`](Self::set_tooltip)).
     pub fn tooltip(&self, node: impl Into<NodeId>) -> Option<&str> {
-        self.tooltips.get(node.into()).map(String::as_str)
+        self.tables.tooltips.get(node.into()).map(String::as_str)
     }
     /// The node whose tooltip the pointer on `hit` shows: `hit` or its nearest ancestor with a tooltip.
     fn tooltip_owner(&self, hit: NodeId) -> Option<NodeId> {
         let mut node = Some(hit);
         while let Some(id) = node {
-            if self.tooltips.contains_key(id) {
+            if self.tables.tooltips.contains_key(id) {
                 return Some(id);
             }
             node = self.parents.get(id).copied();
@@ -138,7 +138,7 @@ impl Gui {
     /// Shows `owner`'s tooltip below it, at the pointer, unless a dialog or file dialog is shown.
     fn show_tooltip(&mut self, owner: NodeId) {
         self.tooltip_state = TooltipState::Idle;
-        let Some(text) = self.tooltips.get(owner).cloned() else {
+        let Some(text) = self.tables.tooltips.get(owner).cloned() else {
             return;
         };
         if self.file_dialog_shown()

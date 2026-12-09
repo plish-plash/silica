@@ -298,20 +298,10 @@ pub struct Gui {
     nodes: SlotMap<NodeId, Node>,
     parents: SecondaryMap<NodeId, NodeId>,
     children: SecondaryMap<NodeId, Vec<NodeId>>,
-    /// The surface of each node that has one.
-    surfaces: SecondaryMap<NodeId, SurfaceRole>,
-    /// The style lengths of each node that come from the theme's metrics.
-    metric_styles: SecondaryMap<NodeId, MetricStyle>,
-    /// The name of each node that has one of its own, which assistive technology reads.
-    names: SecondaryMap<NodeId, String>,
-    /// The commands of each node's context menu.
-    context_menus: SecondaryMap<NodeId, Vec<CommandId>>,
-    /// The nodes disabled themselves. Their descendants are disabled too.
-    disabled: SecondaryMap<NodeId, ()>,
+    /// What `Gui` keeps beside each node.
+    tables: tree::NodeTables,
     /// The button Enter triggers, if any.
     default_button: Option<WidgetId<Button>>,
-    /// The node that labels each node that has one, for assistive technology.
-    labelled_by: SecondaryMap<NodeId, NodeId>,
     root: NodeId,
     popups: Vec<Popup>,
     /// What the host does for the GUI.
@@ -320,19 +310,13 @@ pub struct Gui {
     host_requests: Vec<HostRequest>,
     /// The dialogs shown and not answered yet.
     dialogs: SlotMap<DialogId, dialog::ShownDialog>,
-    /// Each node's tooltip.
-    tooltips: SecondaryMap<NodeId, String>,
     /// What the tooltip is doing.
     tooltip_state: tooltip::TooltipState,
-    /// What each node that accepts drops accepts.
-    drop_targets: SecondaryMap<NodeId, DropTarget>,
     /// The drag in progress, if any.
     drag: Option<drag::DragState>,
     /// The widget the last drag that started in the GUI started from, until it ends or the next press: it and the
     /// nodes around it don't take the drag back.
     drag_source: Option<NodeId>,
-    /// When each widget's timer is due.
-    timers: SecondaryMap<NodeId, web_time::Instant>,
     /// The file dialogs shown and not answered yet, with their handlers.
     file_dialogs: SlotMap<FileDialogId, EventFn<Vec<std::path::PathBuf>>>,
     /// The last known pointer position, in the root surface's coordinates.
@@ -381,24 +365,16 @@ impl Gui {
             nodes,
             parents: SecondaryMap::new(),
             children: SecondaryMap::new(),
-            surfaces: SecondaryMap::new(),
-            metric_styles: SecondaryMap::new(),
-            names: SecondaryMap::new(),
-            context_menus: SecondaryMap::new(),
-            disabled: SecondaryMap::new(),
+            tables: tree::NodeTables::default(),
             default_button: None,
-            labelled_by: SecondaryMap::new(),
             root,
             popups: Vec::new(),
             host: HostCapabilities::default(),
             host_requests: Vec::new(),
             dialogs: SlotMap::with_key(),
-            tooltips: SecondaryMap::new(),
             tooltip_state: Default::default(),
-            drop_targets: SecondaryMap::new(),
             drag: None,
             drag_source: None,
-            timers: SecondaryMap::new(),
             file_dialogs: SlotMap::with_key(),
             pointer: PhysicalPoint::origin(),
             pointer_surface: None,
@@ -477,7 +453,7 @@ impl Gui {
                 widget.theme_changed(&self.theme);
             }
         }
-        let surfaces: Vec<_> = self.surfaces.iter().map(|(node, role)| (node, *role)).collect();
+        let surfaces: Vec<_> = self.tables.surfaces.iter().map(|(node, role)| (node, *role)).collect();
         for (node, role) in surfaces {
             self.set_surface(node, Some(role));
         }
@@ -508,20 +484,12 @@ impl Gui {
         self.nodes.clear();
         self.parents.clear();
         self.children.clear();
-        self.surfaces.clear();
-        self.metric_styles.clear();
-        self.names.clear();
-        self.context_menus.clear();
-        self.disabled.clear();
+        self.tables.clear();
         self.default_button = None;
-        self.labelled_by.clear();
         self.close_all_popups();
         self.dialogs.clear();
         self.file_dialogs.clear();
-        self.timers.clear();
-        self.tooltips.clear();
         self.tooltip_state = Default::default();
-        self.drop_targets.clear();
         self.drag = None;
         self.drag_source = None;
         // Popups closed above, the window's own requests and a dialog's answer still go to the host.
@@ -814,8 +782,8 @@ impl Gui {
                     top,
                     &mut self.nodes,
                     &self.children,
-                    &self.surfaces,
-                    &self.disabled,
+                    &self.tables.surfaces,
+                    &self.tables.disabled,
                     &mut renderer,
                     indicators,
                 );

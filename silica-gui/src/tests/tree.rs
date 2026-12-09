@@ -471,3 +471,31 @@ fn segments_are_joined_to_their_neighbors() {
     assert_eq!(focus_rect(&gui, segments[1]).min_x(), second.min_x() - overlap);
     assert_eq!(focus_rect(&gui, segments[1]).max_x(), second.max_x());
 }
+
+#[test]
+fn deleting_a_subtree_forgets_what_was_kept_for_its_nodes() {
+    let mut gui = test_gui();
+    let child = Label::builder("Child")
+        .tooltip("A child")
+        .enabled(false)
+        .build(&mut gui);
+    let parent = Gui::column()
+        .surface(SurfaceRole::PANEL)
+        .name("Parent")
+        .gap(MetricRole::SPACING_RELATED)
+        .child(child)
+        .build(&mut gui);
+    let other = node(&mut gui);
+    gui.add_child(gui.root(), parent);
+    gui.add_child(gui.root(), other);
+    gui.set_name(other, "Other");
+    gui.delete(parent);
+    for node in [parent, NodeId::from(child)] {
+        assert!(!gui.tables.surfaces.contains_key(node));
+        assert!(!gui.tables.names.contains_key(node));
+        assert!(!gui.tables.metric_styles.contains_key(node));
+        assert!(!gui.tables.tooltips.contains_key(node));
+        assert!(!gui.tables.disabled.contains_key(node));
+    }
+    assert_eq!(gui.name(other), Some("Other"));
+}

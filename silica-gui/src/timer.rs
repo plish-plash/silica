@@ -13,13 +13,13 @@ impl Gui {
     ///
     /// `Instant` is [`std::time::Instant`], except on the web, where it is `web_time::Instant`.
     pub fn next_timer(&self) -> Option<Instant> {
-        self.timers.values().copied().chain(self.tooltip_due()).min()
+        self.tables.timers.values().copied().chain(self.tooltip_due()).min()
     }
     /// Calls the [`timer`](Widget::timer) of every widget whose timer is due at `now` (usually `Instant::now()`), and
     /// shows a tooltip that is due, and returns the events the widgets raised. Run them with
     /// [`EventExecutor::execute`], as for input.
     pub fn handle_timers(&mut self, now: Instant) -> EventExecutor {
-        let due: Vec<NodeId> = (self.timers.iter())
+        let due: Vec<NodeId> = (self.tables.timers.iter())
             .filter(|(_, at)| **at <= now)
             .map(|(id, _)| id)
             .collect();
@@ -27,7 +27,7 @@ impl Gui {
         self.show_due_tooltip(now);
         let mut executor = EventExecutor::new();
         for id in due {
-            self.timers.remove(id);
+            self.tables.timers.remove(id);
             if let Some(node) = self.nodes.get_mut(id)
                 && let Some(widget) = node.widget.as_mut()
             {
@@ -50,7 +50,7 @@ impl Gui {
     pub(crate) fn add_timers(&mut self, timers: impl IntoIterator<Item = (NodeId, Instant)>) {
         for (id, at) in timers {
             if self.nodes.contains_key(id) {
-                self.timers.insert(id, at);
+                self.tables.timers.insert(id, at);
             }
         }
     }

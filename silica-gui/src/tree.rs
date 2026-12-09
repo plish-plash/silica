@@ -4,6 +4,57 @@ use std::marker::PhantomData;
 
 use crate::*;
 
+/// What `Gui` keeps beside each node, other than its place in the tree: everything a node loses when it is deleted.
+/// Add a map here, rather than to `Gui`, so that deleting a node can't forget it.
+#[derive(Default)]
+pub(crate) struct NodeTables {
+    /// The surface of each node that has one.
+    pub(crate) surfaces: SecondaryMap<NodeId, SurfaceRole>,
+    /// The style lengths of each node that come from the theme's metrics.
+    pub(crate) metric_styles: SecondaryMap<NodeId, MetricStyle>,
+    /// The name of each node that has one of its own, which assistive technology reads.
+    pub(crate) names: SecondaryMap<NodeId, String>,
+    /// The commands of each node's context menu.
+    pub(crate) context_menus: SecondaryMap<NodeId, Vec<CommandId>>,
+    /// The nodes disabled themselves. Their descendants are disabled too.
+    pub(crate) disabled: SecondaryMap<NodeId, ()>,
+    /// The node that labels each node that has one, for assistive technology.
+    pub(crate) labelled_by: SecondaryMap<NodeId, NodeId>,
+    /// Each node's tooltip.
+    pub(crate) tooltips: SecondaryMap<NodeId, String>,
+    /// What each node that accepts drops accepts.
+    pub(crate) drop_targets: SecondaryMap<NodeId, DropTarget>,
+    /// When each widget's timer is due.
+    pub(crate) timers: SecondaryMap<NodeId, web_time::Instant>,
+}
+
+impl NodeTables {
+    /// Forgets everything kept for `node`.
+    pub(crate) fn remove(&mut self, node: NodeId) {
+        self.surfaces.remove(node);
+        self.metric_styles.remove(node);
+        self.names.remove(node);
+        self.context_menus.remove(node);
+        self.disabled.remove(node);
+        self.labelled_by.remove(node);
+        self.tooltips.remove(node);
+        self.drop_targets.remove(node);
+        self.timers.remove(node);
+    }
+    /// Forgets everything kept for every node.
+    pub(crate) fn clear(&mut self) {
+        self.surfaces.clear();
+        self.metric_styles.clear();
+        self.names.clear();
+        self.context_menus.clear();
+        self.disabled.clear();
+        self.labelled_by.clear();
+        self.tooltips.clear();
+        self.drop_targets.clear();
+        self.timers.clear();
+    }
+}
+
 impl Gui {
     /// Whether `id` is shown: it exists and is the root, a popup, or a descendant of one. (It may still be hidden by
     /// its style or for lack of space.)
@@ -101,15 +152,15 @@ impl Gui {
         }
         self.delete_children(node);
         self.nodes.remove(node);
-        self.surfaces.remove(node);
-        self.metric_styles.remove(node);
-        self.names.remove(node);
-        self.timers.remove(node);
-        self.tooltips.remove(node);
-        self.drop_targets.remove(node);
-        self.context_menus.remove(node);
-        self.disabled.remove(node);
-        self.labelled_by.remove(node);
+        self.tables.surfaces.remove(node);
+        self.tables.metric_styles.remove(node);
+        self.tables.names.remove(node);
+        self.tables.timers.remove(node);
+        self.tables.tooltips.remove(node);
+        self.tables.drop_targets.remove(node);
+        self.tables.context_menus.remove(node);
+        self.tables.disabled.remove(node);
+        self.tables.labelled_by.remove(node);
         self.forget_hidden_nodes();
     }
     /// Destroys every child of `parent`, and their subtrees.
@@ -119,15 +170,7 @@ impl Gui {
                 self.delete_children(child);
                 self.parents.remove(child);
                 self.nodes.remove(child);
-                self.surfaces.remove(child);
-                self.metric_styles.remove(child);
-                self.names.remove(child);
-                self.timers.remove(child);
-                self.tooltips.remove(child);
-                self.drop_targets.remove(child);
-                self.context_menus.remove(child);
-                self.disabled.remove(child);
-                self.labelled_by.remove(child);
+                self.tables.remove(child);
             }
             self.needs_layout = true;
             self.forget_hidden_nodes();
@@ -212,7 +255,7 @@ impl Gui {
     }
     /// The surface `node` is drawn with, or `None` if it has none or has been deleted.
     pub fn surface(&self, node: impl Into<NodeId>) -> Option<SurfaceRole> {
-        self.surfaces.get(node.into()).copied()
+        self.tables.surfaces.get(node.into()).copied()
     }
     /// Sets the surface `node` is drawn with: the theme draws it behind the node's content, over its border and
     /// padding, and its border becomes the node's border in layout. `None` removes it, leaving no border and drawing
@@ -232,8 +275,8 @@ impl Gui {
             LogicalSideOffsets::new(top, right, bottom, left)
         });
         match surface {
-            Some(role) => self.surfaces.insert(node, role),
-            None => self.surfaces.remove(node),
+            Some(role) => self.tables.surfaces.insert(node, role),
+            None => self.tables.surfaces.remove(node),
         };
         self.needs_layout = true;
     }

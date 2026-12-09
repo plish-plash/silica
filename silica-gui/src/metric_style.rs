@@ -107,7 +107,7 @@ impl MetricStyle {
 impl Gui {
     /// Which of `node`'s lengths come from the theme's metrics. Empty if none do, or the node has been deleted.
     pub fn metric_style(&self, node: impl Into<NodeId>) -> MetricStyle {
-        self.metric_styles.get(node.into()).copied().unwrap_or_default()
+        self.tables.metric_styles.get(node.into()).copied().unwrap_or_default()
     }
     /// Sets which of `node`'s lengths come from the theme's metrics, writes their values into the node, and
     /// requests layout. Does nothing if the node has been deleted.
@@ -118,15 +118,15 @@ impl Gui {
         };
         metric_style.apply(entry, &self.theme);
         if metric_style.is_empty() {
-            self.metric_styles.remove(node);
+            self.tables.metric_styles.remove(node);
         } else {
-            self.metric_styles.insert(node, metric_style);
+            self.tables.metric_styles.insert(node, metric_style);
         }
         self.needs_layout = true;
     }
     /// Writes every node's metrics into the node. [`layout`](Self::layout) calls this before measuring.
     pub(crate) fn apply_metric_styles(&mut self) {
-        for (node, metric_style) in &self.metric_styles {
+        for (node, metric_style) in &self.tables.metric_styles {
             if let Some(entry) = self.nodes.get_mut(node) {
                 metric_style.apply(entry, &self.theme);
             }
