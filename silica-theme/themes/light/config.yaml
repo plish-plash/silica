@@ -8,8 +8,8 @@ colors:
   background: "#eeeeee"
   foreground: "#0b0b0b"
   foreground.dim: "#696969"
-  accent: "#51748b"
-  selection: "#96d3fb"
+  accent: "#3e7598"
+  selection: "#99d3f9"
   separator: "#7a7a7a"
 metrics:
   grid: 4
@@ -85,45 +85,45 @@ visuals:
     normal:
       rect: { min: [36, 0], max: [68, 32] }
       insets: 14
-      colors: { fill: "#b7e7b1", border: "#678363", highlight: "#d9ffd2", shadow: "#374835" }
+      colors: { fill: "#bae6b5", border: "#5f875a", highlight: "#e1ffdc", shadow: "#274d23" }
     hover:
       rect: { min: [36, 0], max: [68, 32] }
       insets: 14
-      colors: { fill: "#c2f5bc", border: "#678363", highlight: "#d9ffd2", shadow: "#374835" }
+      colors: { fill: "#c7f3c2", border: "#5f875a", highlight: "#e1ffdc", shadow: "#274d23" }
     press:
       rect: { min: [34, 34], max: [66, 66] }
       insets: 14
-      colors: { fill: "#b7e7b1", border: "#678363", highlight: "#d9ffd2", shadow: "#8bb087" }
+      colors: { fill: "#bae6b5", border: "#5f875a", highlight: "#e1ffdc", shadow: "#88b283" }
   button.delete:
     normal:
       rect: { min: [36, 0], max: [68, 32] }
       insets: 14
-      colors: { fill: "#ffc0c9", border: "#996c72", highlight: "#ffe4ee", shadow: "#553a3d" }
+      colors: { fill: "#ffc2ca", border: "#a4666e", highlight: "#ffeaf2", shadow: "#662e38" }
     hover:
       rect: { min: [36, 0], max: [68, 32] }
       insets: 14
-      colors: { fill: "#ffccd5", border: "#996c72", highlight: "#ffe4ee", shadow: "#553a3d" }
+      colors: { fill: "#ffcfd7", border: "#a4666e", highlight: "#ffeaf2", shadow: "#662e38" }
     press:
       rect: { min: [34, 34], max: [66, 66] }
       insets: 14
-      colors: { fill: "#ffc0c9", border: "#996c72", highlight: "#ffe4ee", shadow: "#cd9299" }
+      colors: { fill: "#ffc2ca", border: "#a4666e", highlight: "#ffeaf2", shadow: "#d19098" }
   button.default:
     normal:
       rect: { min: [36, 0], max: [68, 32] }
       insets: 14
-      colors: { fill: "#a0e1ff", border: "#598099", highlight: "#beffff", shadow: "#2f4554" }
+      colors: { fill: "#a6e0ff", border: "#4a81a4", highlight: "#cdffff", shadow: "#084868" }
     hover:
       rect: { min: [36, 0], max: [68, 32] }
       insets: 14
-      colors: { fill: "#aaeeff", border: "#598099", highlight: "#beffff", shadow: "#2f4554" }
+      colors: { fill: "#b3edff", border: "#4a81a4", highlight: "#cdffff", shadow: "#084868" }
     press:
       rect: { min: [34, 34], max: [66, 66] }
       insets: 14
-      colors: { fill: "#a0e1ff", border: "#598099", highlight: "#beffff", shadow: "#79accd" }
+      colors: { fill: "#a6e0ff", border: "#4a81a4", highlight: "#cdffff", shadow: "#74acd1" }
   button.flat:
     normal: { color: "#00000000" }
-    hover: { color: "#96d3fb" }
-    press: { color: "#96d3fb" }
+    hover: { color: "#99d3f9" }
+    press: { color: "#99d3f9" }
   button.titlebar:
     normal: { color: "#00000000" }
     hover: { color: "#d7d7d7" }
@@ -178,12 +178,12 @@ visuals:
       rect: { min: [36, 0], max: [68, 32] }
       insets: 14
       inner: { min: [70, 0], max: [102, 32] }
-      colors: { fill: "#96d3fb", border: "#7a7a7a", highlight: "#ffffff", shadow: "#424242" }
+      colors: { fill: "#99d3f9", border: "#7a7a7a", highlight: "#ffffff", shadow: "#424242" }
     toggled_press:
       rect: { min: [34, 34], max: [66, 66] }
       insets: 14
       inner: { min: [0, 34], max: [32, 66] }
-      colors: { fill: "#96d3fb", border: "#7a7a7a", highlight: "#ffffff", shadow: "#a4a4a4" }
+      colors: { fill: "#99d3f9", border: "#7a7a7a", highlight: "#ffffff", shadow: "#a4a4a4" }
   track:
     normal:
       rect: { min: [44, 356], max: [76, 388] }
@@ -193,7 +193,7 @@ visuals:
     normal:
       rect: { min: [62, 272], max: [94, 304] }
       insets: 14
-      colors: { fill: "#a0e1ff", border: "#598099" }
+      colors: { fill: "#a6e0ff", border: "#4a81a4" }
   splitter.handle:
     normal:
       rect: { min: [96, 272], max: [110, 320] }
@@ -211,22 +211,22 @@ visuals:
   list.row:
     normal: { color: "#00000000" }
     hover: { color: "#dedede" }
-    toggled: { color: "#96d3fb" }
+    toggled: { color: "#99d3f9" }
   focus:
     normal:
       rect: { min: [34, 68], max: [66, 100] }
       insets: 14
-      colors: { fill: "#51748b" }
+      colors: { fill: "#3e7598" }
   focus.square:
     normal:
       rect: { min: [86, 68], max: [98, 80] }
       insets: 4
-      colors: { fill: "#51748b" }
+      colors: { fill: "#3e7598" }
   focus.square.field:
     normal:
       rect: { min: [68, 68], max: [84, 84] }
       insets: [8, 6, 6, 6]
-      colors: { fill: "#51748b" }
+      colors: { fill: "#3e7598" }
   checkmark:
     normal:
       rect: { min: [68, 34], max: [100, 66] }

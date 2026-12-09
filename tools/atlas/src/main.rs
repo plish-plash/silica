@@ -19,9 +19,9 @@
 //!   to mirror it upside down.
 //! - `palette`: colors in Oklch. `hues` maps names to hue angles in degrees, and `gray` is always there too. A color is
 //!   written as a hue name and an Oklch lightness from 0 (black) to 1 (white), such as `blue 0.47`. Since Oklch is
-//!   perceptually uniform, the same lightness looks equally light in every hue. The chroma is `chroma` times the
-//!   lightness, the same for every hue (and zero for gray), so darker colors are less saturated. Colors outside sRGB
-//!   are clipped per channel.
+//!   perceptually uniform, the same lightness looks equally light in every hue. Every color but gray has the chroma
+//!   `chroma`, whatever its hue and lightness, so a dark theme's colors are as far from gray as a light theme's. Colors
+//!   outside sRGB are clipped per channel.
 //! - `offsets`: named lists of how much lighter (positive) or darker (negative) each part of an image is than a base
 //!   color, in lightness.
 //! - `themes`: a map from names to themes. Each has an `output` (the `config.yaml` to write) and a `config`, which is
@@ -441,7 +441,7 @@ fn write_png(path: &Path, image: &Template) -> Result<()> {
         .map_err(|e| error(&e))
 }
 
-/// The palette: hues, and the chroma of a color of lightness 1.
+/// The palette: hues, and the chroma of every color but gray.
 struct Palette<'a> {
     source: &'a PaletteSource,
 }
@@ -473,7 +473,7 @@ impl<'a> Palette<'a> {
                 .hues
                 .get(hue)
                 .ok_or_else(|| format!("no hue named {hue} in the palette"))?;
-            (self.source.chroma * lightness, *angle)
+            (self.source.chroma, *angle)
         };
         Ok(oklch_to_srgb(lightness, chroma, angle))
     }
@@ -710,6 +710,9 @@ mod tests {
         assert!(palette.get("blue 0.5").unwrap().is_err());
         assert!(palette.get("gray 1.5").unwrap().is_err());
         assert!(palette.get("#ffffff").is_none());
+        // A dark color has the same chroma, so it isn't grayer than a light one.
+        let dark = palette.get("green 0.3").unwrap().unwrap();
+        assert!(dark[1] > dark[0] && dark[1] > dark[2], "{dark:?}");
     }
 
     #[test]

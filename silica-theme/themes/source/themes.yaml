@@ -60,8 +60,9 @@ atlas:
 # Colors are written as a hue and an Oklch lightness from 0 (black) to 1 (white), such as `blue 0.47`. Oklch is
 # perceptually uniform, so colors of the same lightness look equally light in every hue, and no hue needs tuning.
 palette:
-  # The chroma of a color of lightness 1. Darker colors have proportionally less.
-  chroma: 0.1
+  # The chroma of every color but gray, whatever its lightness, so the dark theme's colors are as far from gray as the
+  # light theme's.
+  chroma: 0.08
   hues:
     teal: 185
     blue: 238
@@ -81,9 +82,10 @@ offsets:
   # Pressed: the shadow is inside, on the top inner wall, so it is lighter than the border, like a text field's.
   light_inset: { highlight: 0, fill: -0.12, border: -0.42, shadow: -0.28 }
   # In a dark theme, the base color is the shadow, and the other parts are lighter. The border is the lightest part,
-  # so that controls stand out from the dark background (3:1, WCAG 1.4.11).
-  dark: { highlight: 0.3, fill: 0.12, border: 0.37, shadow: 0 }
-  dark_hover: { highlight: 0.3, fill: 0.16, border: 0.37, shadow: 0 }
+  # so that controls stand out from the dark background (3:1, WCAG 1.4.11). The fill and the border are as far from the
+  # dark background as the light theme's are from its own.
+  dark: { highlight: 0.3, fill: 0.12, border: 0.42, shadow: 0 }
+  dark_hover: { highlight: 0.3, fill: 0.16, border: 0.42, shadow: 0 }
 
 themes:
   light:
@@ -321,13 +323,15 @@ themes:
       variant: dark
       font_files: [Inter-Regular.ttf, Inter-SemiBold.ttf]
       texture: atlas.png
+      # Each color is as far from the background as the light theme's (in lightness), but the foreground, which can't
+      # be: it would be lighter than white.
       colors:
         background: gray 0.25
         foreground: gray 0.95
         foreground.dim: gray 0.68
-        accent: blue 0.62
+        accent: blue 0.66
         selection: blue 0.36
-        separator: gray 0.57
+        separator: gray 0.62
       metrics: *metrics
       fonts: *fonts
       # Containers: drawn behind their content, with their border in layout. Panels and popups are raised; fields are
@@ -335,15 +339,15 @@ themes:
       surfaces:
         panel: &dark_panel
           image: panel
-          colors: { fill: gray 0.25, border: gray 0.57, highlight: gray 0.45, shadow: gray 0.12 }
+          colors: { fill: gray 0.25, border: gray 0.62, highlight: gray 0.45, shadow: gray 0.12 }
         popup: *dark_panel
         window: *dark_panel
         titlebar:
           image: titlebar
-          colors: { fill: gray 0.25, border: gray 0.57, highlight: gray 0.45 }
+          colors: { fill: gray 0.25, border: gray 0.62, highlight: gray 0.45 }
         field:
           image: panel_inset
-          colors: { fill: gray 0.21, border: gray 0.57, highlight: gray 0.45, shadow: gray 0.12 }
+          colors: { fill: gray 0.2, border: gray 0.62, highlight: gray 0.45, shadow: gray 0.12 }
       # How the looks of states that a visual doesn't define are derived from its normal (or toggled) look. Disabled
       # looks are flat and faded.
       states:
@@ -391,13 +395,14 @@ themes:
           press:
             image: button_inset
             colors: { base: blue 0.2, offsets: dark }
+        # Hovered, as far from the popup's fill as in the light theme: the selection color.
         button.flat:
           normal: { color: "#00000000" }
-          hover: { color: blue 0.3 }
-          press: { color: blue 0.3 }
+          hover: { color: blue 0.36 }
+          press: { color: blue 0.36 }
         button.titlebar:
           normal: { color: "#00000000" }
-          hover: { color: gray 0.33 }
+          hover: { color: gray 0.32 }
           press: { color: gray 0.4 }
         button.tab:
           normal:
@@ -412,7 +417,7 @@ themes:
           # The active tab: the panel's colors, and no hover or press look.
           toggled: &dark_active_tab
             image: tab_active
-            colors: { fill: gray 0.25, border: gray 0.57, highlight: gray 0.45 }
+            colors: { fill: gray 0.25, border: gray 0.62, highlight: gray 0.45 }
           toggled_hover: *dark_active_tab
           toggled_press: *dark_active_tab
         # The title of a group box: a small panel joined to the panel below, with square corners, since it isn't a
@@ -420,7 +425,7 @@ themes:
         group.title:
           normal:
             image: group_title
-            colors: { fill: gray 0.25, border: gray 0.57, highlight: gray 0.45 }
+            colors: { fill: gray 0.25, border: gray 0.62, highlight: gray 0.45 }
         # Segments of a segmented control: the button, with the square inner image where they join. The selected
         # segment has the selection color.
         button.segment:
@@ -430,11 +435,11 @@ themes:
             image: button_inset
             inner: button_inner_inset
             colors: { base: gray 0.2, offsets: dark }
-          toggled: { image: button, inner: button_inner, colors: { fill: blue 0.36, border: gray 0.57, highlight: blue 0.5, shadow: gray 0.2 } }
+          toggled: { image: button, inner: button_inner, colors: { fill: blue 0.36, border: gray 0.62, highlight: blue 0.5, shadow: gray 0.2 } }
           toggled_press:
             image: button_inset
             inner: button_inner_inset
-            colors: { fill: blue 0.36, border: gray 0.57, highlight: blue 0.5, shadow: gray 0.2 }
+            colors: { fill: blue 0.36, border: gray 0.62, highlight: blue 0.5, shadow: gray 0.2 }
         track:
           normal:
             image: track
@@ -443,7 +448,7 @@ themes:
         progress:
           normal:
             image: progress
-            colors: { fill: blue 0.32, border: blue 0.57 }
+            colors: { fill: blue 0.32, border: blue 0.62 }
         # The handle in the middle of a splitter's divider: a small raised pill, drawn at its own size.
         splitter.handle:
           normal: { image: splitter_handle, colors: { base: gray 0.2, offsets: dark } }
@@ -460,17 +465,17 @@ themes:
         focus:
           normal:
             image: focus
-            colors: { fill: blue 0.62 }
+            colors: { fill: blue 0.66 }
         # Around something square with no border of its own, such as a list's current row: the ring is at its edge.
         focus.square:
           normal:
             image: focus_square
-            colors: { fill: blue 0.62 }
+            colors: { fill: blue 0.66 }
         # Around a text field, inside its frame.
         focus.square.field:
           normal:
             image: focus_field
-            colors: { fill: blue 0.62 }
+            colors: { fill: blue 0.66 }
         # Icons have no colors, so they are drawn in the foreground color.
         checkmark:
           normal: { image: checkmark }
