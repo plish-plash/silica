@@ -436,14 +436,15 @@ impl<T: 'static, M: 'static> WidgetId<ListView<T, M>> {
         }
         self.enable_selection_actions(gui);
     }
-    /// Gives the list a selection action bar with a button for each of `commands`, which act on the selected items,
-    /// replacing the one it had; `[]` removes it. The list starts without one.
+    /// Gives the list a selection action bar with a button for each of `actions`, or a split button for a command with
+    /// variations ([`ActionBarItem::split`]), which act on the selected items, replacing the one it had. The list
+    /// starts without one, and [`remove_selection_actions`](Self::remove_selection_actions) removes it.
     ///
     /// The bar sits above the rows, padded like each row ([`MetricRole::LIST_ROW_PADDING`]) so that it reads as part of
     /// the list and its buttons line up with the rows' content, and the list enables the commands only
     /// while something is selected, so their buttons show what can be done with a selection and their shortcuts don't
-    /// act on nothing. They are this list's: another control or list that enables them would disagree with it. The
-    /// commands of a bar this replaces are enabled again.
+    /// act on nothing (a split button's variations too). They are this list's: another control or list that enables
+    /// them would disagree with it. The commands of a bar this replaces are enabled again.
     ///
     /// They aren't its context menu, which would repeat the bar beside it. An app can give the list one with
     /// [`Gui::set_context_menu`] on its handle: the secondary button selects the row under the pointer first, unless it
@@ -456,8 +457,9 @@ impl<T: 'static, M: 'static> WidgetId<ListView<T, M>> {
     /// # Panics
     ///
     /// Panics if a command isn't in `gui`, because it was created in another one.
-    pub fn set_selection_actions(&self, gui: &mut Gui, commands: impl IntoIterator<Item = CommandId>) {
-        let commands: Vec<CommandId> = commands.into_iter().collect();
+    pub fn set_selection_actions(&self, gui: &mut Gui, actions: impl IntoIterator<Item = impl Into<ActionBarItem>>) {
+        let actions: Vec<ActionBarItem> = actions.into_iter().map(Into::into).collect();
+        let commands: Vec<CommandId> = actions.iter().flat_map(ActionBarItem::commands).collect();
         let Some(list) = gui.get_widget_mut(*self) else {
             return;
         };
@@ -477,13 +479,18 @@ impl<T: 'static, M: 'static> WidgetId<ListView<T, M>> {
                 .gap(MetricRole::SPACING_RELATED)
                 .padding(MetricRole::LIST_ROW_PADDING),
         );
-        let bar = ActionBar::build_kind(gui, node, ActionBarKind::Toolbar, &commands);
+        let bar = ActionBar::build_kind(gui, node, ActionBarKind::Toolbar, &actions);
         gui.insert_child(*self, 0, bar);
         if let Some(list) = gui.get_widget_mut(*self) {
             list.selection_bar = Some(bar.into());
             list.selection_actions = commands;
         }
         self.enable_selection_actions(gui);
+    }
+    /// Removes the selection action bar, if the list has one, and enables its commands again, which are then the app's
+    /// to enable. The same as [`set_selection_actions`](Self::set_selection_actions) with no actions.
+    pub fn remove_selection_actions(&self, gui: &mut Gui) {
+        self.set_selection_actions(gui, Vec::<ActionBarItem>::new());
     }
     /// Lets the selected items be dragged out of the list, carrying what `data` makes of them, in order, to drop on
     /// something that accepts it: pressing a selected row and moving the pointer drags every selected item, and

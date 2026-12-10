@@ -196,7 +196,8 @@ impl CommandId {
         gui.commands.get(*self).is_some_and(|command| command.enabled)
     }
     /// Enables or disables the command, and with it every control built from it (see [`Gui::set_enabled`]), such as
-    /// Delete while nothing is selected. Does nothing if the command isn't in `gui`.
+    /// Delete while nothing is selected. A control of several commands, such as a split button's arrow, stays enabled
+    /// while another of them is. Does nothing if the command isn't in `gui`.
     pub fn set_enabled(&self, gui: &mut Gui, enabled: bool) {
         let Some(command) = gui.commands.get_mut(*self) else {
             return;
@@ -205,6 +206,8 @@ impl CommandId {
         let mut controls = std::mem::take(&mut command.controls);
         controls.retain(|node| gui.nodes.contains_key(*node));
         for node in &controls {
+            // The command's own controls are out of its entry while this runs, so this finds only the others.
+            let enabled = enabled || gui.enabled_by_command(*node);
             gui.set_enabled(*node, enabled);
         }
         if let Some(command) = gui.commands.get_mut(*self) {
@@ -213,14 +216,16 @@ impl CommandId {
     }
     /// Makes `node` a control of the command, which is enabled and disabled with it, starting now. Controls built from
     /// a command already are; this is for custom widgets that offer one, which run it with
-    /// [`InputContext::run_command`]. Does nothing if the command isn't in `gui`.
+    /// [`InputContext::run_command`]. A node can be a control of several commands, which it offers together, such as a
+    /// split button's arrow, which lists its variations: it is enabled while any of them is. Does nothing if the
+    /// command isn't in `gui`.
     pub fn add_control(&self, gui: &mut Gui, node: impl Into<NodeId>) {
         let node = node.into();
         let Some(command) = gui.commands.get_mut(*self) else {
             return;
         };
         command.controls.push(node);
-        let enabled = command.enabled;
+        let enabled = gui.enabled_by_command(node);
         gui.set_enabled(node, enabled);
     }
 }
@@ -241,6 +246,10 @@ impl Gui {
             menu.retain(|command| commands.contains_key(*command));
         }
         self.tables.context_menus.retain(|_, menu| !menu.is_empty());
+    }
+    /// Whether an enabled command has `node` as one of its controls.
+    fn enabled_by_command(&self, node: NodeId) -> bool {
+        (self.commands.values()).any(|command| command.enabled && command.controls.contains(&node))
     }
     /// The handler of `command`, if it is in the GUI and enabled.
     pub(crate) fn command_handler(&self, command: CommandId) -> Option<EventFn<()>> {

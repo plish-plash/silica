@@ -169,7 +169,8 @@ impl WindowFrame {
                     .gap(MetricRole::SPACING_RELATED)
                     .padding(MetricRole::APP_ACTIONS_PADDING),
             );
-            ActionBar::build_kind(gui, node, ActionBarKind::App, &self.actions).into()
+            let items: Vec<ActionBarItem> = self.actions.iter().copied().map(ActionBarItem::from).collect();
+            ActionBar::build_kind(gui, node, ActionBarKind::App, &items).into()
         };
         gui.modify_style(self.content, |style| style.grow = true);
         let mut node = NodeBuilder::new().modify_style(|style| style.direction = Direction::Column);

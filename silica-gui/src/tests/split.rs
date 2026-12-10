@@ -71,7 +71,7 @@ fn menu_items_are_enabled_with_their_commands() {
     let (split, [save, save_as, _], log) = split_gui(&mut gui);
     save.set_enabled(&mut gui, false);
     save_as.set_enabled(&mut gui, false);
-    // The button is disabled with its command, but the arrow isn't.
+    // The button is disabled with its command, but the arrow isn't, while one of the variations is enabled.
     let arrow = arrow(&gui, split);
     assert!(!gui.enabled(gui.children(split)[0]) && gui.enabled(arrow));
     click(&mut gui, arrow);
@@ -164,4 +164,29 @@ fn an_icon_only_command_shows_its_icon_alone_on_the_button_but_not_in_the_menu()
     click(&mut gui, arrow);
     let item = gui.children(gui.popups[0].node)[0];
     assert_eq!(gui.children(item).len(), 2);
+}
+
+#[test]
+fn the_arrow_is_enabled_while_any_variation_is() {
+    let mut gui = test_gui();
+    let (split, [save, save_as, export], _) = split_gui(&mut gui);
+    let arrow = arrow(&gui, split);
+    save_as.set_enabled(&mut gui, false);
+    assert!(gui.enabled(arrow));
+    export.set_enabled(&mut gui, false);
+    assert!(!gui.enabled(arrow));
+    // Disabled, it doesn't open the menu.
+    click(&mut gui, arrow);
+    assert!(gui.popups.is_empty());
+    // The main command doesn't change it.
+    save.set_enabled(&mut gui, true);
+    assert!(!gui.enabled(arrow));
+    export.set_enabled(&mut gui, true);
+    assert!(gui.enabled(arrow));
+    // A variation that starts disabled leaves the arrow enabled while another variation is.
+    let undo = Command::builder("Undo").enabled(false).build(&mut gui, |_| {});
+    let redo = Command::builder("Redo").build(&mut gui, |_| {});
+    let other = SplitButton::builder(save).variations([undo, redo]).build(&mut gui);
+    column_gui(&mut gui, &[other.into()]);
+    assert!(gui.enabled(gui.children(other)[1]));
 }

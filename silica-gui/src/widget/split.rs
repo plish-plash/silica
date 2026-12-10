@@ -5,8 +5,12 @@ use crate::*;
 ///
 /// It looks like a segmented control of two segments: the command's button, showing its icon and name (or its icon
 /// alone, if the command is [`icon_only`](CommandBuilder::icon_only)), and an arrow
-/// like a dropdown's, which opens a menu of the variations. Each is enabled with its command, and each menu item
-/// shows its command's shortcut. A split button is for variations of one action, not a category of unrelated ones.
+/// like a dropdown's, which opens a menu of the variations. The button is enabled with its command, and the arrow while
+/// any variation is; each menu item is enabled with its command, and shows its command's shortcut. A split button is
+/// for variations of one action, not a category of unrelated ones.
+///
+/// Besides on its own, it goes in an [`ActionBar`] ([`ActionBarBuilder::split`], or [`ActionBarItem::split`] in a
+/// list's selection action bar).
 ///
 /// The button and the arrow are separate stops for Tab. Assistive technology sees a group of the two, the arrow named
 /// after the command and saying that it opens a menu. Create one with [`SplitButton::builder`].
@@ -117,10 +121,14 @@ impl SplitButtonBuilder {
                         .role(gui)
                         .map_or(VisualRole::BUTTON_SEGMENT, CommandRole::visual),
                     show,
-                    variations: self.variations,
+                    variations: self.variations.clone(),
                     menu: None,
                 },
             );
+        // The arrow is enabled while any variation is, so that it never opens a menu of nothing to do.
+        for variation in &self.variations {
+            variation.add_control(gui, arrow);
+        }
         gui.add_child(split, button);
         gui.add_child(split, arrow);
         split

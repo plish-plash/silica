@@ -15,7 +15,8 @@ pub(crate) enum ActionBarKind {
 ///
 /// It has no background or border of its own: it is a row of buttons, spaced by [`MetricRole::SPACING_RELATED`], each
 /// showing its command's icon and name (or its icon alone, if the command is
-/// [`icon_only`](CommandBuilder::icon_only)), enabled with it. Place one wherever its commands act, as a toolbar above the
+/// [`icon_only`](CommandBuilder::icon_only)), enabled with it. A command with variations is a [`SplitButton`]
+/// ([`ActionBarItem::split`]). Place one wherever its commands act, as a toolbar above the
 /// content they act on. Silica makes the other two kinds itself:
 ///
 /// - the **selection action bar** above a list view, whose commands are enabled while something is selected
@@ -31,11 +32,12 @@ impl ActionBar {
     /// rather than a toolbar of everything.
     pub const MAX_APP_ACTIONS: usize = 4;
 
-    /// A builder for an action bar, with no commands until [`command`](ActionBarBuilder::command) adds them.
+    /// A builder for an action bar, with no commands until [`command`](ActionBarBuilder::command) or
+    /// [`split`](ActionBarBuilder::split) adds them.
     pub fn builder() -> ActionBarBuilder {
         ActionBarBuilder {
             node: Self::node_builder(),
-            commands: Vec::new(),
+            items: Vec::new(),
         }
     }
     /// A node builder with an action bar's style: a row, centered across, spaced by
@@ -45,23 +47,32 @@ impl ActionBar {
             .modify_style(|style| style.cross_align = Align::Center)
             .metric_style(MetricStyle::new().gap(MetricRole::SPACING_RELATED))
     }
-    /// Creates an action bar of `kind` from `node` (see [`node_builder`](Self::node_builder)), with a button for
-    /// each of `commands`.
+    /// Creates an action bar of `kind` from `node` (see [`node_builder`](Self::node_builder)), with a button or split
+    /// button for each of `items`.
     pub(crate) fn build_kind(
         gui: &mut Gui,
         node: NodeBuilder,
         kind: ActionBarKind,
-        commands: &[CommandId],
+        items: &[ActionBarItem],
     ) -> WidgetId<ActionBar> {
         let bar = node.build_widget(gui, ActionBar);
-        for command in commands {
-            let builder = Button::command_builder(*command);
-            let button = if kind == ActionBarKind::App {
-                builder.icon_only().build(gui)
-            } else {
-                builder.build(gui)
+        for item in items {
+            let node: NodeId = match &item.variations {
+                Some(variations) => SplitButton::builder(item.command)
+                    .variations(variations.iter().copied())
+                    .build(gui)
+                    .into(),
+                None => {
+                    let builder = Button::command_builder(item.command);
+                    let button = if kind == ActionBarKind::App {
+                        builder.icon_only().build(gui)
+                    } else {
+                        builder.build(gui)
+                    };
+                    button.into()
+                }
             };
-            gui.add_child(bar, button);
+            gui.add_child(bar, node);
         }
         bar
     }
@@ -78,22 +89,80 @@ impl Widget for ActionBar {
     }
 }
 
+/// What an [`ActionBar`] holds: a button for a command, or a [`SplitButton`] for a command and its variations. A
+/// [`CommandId`] converts into a button's item.
+///
+/// ```no_run
+/// # use silica_gui::*;
+/// # fn example(gui: &mut Gui, list: WidgetId<ListView<String>>, copy: CommandId, delete: CommandId, delete_forever: CommandId) {
+/// list.set_selection_actions(gui, [copy.into(), ActionBarItem::split(delete, [delete_forever])]);
+/// # }
+/// ```
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ActionBarItem {
+    command: CommandId,
+    /// The split button's variations, or `None` for a button.
+    variations: Option<Vec<CommandId>>,
+}
+
+impl ActionBarItem {
+    /// A split button that runs `command`, with `variations` in its arrow's menu (see [`SplitButton`]).
+    ///
+    /// # Panics
+    ///
+    /// Panics if `variations` is empty: without them, the command is a button (a [`CommandId`] converts into one).
+    pub fn split(command: CommandId, variations: impl IntoIterator<Item = CommandId>) -> Self {
+        let variations: Vec<CommandId> = variations.into_iter().collect();
+        assert!(
+            !variations.is_empty(),
+            "a split button needs variations; without them, use the command alone"
+        );
+        ActionBarItem {
+            command,
+            variations: Some(variations),
+        }
+    }
+    /// The commands the item offers: its command, then its variations.
+    pub(crate) fn commands(&self) -> impl Iterator<Item = CommandId> + '_ {
+        std::iter::once(self.command).chain(self.variations.iter().flatten().copied())
+    }
+}
+
+impl From<CommandId> for ActionBarItem {
+    fn from(command: CommandId) -> Self {
+        ActionBarItem {
+            command,
+            variations: None,
+        }
+    }
+}
+
 /// Builds an [`ActionBar`]. Create one with [`ActionBar::builder`].
 #[must_use]
 pub struct ActionBarBuilder {
     node: NodeBuilder,
-    commands: Vec<CommandId>,
+    items: Vec<ActionBarItem>,
 }
 
 impl ActionBarBuilder {
     /// Adds a button for `command`, after the ones added before.
     pub fn command(mut self, command: CommandId) -> Self {
-        self.commands.push(command);
+        self.items.push(command.into());
         self
     }
     /// Adds a button for each of `commands`, in order.
     pub fn commands(mut self, commands: impl IntoIterator<Item = CommandId>) -> Self {
-        self.commands.extend(commands);
+        self.items.extend(commands.into_iter().map(ActionBarItem::from));
+        self
+    }
+    /// Adds a [`SplitButton`] that runs `command`, with `variations` in its arrow's menu, after the buttons added
+    /// before.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `variations` is empty: without them, use [`command`](Self::command).
+    pub fn split(mut self, command: CommandId, variations: impl IntoIterator<Item = CommandId>) -> Self {
+        self.items.push(ActionBarItem::split(command, variations));
         self
     }
     /// Creates the action bar.
@@ -102,7 +171,7 @@ impl ActionBarBuilder {
     ///
     /// Panics if a command isn't in `gui`, because it was created in another one.
     pub fn build(self, gui: &mut Gui) -> WidgetId<ActionBar> {
-        ActionBar::build_kind(gui, self.node, ActionBarKind::Toolbar, &self.commands)
+        ActionBar::build_kind(gui, self.node, ActionBarKind::Toolbar, &self.items)
     }
 }
 

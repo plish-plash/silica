@@ -177,7 +177,8 @@ impl WidgetId<TitleBar> {
         if commands.is_empty() {
             return;
         }
-        let actions = ActionBar::build_kind(gui, ActionBar::node_builder(), ActionBarKind::App, commands);
+        let items: Vec<ActionBarItem> = commands.iter().copied().map(ActionBarItem::from).collect();
+        let actions = ActionBar::build_kind(gui, ActionBar::node_builder(), ActionBarKind::App, &items);
         gui.insert_child(*self, 0, actions);
         if let Some(bar) = gui.get_widget_mut(*self) {
             bar.actions = Some(actions.into());

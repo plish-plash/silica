@@ -13,7 +13,8 @@
 //! - lay out a list as a grid, which fits as many items to a row as the width allows (resize the window);
 //! - change the items through the list's handle, which keeps the selection on the same items;
 //! - put an app-wide command in the app action bar, and commands on the selected items in the list's selection action
-//!   bar, enabled while something is selected, and show a command whose icon is clear enough as the icon alone;
+//!   bar, enabled while something is selected, with a split button for a command and its variation, and show a command
+//!   whose icon is clear enough as the icon alone;
 //! - activate an item with a double-click or Enter;
 //! - drag the selected planets into the notes, which inserts their names where they are dropped, with Copy (Ctrl+C) and
 //!   paste as the keyboard's way to do the same;
@@ -104,6 +105,20 @@ fn build_gui(gui: &mut Gui) -> NodeId {
             }
             status.set_text(gui, "Removed.");
         });
+    // Removing the other planets is a variation of Remove, so the two share a split button: Remove runs when the button
+    // is clicked, and the arrow beside it lists Remove Others.
+    let remove_others = Command::builder("Remove Others")
+        .role(CommandRole::DELETE)
+        .build(gui, move |mut context| {
+            let gui = context.gui();
+            for index in (0..rows.len(gui)).rev() {
+                if !rows.is_index_selected(gui, index) {
+                    rows.remove(gui, index);
+                    grid.remove(gui, index);
+                }
+            }
+            status.set_text(gui, "Removed the others.");
+        });
     // Copy puts the selected planets' names on the clipboard, to paste in the notes. Dragging them onto the notes does
     // the same with the pointer, and Copy is how to do it from the keyboard: a list's items can be dragged only with
     // such a command. Its icon says what it does as well as its name, so its button shows the icon alone, with the name
@@ -121,7 +136,7 @@ fn build_gui(gui: &mut Gui) -> NodeId {
             let text = names_text(&names.iter().collect::<Vec<_>>());
             gui.clipboard().set_text(&text);
         });
-    rows.set_selection_actions(gui, [copy, remove]);
+    rows.set_selection_actions(gui, [copy.into(), ActionBarItem::split(remove, [remove_others])]);
     rows.set_drag(gui, copy, |names| DragData::new().with_text(names_text(names)));
 
     // A splitter between the lists: drag the divider (or focus it and use the arrow keys) to share the width. The

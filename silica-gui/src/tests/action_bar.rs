@@ -57,7 +57,7 @@ fn the_selection_action_bar_follows_the_selection() {
     click(&mut gui, row);
     assert!(remove.is_enabled(&gui));
     // Without selection actions, the bar is gone and the commands are the app's to enable again.
-    list.set_selection_actions(&mut gui, []);
+    list.remove_selection_actions(&mut gui);
     assert_eq!(gui.children(list).len(), 1);
     list.set_selected_index(&mut gui, None);
     assert!(remove.is_enabled(&gui));
@@ -180,4 +180,52 @@ fn a_toolbar_shows_an_icon_alone_for_a_command_that_prefers_it() {
     assert_eq!(gui.name(buttons[1]), Some("Undo"));
     let shortcut = undo.shortcut(&gui).unwrap();
     assert_eq!(gui.tooltip(buttons[1]), Some(format!("Undo ({shortcut})").as_str()));
+}
+
+#[test]
+fn a_toolbar_can_hold_a_split_button() {
+    let mut gui = test_gui();
+    let (cut, save, save_as) = (
+        command(&mut gui, "Cut"),
+        command(&mut gui, "Save"),
+        command(&mut gui, "Save As"),
+    );
+    let bar = ActionBar::builder().command(cut).split(save, [save_as]).build(&mut gui);
+    column_gui(&mut gui, &[bar.into()]);
+    let items = gui.children(bar).to_vec();
+    assert_eq!(items.len(), 2);
+    // A split button: the command's button and the arrow, which lists the variations.
+    let split = WidgetId::<SplitButton>(items[1], std::marker::PhantomData);
+    assert!(gui.get_widget(split).is_some());
+    let arrow = gui.children(split)[1];
+    click(&mut gui, arrow);
+    let menu = gui.popups[0].node;
+    assert_eq!(gui.name(gui.children(menu)[0]), Some("Save As"));
+}
+
+#[test]
+fn a_selection_action_bar_enables_a_split_buttons_variations() {
+    let mut gui = test_gui();
+    let (copy, delete, forever) = (
+        command(&mut gui, "Copy"),
+        command(&mut gui, "Delete"),
+        command(&mut gui, "Delete Forever"),
+    );
+    let list = ListView::builder("Items", |gui: &mut Gui, name: &String| {
+        Label::builder(name).build(gui).into()
+    })
+    .items(["A", "B"].map(String::from))
+    .build(&mut gui, |_, _| {});
+    list.set_selection_actions(&mut gui, [copy.into(), ActionBarItem::split(delete, [forever])]);
+    column_gui(&mut gui, &[list.into()]);
+    let bar = gui.children(list)[0];
+    assert_eq!(gui.children(bar).len(), 2);
+    let enabled = |gui: &Gui| [copy, delete, forever].map(|command| command.is_enabled(gui));
+    assert_eq!(enabled(&gui), [false; 3]);
+    list.set_selected_index(&mut gui, Some(0));
+    assert_eq!(enabled(&gui), [true; 3]);
+    // Removing the bar gives every command back to the app.
+    list.set_selected_index(&mut gui, None);
+    list.remove_selection_actions(&mut gui);
+    assert_eq!(enabled(&gui), [true; 3]);
 }
