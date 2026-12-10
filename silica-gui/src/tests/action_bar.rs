@@ -157,3 +157,27 @@ fn a_decorated_frame_shows_the_app_actions_in_its_title_bar() {
     gui.layout();
     assert_eq!(toolbars(&mut gui), 1);
 }
+
+#[test]
+fn a_toolbar_shows_an_icon_alone_for_a_command_that_prefers_it() {
+    let mut gui = test_gui();
+    let cut = command(&mut gui, "Cut");
+    let undo = Command::builder("Undo")
+        .icon_only(IconRole::EDIT_UNDO)
+        .shortcut(Shortcut::new(Modifiers::COMMAND, Key::Z))
+        .build(&mut gui, |_| {});
+    let bar = ActionBar::builder().commands([cut, undo]).build(&mut gui);
+    column_gui(&mut gui, &[bar.into()]);
+    let buttons = gui.children(bar).to_vec();
+    assert_eq!(gui.children(buttons[0]).len(), 2);
+    // A square of the icon alone, named and described by the command.
+    assert_eq!(gui.children(buttons[1]).len(), 1);
+    let control = metric(&gui, MetricRole::CONTROL_HEIGHT);
+    assert_eq!(
+        gui.get_area(buttons[1]).unwrap().border_rect().size,
+        PhysicalSize::splat(control)
+    );
+    assert_eq!(gui.name(buttons[1]), Some("Undo"));
+    let shortcut = undo.shortcut(&gui).unwrap();
+    assert_eq!(gui.tooltip(buttons[1]), Some(format!("Undo ({shortcut})").as_str()));
+}

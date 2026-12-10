@@ -142,3 +142,26 @@ fn a_command_role_colors_both_parts_but_not_the_menu() {
         VisualRole::BUTTON_FLAT
     );
 }
+
+#[test]
+fn an_icon_only_command_shows_its_icon_alone_on_the_button_but_not_in_the_menu() {
+    let mut gui = test_gui();
+    let zoom_in = Command::builder("Zoom In")
+        .icon_only(IconRole::ZOOM_IN)
+        .build(&mut gui, |_| {});
+    let zoom_fit = Command::builder("Zoom to Fit")
+        .icon_only(IconRole::ZOOM_FIT_BEST)
+        .build(&mut gui, |_| {});
+    let split = SplitButton::builder(zoom_in).variation(zoom_fit).build(&mut gui);
+    column_gui(&mut gui, &[split.into()]);
+    let main = gui.children(split)[0];
+    assert_eq!(gui.children(main).len(), 1);
+    assert_eq!(gui.name(main), Some("Zoom In"));
+    let control = metric(&gui, MetricRole::CONTROL_HEIGHT);
+    assert_eq!(gui.get_area(main).unwrap().border_rect().width(), control);
+    // The menu item shows the icon and the name.
+    let arrow = arrow(&gui, split);
+    click(&mut gui, arrow);
+    let item = gui.children(gui.popups[0].node)[0];
+    assert_eq!(gui.children(item).len(), 2);
+}

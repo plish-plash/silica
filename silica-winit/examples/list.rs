@@ -14,7 +14,7 @@
 //! - change the items through the list's handle, which keeps the selection on the same items;
 //! - put an app-wide command in the app action bar, and commands on the selected items in the list's selection action
 //!   bar, enabled while something is selected, which are also the list's context menu (right-click a row, or press the
-//!   Menu key or Shift+F10);
+//!   Menu key or Shift+F10), and show a command whose icon is clear enough as the icon alone;
 //! - activate an item with a double-click or Enter;
 //! - drag the selected planets into the notes, which inserts their names where they are dropped, with Copy (Ctrl+C) and
 //!   paste as the keyboard's way to do the same;
@@ -107,9 +107,10 @@ fn build_gui(gui: &mut Gui) -> NodeId {
         });
     // Copy puts the selected planets' names on the clipboard, to paste in the notes. Dragging them onto the notes does
     // the same with the pointer, and Copy is how to do it from the keyboard: a list's items can be dragged only with
-    // such a command.
+    // such a command. Its icon says what it does as well as its name, so its button shows the icon alone, with the name
+    // as its tooltip and accessible name (menus still show both).
     let copy = Command::builder("Copy")
-        .icon(IconRole::EDIT_COPY)
+        .icon_only(IconRole::EDIT_COPY)
         .shortcut(Shortcut::new(Modifiers::COMMAND, Key::C))
         .build(gui, move |mut context| {
             let gui = context.gui();

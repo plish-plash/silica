@@ -233,7 +233,7 @@ pub struct ButtonBuilder<K> {
     toggled: bool,
     /// The command a command button runs, whose name, icon and shortcut it takes when it is built.
     command: Option<CommandId>,
-    /// Whether a command button shows its command's icon alone, if it has one.
+    /// Whether a command button shows its command's icon alone, if it has one, whatever the command prefers.
     icon_only: bool,
     /// An icon before the label, or the whole content of an icon-only button. Created by `build`.
     icon: Option<IconRole>,
@@ -401,16 +401,17 @@ impl ButtonBuilder<CheckBox> {
 }
 impl ButtonBuilder<CommandButton> {
     /// Shows the command's icon alone, in a [`MetricRole::CONTROL_HEIGHT`] square, if it has one, as the app action bar
-    /// does. The command's name still names it.
+    /// does, even if the command isn't [`icon_only`](CommandBuilder::icon_only). The command's name still names it.
     pub(crate) fn icon_only(mut self) -> Self {
         self.icon_only = true;
         self
     }
     /// Creates the push button, which runs its command each time it is activated. It shows the command's name, with
-    /// its icon before it if it has one, is drawn in the color of the command's role, if it has one, is enabled and
+    /// its icon before it if it has one (or the icon alone, in a [`MetricRole::CONTROL_HEIGHT`] square, if the command
+    /// is [`icon_only`](CommandBuilder::icon_only)), is drawn in the color of the command's role, if it has one, is enabled and
     /// disabled with the command, and tells assistive technology the command's shortcut. Its tooltip, unless the
-    /// builder gave it one, is the command's name and shortcut, if it has a shortcut. It is a push button like any
-    /// other, with the same handle.
+    /// builder gave it one, is the command's name and shortcut, if it shows the icon alone or has a shortcut. It is a
+    /// push button like any other, with the same handle.
     ///
     /// # Panics
     ///
@@ -419,7 +420,7 @@ impl ButtonBuilder<CommandButton> {
         let (command, name) = self.command_and_name(gui);
         self.icon = command.icon(gui);
         self.role = command.role(gui);
-        let icon_only = self.icon_only && self.icon.is_some();
+        let icon_only = (self.icon_only || command.is_icon_only(gui)) && self.icon.is_some();
         // A button that shows only an icon, or hides a shortcut, says what it does in a tooltip, unless the app gave
         // it one: there is no menu bar to list the shortcuts.
         let shortcut = command.shortcut(gui);

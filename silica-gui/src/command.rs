@@ -19,6 +19,8 @@ new_key_type! {
 pub struct Command {
     name: String,
     icon: Option<IconRole>,
+    /// Whether its buttons show its icon alone.
+    icon_only: bool,
     shortcut: Option<Shortcut>,
     role: Option<CommandRole>,
     enabled: bool,
@@ -36,6 +38,7 @@ impl Command {
         CommandBuilder {
             name: name.to_string(),
             icon: None,
+            icon_only: false,
             shortcut: None,
             role: None,
             enabled: true,
@@ -49,6 +52,7 @@ impl Command {
 pub struct CommandBuilder {
     name: String,
     icon: Option<IconRole>,
+    icon_only: bool,
     shortcut: Option<Shortcut>,
     role: Option<CommandRole>,
     enabled: bool,
@@ -56,9 +60,25 @@ pub struct CommandBuilder {
 }
 
 impl CommandBuilder {
-    /// Sets the icon that controls built from the command show.
+    /// Sets the icon that controls built from the command show, before its name. Replaces [`icon_only`]'s.
+    ///
+    /// [`icon_only`]: Self::icon_only
     pub fn icon(mut self, icon: IconRole) -> Self {
         self.icon = Some(icon);
+        self.icon_only = false;
+        self
+    }
+    /// Sets the icon that controls built from the command show, and makes its buttons show it alone, in a
+    /// [`MetricRole::CONTROL_HEIGHT`] square, for actions whose icon says what they do as well as their name, such as
+    /// Undo or Zoom In. Replaces [`icon`](Self::icon)'s.
+    ///
+    /// The name still names the buttons for assistive technology, and is their tooltip, with the shortcut if the
+    /// command has one. It applies wherever the command is a button: in an [`ActionBar`], as the main part of a
+    /// [`SplitButton`], or alone ([`Button::command_builder`]). Menu items show the icon and the name whatever this is,
+    /// and the app action bar ([`Gui::set_app_actions`]) shows every command's icon alone where it has one.
+    pub fn icon_only(mut self, icon: IconRole) -> Self {
+        self.icon = Some(icon);
+        self.icon_only = true;
         self
     }
     /// Sets the keyboard shortcut that runs the command, anywhere in its window, while it is enabled. Shortcuts
@@ -114,6 +134,7 @@ impl CommandBuilder {
         gui.commands.insert(Command {
             name: self.name,
             icon: self.icon,
+            icon_only: self.icon_only,
             shortcut: self.shortcut,
             role: self.role,
             enabled: self.enabled,
@@ -132,6 +153,11 @@ impl CommandId {
     /// The command's icon, if it has one.
     pub fn icon(&self, gui: &Gui) -> Option<IconRole> {
         gui.commands.get(*self).and_then(|command| command.icon)
+    }
+    /// Whether the command's buttons show its icon alone ([`CommandBuilder::icon_only`]). `false` if it isn't in
+    /// `gui`.
+    pub fn is_icon_only(&self, gui: &Gui) -> bool {
+        gui.commands.get(*self).is_some_and(|command| command.icon_only)
     }
     /// The command's shortcut, if it has one.
     pub fn shortcut(&self, gui: &Gui) -> Option<Shortcut> {

@@ -3,7 +3,8 @@ use crate::*;
 /// What an action bar is for, which decides how its buttons look.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ActionBarKind {
-    /// A toolbar, or a list view's selection action bar: each button shows its command's icon and name.
+    /// A toolbar, or a list view's selection action bar: each button shows its command's icon and name, or its icon
+    /// alone if the command prefers it.
     Toolbar,
     /// The app action bar, in the title bar or along the top of the window: each button shows its command's icon alone
     /// where it has one, since there is little room.
@@ -13,7 +14,8 @@ pub(crate) enum ActionBarKind {
 /// A row of buttons built from [`Command`]s, offering actions where their objects are (DESIGN.md, principle 12).
 ///
 /// It has no background or border of its own: it is a row of buttons, spaced by [`MetricRole::SPACING_RELATED`], each
-/// showing its command's icon and name, enabled with it. Place one wherever its commands act, as a toolbar above the
+/// showing its command's icon and name (or its icon alone, if the command is
+/// [`icon_only`](CommandBuilder::icon_only)), enabled with it. Place one wherever its commands act, as a toolbar above the
 /// content they act on. Silica makes the other two kinds itself:
 ///
 /// - the **selection action bar** above a list view, whose commands are enabled while something is selected

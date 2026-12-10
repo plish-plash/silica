@@ -3,7 +3,8 @@ use crate::*;
 /// A button for a [`Command`], joined to an arrow that lists variations of it: Save, with Save As and Export in its
 /// list (DESIGN.md, principle 12).
 ///
-/// It looks like a segmented control of two segments: the command's button, showing its icon and name, and an arrow
+/// It looks like a segmented control of two segments: the command's button, showing its icon and name (or its icon
+/// alone, if the command is [`icon_only`](CommandBuilder::icon_only)), and an arrow
 /// like a dropdown's, which opens a menu of the variations. Each is enabled with its command, and each menu item
 /// shows its command's shortcut. A split button is for variations of one action, not a category of unrelated ones.
 ///
