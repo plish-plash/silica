@@ -324,6 +324,14 @@ impl<K> ButtonBuilder<K> {
             let label = Button::create_label(gui, &text);
             if self.icon.is_some() {
                 gui.modify_style(label, |style| style.grow = false);
+                // The padding goes around the icon and the label together, rather than only the label, so that the
+                // icon keeps its distance from the edge when the label is too long to center them with space around.
+                gui.set_metric_style(label, MetricStyle::new());
+                let metric_style = gui
+                    .metric_style(widget)
+                    .padding(MetricRole::BUTTON_PADDING)
+                    .gap(MetricRole::SPACING_RELATED);
+                gui.set_metric_style(widget, metric_style);
             }
             gui.add_child(widget, label);
         }
