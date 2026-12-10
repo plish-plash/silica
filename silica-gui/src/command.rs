@@ -22,6 +22,9 @@ pub struct Command {
     /// Whether its buttons show its icon alone.
     icon_only: bool,
     shortcut: Option<Shortcut>,
+    /// Whether the window runs the command on its shortcut, rather than a widget handling the key itself
+    /// ([`CommandBuilder::widget_shortcut`]).
+    window_shortcut: bool,
     role: Option<CommandRole>,
     enabled: bool,
     on_run: EventFn<()>,
@@ -40,6 +43,7 @@ impl Command {
             icon: None,
             icon_only: false,
             shortcut: None,
+            window_shortcut: true,
             role: None,
             enabled: true,
             owner: None,
@@ -54,6 +58,7 @@ pub struct CommandBuilder {
     icon: Option<IconRole>,
     icon_only: bool,
     shortcut: Option<Shortcut>,
+    window_shortcut: bool,
     role: Option<CommandRole>,
     enabled: bool,
     owner: Option<NodeId>,
@@ -83,8 +88,24 @@ impl CommandBuilder {
     }
     /// Sets the keyboard shortcut that runs the command, anywhere in its window, while it is enabled. Shortcuts
     /// without Ctrl, Alt or the logo key don't work while a text field has the focus, since they are typing.
+    ///
+    /// Replaces a [`widget_shortcut`](Self::widget_shortcut).
     pub fn shortcut(mut self, shortcut: Shortcut) -> Self {
         self.shortcut = Some(shortcut);
+        self.window_shortcut = true;
+        self
+    }
+    /// Sets a keyboard shortcut that a widget handles itself while it has the focus, rather than one the window runs,
+    /// such as a text field's Ctrl+C for the Copy of its context menu, which belongs to the field
+    /// ([`owner`](Self::owner)). Menu items and tooltips show it, and assistive technology hears it, as they would a
+    /// [`shortcut`](Self::shortcut), but pressing it doesn't run the command: the focused widget uses the key as it
+    /// always does. So it can be the same as another command's shortcut, and a window shortcut works wherever that
+    /// widget doesn't have the focus.
+    ///
+    /// Replaces a [`shortcut`](Self::shortcut).
+    pub fn widget_shortcut(mut self, shortcut: Shortcut) -> Self {
+        self.shortcut = Some(shortcut);
+        self.window_shortcut = false;
         self
     }
     /// Sets what the command does, which the buttons built from it show by color, such as [`CommandRole::DELETE`] or
@@ -117,14 +138,15 @@ impl CommandBuilder {
     ///
     /// # Panics
     ///
-    /// Panics if another command in `gui` has the same shortcut, which would make one of them unreachable from the
-    /// keyboard.
+    /// Panics if another command in `gui` has the same [`shortcut`](Self::shortcut), which would make one of them
+    /// unreachable from the keyboard. [Widget shortcuts](Self::widget_shortcut) can be the same as any other.
     pub fn build<F>(self, gui: &mut Gui, on_run: F) -> CommandId
     where
         F: Fn(EventContext) + 'static,
     {
-        if let Some(shortcut) = self.shortcut
-            && let Some(other) = gui.commands.values().find(|command| command.shortcut == Some(shortcut))
+        if let Some(shortcut) = self.shortcut.filter(|_| self.window_shortcut)
+            && let Some(other) =
+                (gui.commands.values()).find(|command| command.window_shortcut && command.shortcut == Some(shortcut))
         {
             panic!(
                 "the commands \"{}\" and \"{}\" both have the shortcut {shortcut}",
@@ -136,6 +158,7 @@ impl CommandBuilder {
             icon: self.icon,
             icon_only: self.icon_only,
             shortcut: self.shortcut,
+            window_shortcut: self.window_shortcut,
             role: self.role,
             enabled: self.enabled,
             on_run: EventFn::new(move |context, ()| on_run(context)),
@@ -159,7 +182,8 @@ impl CommandId {
     pub fn is_icon_only(&self, gui: &Gui) -> bool {
         gui.commands.get(*self).is_some_and(|command| command.icon_only)
     }
-    /// The command's shortcut, if it has one.
+    /// The command's shortcut, if it has one, whether the window runs it or a widget handles it
+    /// ([`CommandBuilder::widget_shortcut`]).
     pub fn shortcut(&self, gui: &Gui) -> Option<Shortcut> {
         gui.commands.get(*self).and_then(|command| command.shortcut)
     }
@@ -227,9 +251,10 @@ impl Gui {
     }
 }
 
-/// The enabled command in `commands` whose shortcut `key` presses.
+/// The enabled command in `commands` whose window shortcut `key` presses.
 pub(crate) fn command_for_key(commands: &SlotMap<CommandId, Command>, key: &KeyInput) -> Option<CommandId> {
     commands.iter().find_map(|(id, command)| {
-        (command.enabled && command.shortcut.is_some_and(|shortcut| shortcut.matches(key))).then_some(id)
+        let runs = command.enabled && command.window_shortcut;
+        (runs && command.shortcut.is_some_and(|shortcut| shortcut.matches(key))).then_some(id)
     })
 }

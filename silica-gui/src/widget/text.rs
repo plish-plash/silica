@@ -132,7 +132,22 @@ impl<K: TextKind> TextFieldBuilder<K> {
             field.secret = Some(Zeroizing::default());
         }
         field.set_text(&self.text);
-        self.node.name(&self.name).build_widget(gui, field)
+        let id = self.node.name(&self.name).build_widget(gui, field);
+        // The context menu's commands are the field's own, deleted with it, and its keys run them, not the window.
+        let commands = Edit::ALL.map(|edit| {
+            let command = Command::builder(edit.name())
+                .icon(edit.icon())
+                .widget_shortcut(edit.shortcut())
+                .owner(id)
+                .build(gui, move |mut context| id.run_edit(&mut context, edit));
+            (edit, command)
+        });
+        gui.set_context_menu(id, commands.map(|(_, command)| command));
+        if let Some(field) = gui.get_widget_mut(id) {
+            field.commands = commands.to_vec();
+        }
+        id.enable_commands(gui);
+        id
     }
 }
 
@@ -216,6 +231,70 @@ enum Deletion {
     ForwardWord,
 }
 
+/// An editing command of a field's context menu, which its keys do too.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Edit {
+    Undo,
+    Redo,
+    Cut,
+    Copy,
+    Paste,
+    SelectAll,
+}
+
+impl Edit {
+    /// The commands in the order the context menu shows them.
+    const ALL: [Edit; 6] = [
+        Edit::Undo,
+        Edit::Redo,
+        Edit::Cut,
+        Edit::Copy,
+        Edit::Paste,
+        Edit::SelectAll,
+    ];
+
+    fn name(self) -> &'static str {
+        match self {
+            Edit::Undo => "Undo",
+            Edit::Redo => "Redo",
+            Edit::Cut => "Cut",
+            Edit::Copy => "Copy",
+            Edit::Paste => "Paste",
+            Edit::SelectAll => "Select All",
+        }
+    }
+    fn icon(self) -> IconRole {
+        match self {
+            Edit::Undo => IconRole::EDIT_UNDO,
+            Edit::Redo => IconRole::EDIT_REDO,
+            Edit::Cut => IconRole::EDIT_CUT,
+            Edit::Copy => IconRole::EDIT_COPY,
+            Edit::Paste => IconRole::EDIT_PASTE,
+            Edit::SelectAll => IconRole::EDIT_SELECT_ALL,
+        }
+    }
+    /// The shortcut the field handles for it, shown in the menu. Redo has Ctrl+Y too.
+    fn shortcut(self) -> Shortcut {
+        let (modifiers, key) = match self {
+            Edit::Undo => (Modifiers::COMMAND, Key::Z),
+            Edit::Redo => (Modifiers::COMMAND.with(Modifiers::SHIFT), Key::Z),
+            Edit::Cut => (Modifiers::COMMAND, Key::X),
+            Edit::Copy => (Modifiers::COMMAND, Key::C),
+            Edit::Paste => (Modifiers::COMMAND, Key::V),
+            Edit::SelectAll => (Modifiers::COMMAND, Key::A),
+        };
+        Shortcut::new(modifiers, key)
+    }
+}
+
+/// What an editing command did, besides changing the field: text to copy to the clipboard, or a paste to queue.
+#[derive(Default)]
+struct Edited {
+    changed: bool,
+    copy: Option<String>,
+    paste: bool,
+}
+
 /// The character a password field shows for each character of its text.
 const MASK: char = '\u{2022}';
 
@@ -271,6 +350,12 @@ fn drive<R>(
 ///   triple-clicking a line.
 /// - Selected text becomes the primary selection, and a middle click pastes the primary selection where it is clicked
 ///   (both through [`Gui::clipboard`], on hosts that have a primary selection, as Linux does).
+/// - Its context menu, opened with the secondary button, the Menu key or Shift+F10, has Undo, Redo, Cut, Copy, Paste
+///   and Select All, each enabled when it can do something, and showing its key. The secondary button focuses the field
+///   and moves the caret where it is pressed, unless that is in the selection, which the menu then acts on. The menu's
+///   commands are the field's own ([`Gui::context_menu`] lists them), deleted with it, and their shortcuts are [control
+///   shortcuts](CommandBuilder::widget_shortcut), so they don't clash with the app's own Copy.
+///   [`Gui::set_context_menu`] replaces the menu.
 ///
 /// A single-line field scrolls horizontally to follow the caret. A multi-line field grows with its text, and asks the
 /// scroll areas around it to follow the caret.
@@ -328,6 +413,12 @@ pub struct TextField<K: TextKind = PlainText> {
     set_primary: EventFn<String, TextField<K>>,
     /// Pastes the primary selection where the caret is, and focuses the field.
     paste_primary: EventFn<(), TextField<K>>,
+    /// The commands of the context menu, which the field enables when they can do something.
+    commands: Vec<(Edit, CommandId)>,
+    /// Enables the commands that can do something, and disables the others.
+    enable_commands: EventFn<(), TextField<K>>,
+    /// Focuses the field, for a press of the secondary button.
+    focus: EventFn<(), TextField<K>>,
 }
 
 impl TextField {
@@ -375,6 +466,15 @@ impl<K: TextKind> TextField<K> {
             paste: Self::paste_handler(false),
             set_primary: EventFn::new(|mut context, text: String| context.gui().clipboard().set_primary_text(&text)),
             paste_primary: Self::paste_handler(true),
+            commands: Vec::new(),
+            enable_commands: EventFn::new(|mut context: EventContext<TextField<K>>, ()| {
+                let id = context.widget();
+                id.enable_commands(context.gui());
+            }),
+            focus: EventFn::new(|mut context: EventContext<TextField<K>>, ()| {
+                let id = context.widget();
+                context.gui().set_focus(id);
+            }),
         };
         field.apply_styles();
         field
@@ -407,6 +507,7 @@ impl<K: TextKind> TextField<K> {
             if outcome.changed {
                 gui.request_layout(id);
                 gui.reveal(id);
+                id.enable_commands(gui);
                 context.executor().queue(&on_changed, new_text);
             }
         })
@@ -607,6 +708,52 @@ impl<K: TextKind> TextField<K> {
         self.last_edit = None;
         self.drive(|driver| driver.select_all());
     }
+    /// Whether `edit` can do something: undo with something to undo, cut and copy with a selection, but never in a
+    /// password field, and select all with text.
+    fn can(&self, edit: Edit) -> bool {
+        match edit {
+            Edit::Undo => !self.undo.is_empty(),
+            Edit::Redo => !self.redo.is_empty(),
+            Edit::Cut | Edit::Copy => self.secret.is_none() && self.has_selection(),
+            Edit::Paste => true,
+            Edit::SelectAll => !self.editor.raw_text().is_empty(),
+        }
+    }
+    /// Does `edit`, from a key or the context menu. Copying and pasting are left to the caller, which queues them.
+    fn edit(&mut self, edit: Edit) -> Edited {
+        let mut edited = Edited::default();
+        match edit {
+            Edit::Undo => edited.changed = self.undo(),
+            Edit::Redo => edited.changed = self.redo(),
+            // A password can't be copied or cut, so that it doesn't end up on the clipboard.
+            Edit::Cut | Edit::Copy if self.secret.is_some() => {}
+            Edit::Cut | Edit::Copy => {
+                if let Some(selected) = self.editor.selected_text().filter(|text| !text.is_empty()) {
+                    edited.copy = Some(selected.to_string());
+                    if edit == Edit::Cut {
+                        edited.changed = self.delete(Deletion::Forward, EditKind::Other).changed;
+                    }
+                }
+            }
+            Edit::Paste => edited.paste = true,
+            Edit::SelectAll => self.select_all(),
+        }
+        edited
+    }
+    /// Does `edit` for a key, queuing the copy or paste.
+    fn key_edit(&mut self, edit: Edit, context: &mut InputContext) -> Outcome {
+        let edited = self.edit(edit);
+        if let Some(text) = edited.copy {
+            context.queue(&self.copy, text);
+        }
+        if edited.paste {
+            context.queue(&self.paste, ());
+        }
+        Outcome {
+            consumed: true,
+            changed: edited.changed,
+        }
+    }
 
     /// Shows `text` from an input method at the caret, replacing the previous preedit, with the caret at `cursor`.
     fn set_preedit(&mut self, text: &str, cursor: Option<(usize, usize)>) {
@@ -721,35 +868,15 @@ impl<K: TextKind> TextField<K> {
                 }
                 None => Outcome::default(),
             },
-            Key::A if command && !shift => {
-                self.select_all();
-                consumed
-            }
-            // A password can't be copied or cut, so that it doesn't end up on the clipboard.
-            Key::C | Key::X if command && !shift && self.secret.is_some() => consumed,
-            Key::C | Key::X if command && !shift => {
-                let Some(selected) = self.editor.selected_text().map(str::to_string) else {
-                    return consumed;
-                };
-                context.queue(&self.copy, selected);
-                if key.key == Key::X {
-                    self.delete(Deletion::Forward, EditKind::Other)
-                } else {
-                    consumed
-                }
-            }
-            Key::V if command && !shift => {
-                context.queue(&self.paste, ());
-                consumed
-            }
-            Key::Z if command => Outcome {
-                consumed: true,
-                changed: if shift { self.redo() } else { self.undo() },
-            },
-            Key::Y if command && !shift => Outcome {
-                consumed: true,
-                changed: self.redo(),
-            },
+            Key::A if command && !shift => self.key_edit(Edit::SelectAll, context),
+            Key::C if command && !shift => self.key_edit(Edit::Copy, context),
+            Key::X if command && !shift => self.key_edit(Edit::Cut, context),
+            Key::V if command && !shift => self.key_edit(Edit::Paste, context),
+            Key::Z if command => self.key_edit(if shift { Edit::Redo } else { Edit::Undo }, context),
+            Key::Y if command && !shift => self.key_edit(Edit::Redo, context),
+            // The Menu key and Shift+F10 open the context menu, rather than typing.
+            Key::ContextMenu if mods == Modifiers::NONE => Outcome::default(),
+            Key::F10 if mods == Modifiers::SHIFT => Outcome::default(),
             // Keys that type text: the text comes in its own event, and the key itself does nothing else.
             _ if plain && typing_key(key.key) => consumed,
             _ => Outcome::default(),
@@ -1049,6 +1176,26 @@ impl<K: TextKind> Widget for TextField<K> {
                     changed: false,
                 }
             }
+            // The secondary button opens the context menu, after this: it focuses the field, and moves the caret where
+            // it is pressed, unless that is in the selection, which the menu then acts on.
+            InputKind::PointerDown {
+                button: PointerButton::Secondary,
+                ..
+            } if input.pointer_over(area.background_rect) => {
+                self.remove_preedit();
+                self.last_edit = None;
+                let in_selection = (self.highlights(area.content_rect).iter())
+                    .any(|(rect, underline)| !underline && rect.contains(input.pointer));
+                if !in_selection {
+                    let (x, y) = self.hit_point(input.pointer, area);
+                    self.drive(|driver| driver.move_to_point(x, y));
+                }
+                context.queue(&self.focus, ());
+                Outcome {
+                    consumed: true,
+                    changed: false,
+                }
+            }
             InputKind::PointerDown {
                 button: PointerButton::Middle,
                 ..
@@ -1097,6 +1244,7 @@ impl<K: TextKind> Widget for TextField<K> {
             context.request_layout();
         }
         if outcome.changed || moved {
+            context.queue(&self.enable_commands, ());
             self.follow_caret();
             context.request_redraw();
             context.request_reveal();
@@ -1287,6 +1435,7 @@ impl<K: TextKind> Widget for TextField<K> {
             context.queue(&self.on_changed, self.text());
             context.request_layout();
         }
+        context.queue(&self.enable_commands, ());
         self.follow_caret();
         context.request_redraw();
     }
@@ -1304,6 +1453,7 @@ impl<K: TextKind> Widget for TextField<K> {
                     context.queue(&self.on_changed, self.text());
                     context.request_layout();
                 }
+                context.queue(&self.enable_commands, ());
                 true
             }
             (AccessAction::SetTextSelection, Some(ActionData::SetTextSelection(selection))) => {
@@ -1324,6 +1474,7 @@ impl<K: TextKind> Widget for TextField<K> {
                 };
                 self.last_edit = None;
                 self.drive(|driver| driver.select_byte_range(anchor, focus));
+                context.queue(&self.enable_commands, ());
                 self.follow_caret();
                 context.request_redraw();
                 context.request_reveal();
@@ -1345,6 +1496,64 @@ impl<K: TextKind> WidgetId<TextField<K>> {
         if let Some(field) = gui.get_widget_mut(*self) {
             field.set_text(text);
             gui.request_layout(*self);
+            self.enable_commands(gui);
+        }
+    }
+    /// Enables the context menu's commands that can do something now, and disables the others.
+    fn enable_commands(&self, gui: &mut Gui) {
+        let Some(field) = gui.get_widget(*self) else {
+            return;
+        };
+        let commands: Vec<(CommandId, bool)> = (field.commands.iter())
+            .map(|(edit, command)| (*command, field.can(*edit)))
+            .collect();
+        for (command, enabled) in commands {
+            if command.is_enabled(gui) != enabled {
+                command.set_enabled(gui, enabled);
+            }
+        }
+    }
+    /// Does `edit` from the context menu, as its key would.
+    fn run_edit(&self, context: &mut EventContext, edit: Edit) {
+        let id = *self;
+        let gui = context.gui();
+        let Some(field) = gui.get_widget_mut(id) else {
+            return;
+        };
+        field.remove_preedit();
+        let before = field.selection();
+        let edited = field.edit(edit);
+        let moved = field.selection() != before;
+        field.follow_caret();
+        let text = edited.changed.then(|| field.text());
+        // Selecting everything makes it the primary selection, as selecting it with keys does.
+        let primary = (moved && field.secret.is_none())
+            .then(|| field.editor.selected_text().map(str::to_string))
+            .flatten()
+            .filter(|text| !text.is_empty());
+        let (on_changed, copy, paste, set_primary) = (
+            field.on_changed.clone(),
+            field.copy.clone(),
+            field.paste.clone(),
+            field.set_primary.clone(),
+        );
+        if edited.changed || moved {
+            gui.request_layout(id);
+            gui.reveal(id);
+        }
+        id.enable_commands(gui);
+        let executor = context.executor();
+        if let Some(text) = text {
+            executor.queue_from(id, &on_changed, text);
+        }
+        if let Some(text) = edited.copy {
+            executor.queue_from(id, &copy, text);
+        }
+        if edited.paste {
+            executor.queue_from(id, &paste, ());
+        }
+        if let Some(text) = primary {
+            executor.queue_from(id, &set_primary, text);
         }
     }
 }

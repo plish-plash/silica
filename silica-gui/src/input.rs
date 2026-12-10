@@ -786,8 +786,8 @@ impl Gui {
     }
     /// What `key` does if the focused widget and its ancestors don't use it: Tab moves the focus, a command's shortcut
     /// runs it, and the Menu key or Shift+F10 opens the context menu of the focused widget or its nearest ancestor with
-    /// one, below the widget. Shortcuts and context menus don't work while `typing`, or under a `modal` popup, since
-    /// commands belong to the window under it.
+    /// one, below the widget. Shortcuts don't work while `typing` (but the Menu key does, for a text field's own menu),
+    /// and neither shortcuts nor context menus under a `modal` popup, since commands belong to the window under it.
     fn key_action(&self, key: &KeyInput, typing: bool, modal: bool) -> Option<KeyAction> {
         if key.pressed && key.key == Key::Tab && (key.modifiers == Modifiers::NONE || key.modifiers == Modifiers::SHIFT)
         {
@@ -795,10 +795,10 @@ impl Gui {
                 forward: key.modifiers == Modifiers::NONE,
             });
         }
-        if typing || modal {
+        if modal {
             return None;
         }
-        if let Some(command) = command::command_for_key(&self.commands, key) {
+        if !typing && let Some(command) = command::command_for_key(&self.commands, key) {
             return Some(KeyAction::RunCommand(command));
         }
         let menu_key = key.key == Key::ContextMenu && key.modifiers == Modifiers::NONE

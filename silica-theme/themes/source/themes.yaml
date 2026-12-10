@@ -313,6 +313,7 @@ themes:
         edit-delete: icons/edit-delete.svg
         edit-find: icons/edit-find.svg
         edit-clear: icons/edit-clear.svg
+        edit-select-all: icons/edit-select-all.svg
         document-open: icons/document-open.svg
         document-save: icons/document-save.svg
         go-previous: icons/go-previous.svg

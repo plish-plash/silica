@@ -23,13 +23,14 @@ impl Gui {
     /// clicked first. It opens below the focused widget's current item ([`Widget::reveal_rect`]) with the Menu key or
     /// Shift+F10 while the node or a widget inside it has the focus, unless the focused widget used the key, and from
     /// assistive technology's show context menu action on the node. Not while a modal popup is open, nor while the
-    /// node is disabled, nor while a text field has the focus.
+    /// node is disabled.
     ///
     /// Each item shows its command's icon, name and shortcut, and is enabled with it; a disabled command is shown
     /// disabled rather than left out, so the menu keeps its shape. A context menu is a shortcut for the pointer and
     /// the keyboard, never the only way to an action: its commands should also be on the item or in an action bar
-    /// (DESIGN.md, principle 12). A list view's selection actions are its context menu already
-    /// ([`set_selection_actions`](WidgetId::set_selection_actions)).
+    /// (DESIGN.md, principle 12), so a list view's selection actions aren't its context menu, which would repeat the
+    /// bar beside it, until the app makes them one. A text field has a menu of its own (see [`TextField`]), which this
+    /// replaces.
     ///
     /// The commands are deleted from the node's menu with the node, not from the `Gui`.
     pub fn set_context_menu(&mut self, node: impl Into<NodeId>, commands: impl IntoIterator<Item = CommandId>) {

@@ -233,7 +233,7 @@ icons:
   document-open: icons/document-open.svg
 ```
 
-The built-in themes draw icons on a 16-unit canvas with 1.5-unit strokes. Every theme must have these icons, or icons they fall back to: `list-add`, `list-remove`, `edit-delete`, `edit-find`, `edit-clear`, `document-open`, `document-save`, `go-previous`, `go-next`, `go-up`, `view-refresh`, `window-close`, `window-minimize`, `window-maximize` and `window-restore`.
+The built-in themes draw icons on a 16-unit canvas with 1.5-unit strokes. Every theme must have these icons, or icons they fall back to: `list-add`, `list-remove`, `edit-cut`, `edit-copy`, `edit-paste`, `edit-undo`, `edit-redo`, `edit-select-all`, `edit-delete`, `edit-find`, `edit-clear`, `document-open`, `document-save`, `go-previous`, `go-next`, `go-up`, `view-refresh`, `window-close`, `window-minimize`, `window-maximize` and `window-restore`.
 
 ## State rules
 

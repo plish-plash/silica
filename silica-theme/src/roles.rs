@@ -98,6 +98,8 @@ impl IconRole {
     pub const EDIT_UNDO: IconRole = IconRole("edit-undo");
     /// Redoes the last change undone.
     pub const EDIT_REDO: IconRole = IconRole("edit-redo");
+    /// Selects everything.
+    pub const EDIT_SELECT_ALL: IconRole = IconRole("edit-select-all");
     /// Deletes something.
     pub const EDIT_DELETE: IconRole = IconRole("edit-delete");
     /// Searches.
@@ -151,10 +153,6 @@ impl IconRole {
     ///
     /// Not built in: see [Icons that aren't built in](Self#icons-that-arent-built-in).
     pub const FOLDER_NEW: IconRole = IconRole("folder-new");
-    /// Selects everything.
-    ///
-    /// Not built in: see [Icons that aren't built in](Self#icons-that-arent-built-in).
-    pub const EDIT_SELECT_ALL: IconRole = IconRole("edit-select-all");
     /// Finds and replaces text. Falls back to [`EDIT_FIND`](Self::EDIT_FIND).
     ///
     /// Not built in: see [Icons that aren't built in](Self#icons-that-arent-built-in).
@@ -329,6 +327,7 @@ impl IconRole {
         Self::EDIT_PASTE,
         Self::EDIT_UNDO,
         Self::EDIT_REDO,
+        Self::EDIT_SELECT_ALL,
         Self::EDIT_DELETE,
         Self::EDIT_FIND,
         Self::EDIT_CLEAR,

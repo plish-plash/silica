@@ -1,0 +1,6 @@
+<svg width="16" height="16" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg">
+  <!-- The edit-select-all icon: a dashed selection frame around a filled square, everything selected. Strokes 1.5 units
+       wide on a 16-unit canvas, in the foreground color. -->
+  <path d="M2.75,4.5 V2.75 H4.5 M7.5,2.75 H8.5 M11.5,2.75 H13.25 V4.5 M13.25,7.5 V8.5 M13.25,11.5 V13.25 H11.5 M8.5,13.25 H7.5 M4.5,13.25 H2.75 V11.5 M2.75,8.5 V7.5" fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="6" y="6" width="4" height="4" fill="#000"/>
+</svg>

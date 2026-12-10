@@ -1,4 +1,5 @@
-//! Context menus: opening them with the secondary button, the Menu key and assistive technology, and one on a list.
+//! Context menus: opening them with the secondary button, the Menu key and assistive technology, one on a list, and a
+//! text field's own.
 
 use std::{cell::RefCell, rc::Rc};
 
@@ -31,10 +32,15 @@ fn secondary(pressed: bool) -> Event {
 /// Moves the pointer to the center of `node` and clicks the secondary button there.
 fn right_click(gui: &mut Gui, node: impl Into<NodeId>) -> PhysicalPoint {
     let center = gui.get_area(node.into()).unwrap().content_rect.center();
-    send(gui, InputEvent::MouseMotion(center));
+    right_click_at(gui, center);
+    center
+}
+
+/// Moves the pointer to `point` and clicks the secondary button there.
+fn right_click_at(gui: &mut Gui, point: PhysicalPoint) {
+    send(gui, InputEvent::MouseMotion(point));
     send(gui, secondary(true));
     send(gui, secondary(false));
-    center
 }
 
 /// The open menu, laid out, and its items.
@@ -95,7 +101,7 @@ fn the_menu_key_opens_the_menu_below_the_focused_widget() {
 }
 
 #[test]
-fn no_menu_while_disabled_or_typing() {
+fn a_text_field_opens_its_own_menu_and_no_menu_while_disabled() {
     let mut gui = test_gui();
     let ([cut], _) = commands(&mut gui, ["Cut"]);
     let field = TextField::builder("Field").build(&mut gui, |_, _| {});
@@ -106,10 +112,13 @@ fn no_menu_while_disabled_or_typing() {
         .build(&mut gui);
     gui.set_context_menu(column, [cut]);
     column_gui(&mut gui, &[column]);
-    // The text field takes the Menu key as typing, as it does other keys without Ctrl.
+    // The text field opens its own menu, not the column's.
     gui.set_focus(field);
     send(&mut gui, key(Modifiers::NONE, Key::ContextMenu));
-    assert!(gui.popups.is_empty());
+    let (_, items) = open_menu(&mut gui);
+    assert_eq!(items.len(), 6);
+    send(&mut gui, key(Modifiers::NONE, Key::Escape));
+    assert_eq!(gui.focused(), Some(field.into()));
     // A button inside the column opens the column's menu.
     right_click(&mut gui, button);
     assert_eq!(gui.popups.len(), 1);
@@ -183,4 +192,105 @@ fn a_lists_context_menu_acts_on_the_row_under_the_pointer() {
     let (menu, _) = open_menu(&mut gui);
     let below = gui.get_area(third).unwrap().border_rect().max_y();
     assert_eq!(gui.get_area(menu).unwrap().border_rect().min_y(), below);
+}
+
+/// Whether each item of the open menu is enabled, and its name.
+fn items_enabled(gui: &mut Gui) -> Vec<(String, bool)> {
+    let (_, items) = open_menu(gui);
+    (items.iter())
+        .map(|item| (gui.name(*item).unwrap().to_string(), gui.enabled(*item)))
+        .collect()
+}
+
+#[test]
+fn a_text_fields_menu_edits_its_text() {
+    let mut gui = test_gui();
+    let field = TextField::builder("Field").text("one two").build(&mut gui, |_, _| {});
+    column_gui(&mut gui, &[field.into()]);
+    // The secondary button focuses the field and puts the caret where it is pressed, so there is nothing to cut.
+    right_click(&mut gui, field);
+    let names = ["Undo", "Redo", "Cut", "Copy", "Paste", "Select All"].map(String::from);
+    let enabled = [false, false, false, false, true, true];
+    assert_eq!(
+        items_enabled(&mut gui),
+        names.into_iter().zip(enabled).collect::<Vec<_>>()
+    );
+    let (_, items) = open_menu(&mut gui);
+    click(&mut gui, items[5]);
+    assert!(gui.popups.is_empty());
+    // The focus goes back to the field, which the press focused.
+    assert_eq!(gui.focused(), Some(field.into()));
+    // A press in the selection, on the text's first character, keeps it, for the menu to act on.
+    let content = gui.get_area(field).unwrap().content_rect;
+    right_click_at(&mut gui, content.origin + PhysicalVector::new(2, content.height() / 2));
+    let (_, items) = open_menu(&mut gui);
+    assert!(gui.enabled(items[2]) && gui.enabled(items[3]));
+    click(&mut gui, items[3]);
+    assert_eq!(gui.clipboard().text().as_deref(), Some("one two"));
+    // Cut, then undo it, from the menu the Menu key opens.
+    send(&mut gui, key(Modifiers::NONE, Key::ContextMenu));
+    let (_, items) = open_menu(&mut gui);
+    click(&mut gui, items[2]);
+    assert_eq!(field.text(&gui), "");
+    send(&mut gui, key(Modifiers::NONE, Key::ContextMenu));
+    let (_, items) = open_menu(&mut gui);
+    assert!(gui.enabled(items[0]) && !gui.enabled(items[5]));
+    click(&mut gui, items[0]);
+    assert_eq!(field.text(&gui), "one two");
+    // Paste puts the clipboard's text in place of the selection, which undoing restored.
+    send(&mut gui, key(Modifiers::NONE, Key::ContextMenu));
+    let (_, items) = open_menu(&mut gui);
+    gui.clipboard().set_text("three");
+    click(&mut gui, items[4]);
+    assert_eq!(field.text(&gui), "three");
+    // The commands are the field's, deleted with it.
+    let commands = gui.context_menu(field).to_vec();
+    gui.delete(field);
+    assert!(commands.iter().all(|command| command.name(&gui).is_none()));
+}
+
+#[test]
+fn a_password_fields_menu_cant_copy() {
+    let mut gui = test_gui();
+    let field = TextField::password_builder("Password")
+        .text("secret")
+        .build(&mut gui, |_, _| {});
+    column_gui(&mut gui, &[field.into()]);
+    gui.set_focus(field);
+    send(&mut gui, key(Modifiers::COMMAND, Key::A));
+    send(&mut gui, key(Modifiers::NONE, Key::ContextMenu));
+    let enabled: Vec<bool> = items_enabled(&mut gui)
+        .into_iter()
+        .map(|(_, enabled)| enabled)
+        .collect();
+    assert_eq!(enabled, [false, false, false, false, true, true]);
+}
+
+#[test]
+fn widget_shortcuts_leave_window_shortcuts_to_the_window() {
+    let mut gui = test_gui();
+    // Each field has a Copy with Ctrl+C, as does the app, which would panic if they were all the window's.
+    let ([copy], log) = commands(&mut gui, ["Copy"]);
+    let copy_shortcut = Shortcut::new(Modifiers::COMMAND, Key::C);
+    let app_copy = Command::builder("Copy").shortcut(copy_shortcut).build(&mut gui, {
+        let log = log.clone();
+        move |_| log.borrow_mut().push("App Copy")
+    });
+    let first = TextField::builder("First").text("one").build(&mut gui, |_, _| {});
+    let second = TextField::builder("Second").build(&mut gui, |_, _| {});
+    let button = Button::command_builder(copy).build(&mut gui);
+    column_gui(&mut gui, &[first.into(), second.into(), button.into()]);
+    let field_copy = gui.context_menu(first)[3];
+    assert_eq!(field_copy.shortcut(&gui), Some(copy_shortcut));
+    // In a field, Ctrl+C copies its text.
+    gui.set_focus(first);
+    send(&mut gui, key(Modifiers::COMMAND, Key::A));
+    send(&mut gui, key(Modifiers::COMMAND, Key::C));
+    assert_eq!(gui.clipboard().text().as_deref(), Some("one"));
+    assert!(log.borrow().is_empty());
+    // Elsewhere it runs the app's command.
+    gui.set_focus(button);
+    send(&mut gui, key(Modifiers::COMMAND, Key::C));
+    assert_eq!(*log.borrow(), ["App Copy"]);
+    assert!(app_copy.is_enabled(&gui));
 }
