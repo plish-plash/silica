@@ -118,3 +118,35 @@ fn shortcuts_show_as_the_platform_writes_them() {
     assert_eq!(shortcut.to_string(), expected);
     assert_eq!(Shortcut::key(Key::Delete).to_string(), "Delete");
 }
+
+#[test]
+fn owned_commands_are_deleted_with_their_owner() {
+    let mut gui = test_gui();
+    let bubble = Gui::column().build(&mut gui);
+    let runs = Rc::new(Cell::new(0));
+    let command = {
+        let runs = runs.clone();
+        Command::builder("Reply")
+            .shortcut(SAVE)
+            .owner(bubble)
+            .build(&mut gui, move |_| runs.set(runs.get() + 1))
+    };
+    let button = Button::command_builder(command).parent(bubble).build(&mut gui);
+    let root = Gui::column().child(bubble).build(&mut gui);
+    gui.set_root(root);
+    gui.set_app_actions([command]);
+    gui.set_context_menu(root, [command]);
+    gui.layout();
+    send(&mut gui, key(Modifiers::COMMAND, Key::S));
+    assert_eq!(runs.get(), 1);
+
+    gui.delete(bubble);
+    assert_eq!(command.name(&gui), None);
+    assert!(gui.get_widget(button).is_none());
+    assert!(gui.app_actions().is_empty());
+    assert!(gui.context_menu(root).is_empty());
+    // Its shortcut is free again.
+    let (_, unhandled) = send(&mut gui, key(Modifiers::COMMAND, Key::S));
+    assert!(unhandled.is_some());
+    save_command(&mut gui);
+}

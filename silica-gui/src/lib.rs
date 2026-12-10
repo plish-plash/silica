@@ -501,6 +501,7 @@ impl Gui {
         self.parents.clear();
         self.children.clear();
         self.tables.clear();
+        self.forget_owned_commands();
         self.default_button = None;
         self.close_all_popups();
         self.dialogs.clear();

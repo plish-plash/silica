@@ -74,9 +74,10 @@ impl Gui {
         }
     }
     /// Drops the references `Gui` keeps to nodes that were deleted or are no longer shown: popups, the pointer
-    /// capture and the focus.
+    /// capture and the focus, and deletes the commands of deleted owners.
     pub(crate) fn forget_hidden_nodes(&mut self) {
         self.forget_deleted_popups();
+        self.forget_owned_commands();
         if self.captured.is_some_and(|node| !self.is_shown(node)) {
             self.captured = None;
         }

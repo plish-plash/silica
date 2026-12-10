@@ -14,7 +14,8 @@ new_key_type! {
 /// works anywhere in its window while it is enabled, whether or not a control shows it. Create one with
 /// [`Command::builder`]; its handle is a [`CommandId`].
 ///
-/// Commands belong to a [`Gui`], so each window has its own. They aren't deleted with the controls that show them.
+/// Commands belong to a [`Gui`], so each window has its own. They aren't deleted with the controls that show them,
+/// but stay until the `Gui` is dropped, unless a node owns them ([`CommandBuilder::owner`]).
 pub struct Command {
     name: String,
     icon: Option<IconRole>,
@@ -24,6 +25,8 @@ pub struct Command {
     on_run: EventFn<()>,
     /// The nodes enabled and disabled with the command. Deleted nodes stay until the next change prunes them.
     controls: Vec<NodeId>,
+    /// The node the command is deleted with, if any.
+    owner: Option<NodeId>,
 }
 
 impl Command {
@@ -36,6 +39,7 @@ impl Command {
             shortcut: None,
             role: None,
             enabled: true,
+            owner: None,
         }
     }
 }
@@ -48,6 +52,7 @@ pub struct CommandBuilder {
     shortcut: Option<Shortcut>,
     role: Option<CommandRole>,
     enabled: bool,
+    owner: Option<NodeId>,
 }
 
 impl CommandBuilder {
@@ -69,6 +74,16 @@ impl CommandBuilder {
     /// The default button, which Enter triggers, isn't a role: see [`Gui::set_default_button`].
     pub fn role(mut self, role: CommandRole) -> Self {
         self.role = Some(role);
+        self
+    }
+    /// Makes `owner` own the command, which is deleted from the `Gui` when the node is, for commands that come and go
+    /// with part of the GUI, such as the actions of a notification. The default is none: the command stays until the
+    /// `Gui` is dropped.
+    ///
+    /// Once deleted, the command is taken out of the app action bar and every context menu, and its id is stale: its
+    /// getters return `None` or `false`, and its controls elsewhere do nothing (they belong inside `owner`).
+    pub fn owner(mut self, owner: impl Into<NodeId>) -> Self {
+        self.owner = Some(owner.into());
         self
     }
     /// Sets whether the command starts enabled. The default is `true`.
@@ -104,6 +119,7 @@ impl CommandBuilder {
             enabled: self.enabled,
             on_run: EventFn::new(move |context, ()| on_run(context)),
             controls: Vec::new(),
+            owner: self.owner,
         })
     }
 }
@@ -160,6 +176,22 @@ impl CommandId {
 }
 
 impl Gui {
+    /// Deletes the commands whose owner was deleted, and takes them out of the app action bar and the context menus.
+    pub(crate) fn forget_owned_commands(&mut self) {
+        let before = self.commands.len();
+        let nodes = &self.nodes;
+        self.commands
+            .retain(|_, command| command.owner.is_none_or(|owner| nodes.contains_key(owner)));
+        if self.commands.len() == before {
+            return;
+        }
+        let commands = &self.commands;
+        self.app_actions.retain(|command| commands.contains_key(*command));
+        for menu in self.tables.context_menus.values_mut() {
+            menu.retain(|command| commands.contains_key(*command));
+        }
+        self.tables.context_menus.retain(|_, menu| !menu.is_empty());
+    }
     /// The handler of `command`, if it is in the GUI and enabled.
     pub(crate) fn command_handler(&self, command: CommandId) -> Option<EventFn<()>> {
         self.commands
