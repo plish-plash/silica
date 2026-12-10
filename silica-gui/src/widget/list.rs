@@ -35,7 +35,9 @@ type DragItems<T> = (CommandId, Rc<dyn Fn(&[&T]) -> DragData>);
 /// while something is selected.
 ///
 /// Home and End go to the first and last item, Page Up and Page Down by the height of the list, and Enter or a
-/// double-click activates the current item (see [`on_activated`](ListViewBuilder::on_activated)). The list is one stop
+/// double-click activates the current item (see [`on_activated`](ListViewBuilder::on_activated)), or a single click
+/// for lists whose items act at once, such as a sidebar of places
+/// ([`activate_on_click`](ListViewBuilder::activate_on_click)). The list is one stop
 /// for Tab, and the focus indicator goes around it. Assistive technology sees a list box whose options are named by the
 /// labels in the rows.
 ///
@@ -78,6 +80,8 @@ struct ListState {
     focused: bool,
     /// Whether the selected items can be dragged out.
     draggable: bool,
+    /// Whether a single click activates an item, rather than a double-click.
+    activate_on_click: bool,
 }
 
 /// Something a row or the content tells the list view, which raises the app's events.
@@ -266,6 +270,7 @@ fn make_row<T>(
                 hovered: false,
                 press: None,
                 select_on_release: false,
+                activate_on_release: false,
             },
         )
 }
@@ -630,6 +635,9 @@ struct ListRow {
     /// Whether releasing the button selects the row alone: it was pressed in a selection of several items, which a
     /// drag would carry, so the selection stays as it is until the button is released without a drag.
     select_on_release: bool,
+    /// Whether releasing the button over the row activates it: the list activates items on a single click, and the
+    /// row was clicked without modifiers or a drag.
+    activate_on_release: bool,
 }
 
 impl Widget for ListRow {
@@ -662,8 +670,10 @@ impl Widget for ListRow {
                 // A drag carries the selection, so it starts from a selected row: not one Ctrl+click deselected.
                 let selected = state.selected.get(self.index).copied().unwrap_or(false);
                 self.press = (state.draggable && selected).then_some(input.pointer);
+                let activate_on_click = state.activate_on_click;
                 drop(state);
-                if clicks >= 2 {
+                self.activate_on_release = activate_on_click && clicks == 1 && input.modifiers == Modifiers::NONE;
+                if clicks >= 2 && !activate_on_click {
                     context.queue(&self.notify, Notify::Activate(self.index));
                 }
                 context.queue(&self.notify, Notify::Focus);
@@ -695,6 +705,7 @@ impl Widget for ListRow {
                 {
                     self.press = None;
                     self.select_on_release = false;
+                    self.activate_on_release = false;
                     context.queue(&self.notify, Notify::Drag);
                 }
                 InputAction::Block
@@ -706,6 +717,9 @@ impl Widget for ListRow {
                 if std::mem::take(&mut self.select_on_release) && self.state.borrow_mut().select_only(self.index) {
                     context.queue(&self.notify, Notify::Selection);
                     context.request_redraw();
+                }
+                if std::mem::take(&mut self.activate_on_release) && input.pointer_over(rect) {
+                    context.queue(&self.notify, Notify::Activate(self.index));
                 }
                 InputAction::Block
             }
@@ -868,6 +882,7 @@ pub struct ListViewBuilder<T, M> {
     layout: ListLayout,
     selected: Vec<usize>,
     on_activated: Option<EventFn<usize, ListView<T, M>>>,
+    activate_on_click: bool,
 }
 
 impl<T: 'static, M: 'static> ListViewBuilder<T, M> {
@@ -880,6 +895,7 @@ impl<T: 'static, M: 'static> ListViewBuilder<T, M> {
             layout: ListLayout::Rows,
             selected: Vec::new(),
             on_activated: None,
+            activate_on_click: false,
         }
     }
     /// Sets the items the list starts with. The default is none.
@@ -893,12 +909,20 @@ impl<T: 'static, M: 'static> ListViewBuilder<T, M> {
         self
     }
     /// Calls `on_activated` with the index of the item the user activates, with a double-click or Enter, such as
-    /// opening a file.
+    /// opening a file (or a single click, with [`activate_on_click`](Self::activate_on_click)).
     pub fn on_activated<F>(mut self, on_activated: F) -> Self
     where
         F: Fn(EventContext<ListView<T, M>>, usize) + 'static,
     {
         self.on_activated = Some(EventFn::new(on_activated));
+        self
+    }
+    /// Makes a single click activate an item, rather than a double-click, for lists whose items act at once, such as a
+    /// sidebar of places or a launcher's results. The click selects the item too, and activates it when the button is
+    /// released over it, unless the pointer dragged it or a modifier was held (Ctrl+click and Shift+click still only
+    /// select). Enter activates the current item either way. The default is `false`.
+    pub fn activate_on_click(mut self, activate_on_click: bool) -> Self {
+        self.activate_on_click = activate_on_click;
         self
     }
     /// Creates the list, raising each change of selection with `on_selection`.
@@ -916,6 +940,7 @@ impl<T: 'static, M: 'static> ListViewBuilder<T, M> {
             layout,
             selected,
             on_activated,
+            activate_on_click,
         } = self;
         let mut node = node;
         // A drop target goes around the panel the rows scroll in, where the focus indicator goes, rather than the
@@ -931,6 +956,7 @@ impl<T: 'static, M: 'static> ListViewBuilder<T, M> {
             rows: Vec::new(),
             focused: false,
             draggable: false,
+            activate_on_click,
         }));
         let placeholder = EventFn::new(|_, _| {});
         let content: NodeId = NodeBuilder::new()

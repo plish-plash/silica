@@ -86,6 +86,42 @@ fn single_selection_follows_clicks_and_keys() {
 }
 
 #[test]
+fn activate_on_click() {
+    let mut gui = test_gui();
+    let activated = Rc::new(RefCell::new(Vec::new()));
+    let list = {
+        let activated = activated.clone();
+        ListView::builder("Places", label_row)
+            .items(names(5))
+            .activate_on_click(true)
+            .on_activated(move |_, index| activated.borrow_mut().push(index))
+            .build(&mut gui, |_, _| {})
+    };
+    show(&mut gui, list, 200, 300);
+    // A click selects and activates the item.
+    let target = row(&gui, list, 2);
+    click(&mut gui, target);
+    assert_eq!(list.selected_index(&gui), Some(2));
+    assert_eq!(*activated.borrow(), [2]);
+    // A double-click activates it once.
+    let target = row(&gui, list, 1);
+    click(&mut gui, target);
+    click(&mut gui, target);
+    assert_eq!(*activated.borrow(), [2, 1]);
+    // Releasing elsewhere, or clicking with a modifier, only selects.
+    let center = gui.get_area(row(&gui, list, 3)).unwrap().content_rect.center();
+    send(&mut gui, InputEvent::MouseMotion(center));
+    send(&mut gui, press());
+    send(&mut gui, InputEvent::MouseMotion(PhysicalPoint::new(500, 500)));
+    send(&mut gui, release());
+    hold(&mut gui, Modifiers::SHIFT);
+    let target = row(&gui, list, 4);
+    click(&mut gui, target);
+    assert_eq!(list.selected_index(&gui), Some(4));
+    assert_eq!(*activated.borrow(), [2, 1]);
+}
+
+#[test]
 fn multiple_selection_with_modifiers() {
     let mut gui = test_gui();
     let selections = Rc::new(RefCell::new(Vec::new()));
