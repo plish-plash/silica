@@ -233,12 +233,17 @@ macro_rules! built_in_icons {
         [$((concat!("icons/", $name, ".svg"), include_bytes!(concat!("../themes/icons/", $name, ".svg")) as &[u8])),*]
     };
 }
-const BUILT_IN_ICONS: [(&str, &[u8]); 15] = built_in_icons![
+const BUILT_IN_ICONS: [(&str, &[u8]); 20] = built_in_icons![
     "document-open",
     "document-save",
     "edit-clear",
+    "edit-copy",
+    "edit-cut",
     "edit-delete",
     "edit-find",
+    "edit-paste",
+    "edit-redo",
+    "edit-undo",
     "go-next",
     "go-previous",
     "go-up",

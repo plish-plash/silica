@@ -109,6 +109,7 @@ fn build_gui(gui: &mut Gui) -> NodeId {
     // the same with the pointer, and Copy is how to do it from the keyboard: a list's items can be dragged only with
     // such a command.
     let copy = Command::builder("Copy")
+        .icon(IconRole::EDIT_COPY)
         .shortcut(Shortcut::new(Modifiers::COMMAND, Key::C))
         .build(gui, move |mut context| {
             let gui = context.gui();

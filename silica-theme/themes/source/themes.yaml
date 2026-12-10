@@ -305,6 +305,11 @@ themes:
       icons: &icons
         list-add: icons/list-add.svg
         list-remove: icons/list-remove.svg
+        edit-cut: icons/edit-cut.svg
+        edit-copy: icons/edit-copy.svg
+        edit-paste: icons/edit-paste.svg
+        edit-undo: icons/edit-undo.svg
+        edit-redo: icons/edit-redo.svg
         edit-delete: icons/edit-delete.svg
         edit-find: icons/edit-find.svg
         edit-clear: icons/edit-clear.svg

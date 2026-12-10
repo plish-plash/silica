@@ -1,0 +1,5 @@
+<svg width="16" height="16" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg">
+  <!-- The edit-undo icon: an arrow turning back to the left. Strokes 1.5 units wide on a 16-unit canvas, in the
+       foreground color. -->
+  <path d="M5.5,3.5 L2.75,6.25 L5.5,9 M2.75,6.25 H9.5 A3.5,3.5 0 0 1 9.5,13.25 H6" fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

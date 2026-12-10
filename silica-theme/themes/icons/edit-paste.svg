@@ -1,0 +1,5 @@
+<svg width="16" height="16" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg">
+  <!-- The edit-paste icon: a clipboard: a board with a clip at its top. Strokes 1.5 units wide on a 16-unit canvas, in the
+       foreground color. -->
+  <path d="M5.5,3.5 H3 V13.5 H13 V3.5 H10.5 M6,2.25 H10 V4.75 H6 Z" fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

@@ -161,6 +161,7 @@ impl Demo {
         // Copy puts the selected files' paths on the clipboard as text. Dragging the files out of the list, to a file
         // manager or another window, does the same with the pointer, and Copy is its keyboard alternative.
         let copy = Command::builder("Copy")
+            .icon(IconRole::EDIT_COPY)
             .shortcut(Shortcut::new(Modifiers::COMMAND, Key::C))
             .build(gui, move |mut context| {
                 let gui = context.gui();

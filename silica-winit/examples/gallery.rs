@@ -47,9 +47,10 @@ fn build_gui(gui: &mut Gui) -> NodeId {
         })
     };
     let save = command(gui, "Save", Some(Shortcut::new(Modifiers::COMMAND, Key::S)));
-    // Save As asks where to save in the platform's file dialog.
+    // Save As asks where to save in the platform's file dialog. Its icon isn't built in, so without an icon theme that
+    // has it, it falls back to Save's.
     let save_as = Command::builder("Save As")
-        .icon(IconRole::DOCUMENT_SAVE)
+        .icon(IconRole::DOCUMENT_SAVE_AS)
         .shortcut(Shortcut::new(Modifiers::COMMAND.with(Modifiers::SHIFT), Key::S))
         .build(gui, move |mut context| {
             FileDialog::save_builder("Save As")

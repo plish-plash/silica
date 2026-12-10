@@ -69,14 +69,35 @@ role_type! {
 /// Names follow the freedesktop icon naming specification (`document-open`, `edit-delete`), so that the same names find
 /// icons in a Linux icon theme. A role that isn't defined falls back to the role named without its last dash-separated
 /// part, as the specification says: `edit-clear-all`, then `edit-clear`, then `edit` ([`fallbacks`](Self::fallbacks)).
+///
+/// # Icons that aren't built in
+///
+/// Every theme defines the roles in [`BUILT_IN`](Self::BUILT_IN): the icons silica uses, and the most common
+/// actions' icons. The other constants are common names from the specification, which a Linux icon theme has, given to
+/// the GUI by the host's icon provider (as `silica-wayland` does), but which the built-in themes don't. Where neither
+/// the provider nor the theme (with the app's [`Extension`](crate::Extension)s) has one, or a name it falls back to,
+/// the icon draws nothing. So an app that uses one either shows it beside a label, or adds the icon to its theme with
+/// an extension, so that it shows on every platform and when embedded.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct IconRole(&'static str);
 
 impl IconRole {
+    // Built in: every theme defines these.
+
     /// Adds an item to a list.
     pub const LIST_ADD: IconRole = IconRole("list-add");
     /// Removes an item from a list.
     pub const LIST_REMOVE: IconRole = IconRole("list-remove");
+    /// Cuts the selection to the clipboard.
+    pub const EDIT_CUT: IconRole = IconRole("edit-cut");
+    /// Copies the selection to the clipboard.
+    pub const EDIT_COPY: IconRole = IconRole("edit-copy");
+    /// Pastes from the clipboard.
+    pub const EDIT_PASTE: IconRole = IconRole("edit-paste");
+    /// Undoes the last change.
+    pub const EDIT_UNDO: IconRole = IconRole("edit-undo");
+    /// Redoes the last change undone.
+    pub const EDIT_REDO: IconRole = IconRole("edit-redo");
     /// Deletes something.
     pub const EDIT_DELETE: IconRole = IconRole("edit-delete");
     /// Searches.
@@ -103,10 +124,211 @@ impl IconRole {
     pub const WINDOW_MAXIMIZE: IconRole = IconRole("window-maximize");
     /// Returns a maximized window to its size before, on the title bar silica draws when the desktop doesn't.
     pub const WINDOW_RESTORE: IconRole = IconRole("window-restore");
+
+    // Common freedesktop names that themes needn't define: see the type's docs.
+
+    /// Creates a new document.
+    ///
+    /// Not built in: see [Icons that aren't built in](Self#icons-that-arent-built-in).
+    pub const DOCUMENT_NEW: IconRole = IconRole("document-new");
+    /// Saves a document under another name. Falls back to [`DOCUMENT_SAVE`](Self::DOCUMENT_SAVE).
+    ///
+    /// Not built in: see [Icons that aren't built in](Self#icons-that-arent-built-in).
+    pub const DOCUMENT_SAVE_AS: IconRole = IconRole("document-save-as");
+    /// Prints a document.
+    ///
+    /// Not built in: see [Icons that aren't built in](Self#icons-that-arent-built-in).
+    pub const DOCUMENT_PRINT: IconRole = IconRole("document-print");
+    /// Shows a document's properties.
+    ///
+    /// Not built in: see [Icons that aren't built in](Self#icons-that-arent-built-in).
+    pub const DOCUMENT_PROPERTIES: IconRole = IconRole("document-properties");
+    /// Goes back to the saved document, losing the changes since.
+    ///
+    /// Not built in: see [Icons that aren't built in](Self#icons-that-arent-built-in).
+    pub const DOCUMENT_REVERT: IconRole = IconRole("document-revert");
+    /// Creates a new folder.
+    ///
+    /// Not built in: see [Icons that aren't built in](Self#icons-that-arent-built-in).
+    pub const FOLDER_NEW: IconRole = IconRole("folder-new");
+    /// Selects everything.
+    ///
+    /// Not built in: see [Icons that aren't built in](Self#icons-that-arent-built-in).
+    pub const EDIT_SELECT_ALL: IconRole = IconRole("edit-select-all");
+    /// Finds and replaces text. Falls back to [`EDIT_FIND`](Self::EDIT_FIND).
+    ///
+    /// Not built in: see [Icons that aren't built in](Self#icons-that-arent-built-in).
+    pub const EDIT_FIND_REPLACE: IconRole = IconRole("edit-find-replace");
+    /// Goes down, or to the item below.
+    ///
+    /// Not built in: see [Icons that aren't built in](Self#icons-that-arent-built-in).
+    pub const GO_DOWN: IconRole = IconRole("go-down");
+    /// Goes to the start, such as the home folder.
+    ///
+    /// Not built in: see [Icons that aren't built in](Self#icons-that-arent-built-in).
+    pub const GO_HOME: IconRole = IconRole("go-home");
+    /// Goes to the first item.
+    ///
+    /// Not built in: see [Icons that aren't built in](Self#icons-that-arent-built-in).
+    pub const GO_FIRST: IconRole = IconRole("go-first");
+    /// Goes to the last item.
+    ///
+    /// Not built in: see [Icons that aren't built in](Self#icons-that-arent-built-in).
+    pub const GO_LAST: IconRole = IconRole("go-last");
+    /// Goes to the top.
+    ///
+    /// Not built in: see [Icons that aren't built in](Self#icons-that-arent-built-in).
+    pub const GO_TOP: IconRole = IconRole("go-top");
+    /// Goes to the bottom.
+    ///
+    /// Not built in: see [Icons that aren't built in](Self#icons-that-arent-built-in).
+    pub const GO_BOTTOM: IconRole = IconRole("go-bottom");
+    /// Goes to a place given by the user, such as a line number.
+    ///
+    /// Not built in: see [Icons that aren't built in](Self#icons-that-arent-built-in).
+    pub const GO_JUMP: IconRole = IconRole("go-jump");
+    /// Shows something full screen.
+    ///
+    /// Not built in: see [Icons that aren't built in](Self#icons-that-arent-built-in).
+    pub const VIEW_FULLSCREEN: IconRole = IconRole("view-fullscreen");
+    /// Leaves full screen.
+    ///
+    /// Not built in: see [Icons that aren't built in](Self#icons-that-arent-built-in).
+    pub const VIEW_RESTORE: IconRole = IconRole("view-restore");
+    /// Sorts in ascending order.
+    ///
+    /// Not built in: see [Icons that aren't built in](Self#icons-that-arent-built-in).
+    pub const VIEW_SORT_ASCENDING: IconRole = IconRole("view-sort-ascending");
+    /// Sorts in descending order.
+    ///
+    /// Not built in: see [Icons that aren't built in](Self#icons-that-arent-built-in).
+    pub const VIEW_SORT_DESCENDING: IconRole = IconRole("view-sort-descending");
+    /// Shows something larger.
+    ///
+    /// Not built in: see [Icons that aren't built in](Self#icons-that-arent-built-in).
+    pub const ZOOM_IN: IconRole = IconRole("zoom-in");
+    /// Shows something smaller.
+    ///
+    /// Not built in: see [Icons that aren't built in](Self#icons-that-arent-built-in).
+    pub const ZOOM_OUT: IconRole = IconRole("zoom-out");
+    /// Shows something at its own size.
+    ///
+    /// Not built in: see [Icons that aren't built in](Self#icons-that-arent-built-in).
+    pub const ZOOM_ORIGINAL: IconRole = IconRole("zoom-original");
+    /// Shows something as large as fits.
+    ///
+    /// Not built in: see [Icons that aren't built in](Self#icons-that-arent-built-in).
+    pub const ZOOM_FIT_BEST: IconRole = IconRole("zoom-fit-best");
+    /// Makes text bold.
+    ///
+    /// Not built in: see [Icons that aren't built in](Self#icons-that-arent-built-in).
+    pub const FORMAT_TEXT_BOLD: IconRole = IconRole("format-text-bold");
+    /// Makes text italic.
+    ///
+    /// Not built in: see [Icons that aren't built in](Self#icons-that-arent-built-in).
+    pub const FORMAT_TEXT_ITALIC: IconRole = IconRole("format-text-italic");
+    /// Underlines text.
+    ///
+    /// Not built in: see [Icons that aren't built in](Self#icons-that-arent-built-in).
+    pub const FORMAT_TEXT_UNDERLINE: IconRole = IconRole("format-text-underline");
+    /// Aligns text to the left.
+    ///
+    /// Not built in: see [Icons that aren't built in](Self#icons-that-arent-built-in).
+    pub const FORMAT_JUSTIFY_LEFT: IconRole = IconRole("format-justify-left");
+    /// Centers text.
+    ///
+    /// Not built in: see [Icons that aren't built in](Self#icons-that-arent-built-in).
+    pub const FORMAT_JUSTIFY_CENTER: IconRole = IconRole("format-justify-center");
+    /// Aligns text to the right.
+    ///
+    /// Not built in: see [Icons that aren't built in](Self#icons-that-arent-built-in).
+    pub const FORMAT_JUSTIFY_RIGHT: IconRole = IconRole("format-justify-right");
+    /// Inserts an image.
+    ///
+    /// Not built in: see [Icons that aren't built in](Self#icons-that-arent-built-in).
+    pub const INSERT_IMAGE: IconRole = IconRole("insert-image");
+    /// Inserts a link.
+    ///
+    /// Not built in: see [Icons that aren't built in](Self#icons-that-arent-built-in).
+    pub const INSERT_LINK: IconRole = IconRole("insert-link");
+    /// Rotates something a quarter turn counterclockwise.
+    ///
+    /// Not built in: see [Icons that aren't built in](Self#icons-that-arent-built-in).
+    pub const OBJECT_ROTATE_LEFT: IconRole = IconRole("object-rotate-left");
+    /// Rotates something a quarter turn clockwise.
+    ///
+    /// Not built in: see [Icons that aren't built in](Self#icons-that-arent-built-in).
+    pub const OBJECT_ROTATE_RIGHT: IconRole = IconRole("object-rotate-right");
+    /// Flips something left to right.
+    ///
+    /// Not built in: see [Icons that aren't built in](Self#icons-that-arent-built-in).
+    pub const OBJECT_FLIP_HORIZONTAL: IconRole = IconRole("object-flip-horizontal");
+    /// Flips something upside down.
+    ///
+    /// Not built in: see [Icons that aren't built in](Self#icons-that-arent-built-in).
+    pub const OBJECT_FLIP_VERTICAL: IconRole = IconRole("object-flip-vertical");
+    /// Starts playing, or starts something that runs, such as a timer.
+    ///
+    /// Not built in: see [Icons that aren't built in](Self#icons-that-arent-built-in).
+    pub const MEDIA_PLAYBACK_START: IconRole = IconRole("media-playback-start");
+    /// Pauses what is playing or running.
+    ///
+    /// Not built in: see [Icons that aren't built in](Self#icons-that-arent-built-in).
+    pub const MEDIA_PLAYBACK_PAUSE: IconRole = IconRole("media-playback-pause");
+    /// Stops what is playing or running.
+    ///
+    /// Not built in: see [Icons that aren't built in](Self#icons-that-arent-built-in).
+    pub const MEDIA_PLAYBACK_STOP: IconRole = IconRole("media-playback-stop");
+    /// Skips to the previous track or chapter.
+    ///
+    /// Not built in: see [Icons that aren't built in](Self#icons-that-arent-built-in).
+    pub const MEDIA_SKIP_BACKWARD: IconRole = IconRole("media-skip-backward");
+    /// Skips to the next track or chapter.
+    ///
+    /// Not built in: see [Icons that aren't built in](Self#icons-that-arent-built-in).
+    pub const MEDIA_SKIP_FORWARD: IconRole = IconRole("media-skip-forward");
+    /// Starts recording.
+    ///
+    /// Not built in: see [Icons that aren't built in](Self#icons-that-arent-built-in).
+    pub const MEDIA_RECORD: IconRole = IconRole("media-record");
+    /// Sends a message.
+    ///
+    /// Not built in: see [Icons that aren't built in](Self#icons-that-arent-built-in).
+    pub const MAIL_SEND: IconRole = IconRole("mail-send");
+    /// Stops something in progress, such as loading.
+    ///
+    /// Not built in: see [Icons that aren't built in](Self#icons-that-arent-built-in).
+    pub const PROCESS_STOP: IconRole = IconRole("process-stop");
+    /// Searches everywhere, rather than in what is shown.
+    ///
+    /// Not built in: see [Icons that aren't built in](Self#icons-that-arent-built-in).
+    pub const SYSTEM_SEARCH: IconRole = IconRole("system-search");
+    /// Shows information about the app.
+    ///
+    /// Not built in: see [Icons that aren't built in](Self#icons-that-arent-built-in).
+    pub const HELP_ABOUT: IconRole = IconRole("help-about");
+    /// Shows the app's help.
+    ///
+    /// Not built in: see [Icons that aren't built in](Self#icons-that-arent-built-in).
+    pub const HELP_CONTENTS: IconRole = IconRole("help-contents");
+    /// Quits the app.
+    ///
+    /// Not built in: see [Icons that aren't built in](Self#icons-that-arent-built-in).
+    pub const APPLICATION_EXIT: IconRole = IconRole("application-exit");
+    /// Opens a new window.
+    ///
+    /// Not built in: see [Icons that aren't built in](Self#icons-that-arent-built-in).
+    pub const WINDOW_NEW: IconRole = IconRole("window-new");
+
     /// The icon roles every theme must define.
     pub const BUILT_IN: &[IconRole] = &[
         Self::LIST_ADD,
         Self::LIST_REMOVE,
+        Self::EDIT_CUT,
+        Self::EDIT_COPY,
+        Self::EDIT_PASTE,
+        Self::EDIT_UNDO,
+        Self::EDIT_REDO,
         Self::EDIT_DELETE,
         Self::EDIT_FIND,
         Self::EDIT_CLEAR,

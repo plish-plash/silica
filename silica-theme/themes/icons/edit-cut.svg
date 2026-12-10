@@ -1,0 +1,5 @@
+<svg width="16" height="16" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg">
+  <!-- The edit-cut icon: scissors: two blades crossing above two handles. Strokes 1.5 units wide on a 16-unit canvas, in the
+       foreground color. -->
+  <path d="M5.75,9.75 L11,2.75 M10.25,9.75 L5,2.75 M6.5,11.5 A2,2 0 1 1 2.5,11.5 A2,2 0 1 1 6.5,11.5 Z M13.5,11.5 A2,2 0 1 1 9.5,11.5 A2,2 0 1 1 13.5,11.5 Z" fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
