@@ -1236,17 +1236,33 @@ impl<A: App> Wayland<A> {
         }
     }
     /// Makes `window` belong to another program's window, by the `handle` that program exported (`xdg-foreign`), as a
-    /// dialog belongs to its parent. Returns whether it could: `false` if the window is closed or isn't an ordinary
-    /// window, or the compositor doesn't support the protocol.
-    pub fn set_foreign_parent(&mut self, window: WindowId, handle: &str) -> bool {
+    /// dialog belongs to its parent, and block it if `modal` (`xdg-dialog-v1`, where the compositor supports it), as
+    /// a portal's dialog blocks the app that opened it. Returns whether it could: `false` if the window is closed or
+    /// isn't an ordinary window, or the compositor doesn't support `xdg-foreign`.
+    pub fn set_foreign_parent(&mut self, window: WindowId, handle: &str, modal: bool) -> bool {
         let importer = self.protocols.importer.clone();
+        let dialog_manager = self.protocols.dialog.clone();
         let qh = self.qh.clone();
         match (self.window_mut(window), importer) {
-            (Some(open), Some(importer)) if matches!(open.role, Role::Toplevel(_)) => {
+            (Some(open), Some(importer)) => {
+                let Role::Toplevel(toplevel) = &open.role else {
+                    return false;
+                };
                 let imported = importer.import_toplevel(handle.to_string(), &qh, NoEvents);
                 imported.set_parent_of(open.wl_surface());
                 if let Some(old) = open.imported.replace(imported) {
                     old.destroy();
+                }
+                if modal && open.dialog.is_none() {
+                    open.dialog =
+                        dialog_manager.map(|manager| manager.get_xdg_dialog(toplevel.xdg_toplevel(), &qh, NoEvents));
+                }
+                if let Some(dialog) = &open.dialog {
+                    if modal {
+                        dialog.set_modal();
+                    } else {
+                        dialog.unset_modal();
+                    }
                 }
                 true
             }
