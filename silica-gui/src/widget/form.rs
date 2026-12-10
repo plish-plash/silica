@@ -2,12 +2,12 @@ use crate::*;
 
 /// A control whose name is on its own node, so a [`Form`] can show the name as the control's label.
 ///
-/// Implemented by the controls whose builders take a name: [`TextField`], [`SpinBox`], [`Slider`], [`DropdownButton`],
-/// [`SegmentedControl`] and [`ProgressBar`]. Implement it for a custom widget whose builder names its node with
-/// [`NodeBuilder::name`].
+/// Implemented by the controls whose builders take a name: [`TextField`] (password fields too), [`SpinBox`],
+/// [`Slider`], [`DropdownButton`], [`SegmentedControl`] and [`ProgressBar`]. Implement it for a custom widget whose
+/// builder names its node with [`NodeBuilder::name`].
 pub trait Named: Widget {}
 
-impl Named for TextField {}
+impl<K: TextKind> Named for TextField<K> {}
 impl Named for SpinBox {}
 impl Named for Slider {}
 impl<T: Clone + 'static> Named for DropdownButton<T> {}

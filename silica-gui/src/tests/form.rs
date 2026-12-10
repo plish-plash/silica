@@ -61,12 +61,15 @@ fn clicking_a_label_focuses_its_control() {
     let mut gui = test_gui();
     let field = TextField::builder("Display name").build(&mut gui, |_, _| {});
     let spin = SpinBox::builder("Copies", 1.0..=10.0).build(&mut gui, |_, _| {});
-    let form = Form::builder().row(field).row(spin).build(&mut gui);
+    let password = TextField::password_builder("Password").build(&mut gui, |_, _| {});
+    let form = Form::builder().row(field).row(spin).row(password).build(&mut gui);
     column_gui(&mut gui, &[form.into()]);
     let cells = gui.children(form).to_vec();
 
     click(&mut gui, cells[0]);
     assert_eq!(gui.focused(), Some(field.into()));
+    click(&mut gui, cells[4]);
+    assert_eq!(gui.focused(), Some(password.into()));
     // A spin box isn't focusable itself: its text field takes the focus.
     click(&mut gui, cells[2]);
     let focused = gui.focused().unwrap();
