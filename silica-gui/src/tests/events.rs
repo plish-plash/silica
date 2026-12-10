@@ -233,7 +233,9 @@ fn app_state_is_passed_to_handlers() {
     let mut executor = EventExecutor::new();
     let save = EventFn::<()>::new(|mut context, ()| {
         *context.app::<u32>() += 1;
-        let gui = context.gui();
+        // Both at once.
+        let (gui, saves) = context.gui_and_app::<u32>();
+        assert!(*saves > 0);
         gui.request_layout(gui.root());
     });
     executor.queue(&save, ());

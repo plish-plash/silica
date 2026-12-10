@@ -33,13 +33,16 @@ impl<W> EventContext<'_, W> {
     ///
     /// Panics if the host passed app state of another type, with a message naming both types.
     pub fn app<A: 'static>(&mut self) -> &mut A {
-        let type_name = self.app_type;
-        self.app.downcast_mut().unwrap_or_else(|| {
-            panic!(
-                "an event handler asked for app state of type `{}`, but the host passed `{type_name}`",
-                std::any::type_name::<A>()
-            )
-        })
+        downcast_app(self.app, self.app_type)
+    }
+    /// The GUI and the application state at once, for handlers that read one while changing the other, such as
+    /// reading a list's selection into the app state.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the host passed app state of another type, as [`app`](Self::app) does.
+    pub fn gui_and_app<A: 'static>(&mut self) -> (&mut Gui, &mut A) {
+        (self.gui, downcast_app(self.app, self.app_type))
     }
     /// The event queue, for raising further events. They run before [`EventExecutor::execute`] returns.
     pub fn executor(&mut self) -> &mut EventExecutor {
@@ -52,6 +55,16 @@ impl<W: Widget> EventContext<'_, W> {
     pub fn widget(&self) -> WidgetId<W> {
         WidgetId(self.source, PhantomData)
     }
+}
+
+/// `app` as an `A`, panicking with both types' names if it is another type, `type_name`.
+fn downcast_app<'a, A: 'static>(app: &'a mut dyn Any, type_name: &str) -> &'a mut A {
+    app.downcast_mut().unwrap_or_else(|| {
+        panic!(
+            "an event handler asked for app state of type `{}`, but the host passed `{type_name}`",
+            std::any::type_name::<A>()
+        )
+    })
 }
 
 /// The app state passed to [`EventExecutor::execute`], with its type's name for error messages.
