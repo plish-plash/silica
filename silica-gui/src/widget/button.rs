@@ -702,6 +702,14 @@ impl Button {
         builder.joined = joined;
         builder
     }
+    /// A builder for an icon-only segment named `name`, showing `icon`, joined to its neighbors on the `joined` sides,
+    /// for a segmented control.
+    pub(crate) fn icon_segment_builder(name: &str, icon: IconRole, joined: Sides) -> ButtonBuilder<Segment> {
+        let mut builder = ButtonBuilder::new(ButtonKind::Segment, None, Some(name));
+        builder.joined = joined;
+        builder.icon = Some(icon);
+        builder
+    }
     /// A builder for a spin box's up button (`up`) or down button, with a small arrow, growing to share the height of
     /// the spin box.
     pub(crate) fn stepper_builder(gui: &mut Gui, up: bool) -> ButtonBuilder<Stepper> {

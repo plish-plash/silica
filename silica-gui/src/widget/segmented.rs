@@ -2,8 +2,8 @@ use std::marker::PhantomData;
 
 use crate::*;
 
-/// A row or column of joined buttons, its segments, each an option with a text label. A selected segment has the
-/// selection color.
+/// A row or column of joined buttons, its segments, each an option with a text label, or with an icon alone
+/// ([`SegmentedControl::icon_builder`]). A selected segment has the selection color.
 ///
 /// - **Single selection** ([`SegmentedControl::builder`]) is a choice of one option from a few, like radio buttons: one
 ///   segment is always selected, and selecting another calls the handler with its option. From the keyboard, the
@@ -11,6 +11,12 @@ use crate::*;
 /// - **Multiple selection** ([`SegmentedControl::multiple_builder`]) is a few related on/off settings shown together,
 ///   such as bold, italic and underline: each segment is selected or not on its own, and activating one calls the
 ///   handler with its option and new state. Each segment is a stop for Tab.
+///
+/// Segments are as wide as their labels, at least [`MetricRole::BUTTON_MIN_WIDTH`]. A [narrow](SegmentedControlBuilder::narrow)
+/// control's segments are at least an icon button's square, [`MetricRole::CONTROL_HEIGHT`] on each side, for short
+/// labels such as the numbers of a desktop's workspaces. An icon-only control's segments are that square, each with its
+/// icon in the middle, named by its option's name for assistive technology and in its tooltip, for options whose
+/// icons are well known, such as bold, italic and underline.
 ///
 /// For a single on/off setting, use a check box ([`Button::checkbox_builder`]), and for a choice from many options, a
 /// [`DropdownButton`]. A single-selection control is built and used like a dropdown, so switching between the two
@@ -46,6 +52,19 @@ impl<T: Clone + 'static> SegmentedControl<T, SingleSelection> {
     {
         SegmentedControlBuilder::new(name, options, vec![0])
     }
+    /// A builder for a segmented control named `name` with `options`, each an option, the name of its segment and the
+    /// icon the segment shows alone, where one segment is selected at a time, as with [`builder`](Self::builder).
+    ///
+    /// A segment's name is what assistive technology reads for it, and its tooltip, since its icon is all it shows.
+    pub fn icon_builder<S>(
+        name: &str,
+        options: impl IntoIterator<Item = (T, S, IconRole)>,
+    ) -> SegmentedControlBuilder<T, SingleSelection>
+    where
+        S: Into<String>,
+    {
+        SegmentedControlBuilder::new_with_icons(name, options, vec![0])
+    }
 }
 impl<T: Clone + 'static> SegmentedControl<T, MultipleSelection> {
     /// A builder for a segmented control named `name` with `options`, each an option and the label of its segment,
@@ -61,6 +80,20 @@ impl<T: Clone + 'static> SegmentedControl<T, MultipleSelection> {
         S: Into<String>,
     {
         SegmentedControlBuilder::new(name, options, Vec::new())
+    }
+    /// A builder for a segmented control named `name` with `options`, each an option, the name of its segment and the
+    /// icon the segment shows alone, where each segment is selected or not on its own, as with
+    /// [`multiple_builder`](Self::multiple_builder), such as bold, italic and underline.
+    ///
+    /// A segment's name is what assistive technology reads for it, and its tooltip, since its icon is all it shows.
+    pub fn multiple_icon_builder<S>(
+        name: &str,
+        options: impl IntoIterator<Item = (T, S, IconRole)>,
+    ) -> SegmentedControlBuilder<T, MultipleSelection>
+    where
+        S: Into<String>,
+    {
+        SegmentedControlBuilder::new_with_icons(name, options, Vec::new())
     }
 }
 impl<T: 'static, M: 'static> Widget for SegmentedControl<T, M> {
@@ -218,7 +251,8 @@ impl<T: Clone + 'static> WidgetId<SegmentedControl<T, MultipleSelection>> {
 ///
 /// The builder's style is the control's. The builder arranges the segments, which are joined, so the style's direction,
 /// cross alignment and gap are replaced. In a row, the segments are as wide as their labels (at least
-/// [`MetricRole::BUTTON_MIN_WIDTH`]); in a column, they are all as wide as the widest.
+/// [`MetricRole::BUTTON_MIN_WIDTH`], or [`MetricRole::CONTROL_HEIGHT`] when [`narrow`](Self::narrow)), or an icon
+/// button's square for icons; in a column, they are all as wide as the widest.
 ///
 /// ```no_run
 /// # use silica_gui::*;
@@ -262,9 +296,13 @@ impl<T: Clone + 'static> WidgetId<SegmentedControl<T, MultipleSelection>> {
 pub struct SegmentedControlBuilder<T, M> {
     node: NodeBuilder,
     options: Vec<T>,
+    /// Each segment's label, or for an icon-only control, its name.
     labels: Vec<String>,
+    /// Each segment's icon, for an icon-only control.
+    icons: Option<Vec<IconRole>>,
     selected: Vec<usize>,
     vertical: bool,
+    narrow: bool,
     mode: PhantomData<M>,
 }
 
@@ -278,14 +316,37 @@ impl<T: Clone + 'static, M: 'static> SegmentedControlBuilder<T, M> {
             node: NodeBuilder::new().name(name),
             options,
             labels,
+            icons: None,
             selected,
             vertical: false,
+            narrow: false,
             mode: PhantomData,
         }
+    }
+    fn new_with_icons<S: Into<String>>(
+        name: &str,
+        options: impl IntoIterator<Item = (T, S, IconRole)>,
+        selected: Vec<usize>,
+    ) -> Self {
+        let mut icons = Vec::new();
+        let options = options.into_iter().map(|(option, label, icon)| {
+            icons.push(icon);
+            (option, label)
+        });
+        let mut builder = Self::new(name, options.collect::<Vec<_>>(), selected);
+        builder.icons = Some(icons);
+        builder
     }
     /// Arranges the segments in a column, from top to bottom. The default is a row, from left to right.
     pub fn vertical(mut self, vertical: bool) -> Self {
         self.vertical = vertical;
+        self
+    }
+    /// Makes each segment at least an icon button's square, [`MetricRole::CONTROL_HEIGHT`] on each side, rather than
+    /// [`MetricRole::BUTTON_MIN_WIDTH`] wide, for short labels such as numbers: a desktop's workspaces. A longer label
+    /// still fits. An icon-only control's segments are that square already. The default is `false`.
+    pub fn narrow(mut self, narrow: bool) -> Self {
+        self.narrow = narrow;
         self
     }
     /// Creates the control and its segments, building each with `build_segment` from its index, a builder with its
@@ -328,9 +389,16 @@ impl<T: Clone + 'static, M: 'static> SegmentedControlBuilder<T, M> {
             .iter()
             .enumerate()
             .map(|(index, label)| {
-                let builder = Button::segment_builder(label, segment_joined(index, count, vertical))
-                    .parent(control)
-                    .toggled(self.selected.contains(&index));
+                let joined = segment_joined(index, count, vertical);
+                let mut builder = match &self.icons {
+                    // The icon is all the segment shows, so its name is its tooltip too.
+                    Some(icons) => Button::icon_segment_builder(label, icons[index], joined).tooltip(label),
+                    None => Button::segment_builder(label, joined),
+                };
+                if self.narrow || self.icons.is_some() {
+                    builder = builder.metric_style(MetricStyle::square(MetricRole::CONTROL_HEIGHT));
+                }
+                let builder = builder.parent(control).toggled(self.selected.contains(&index));
                 build_segment(gui, index, builder, control)
             })
             .collect();

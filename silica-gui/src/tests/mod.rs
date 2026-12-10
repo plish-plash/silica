@@ -19,6 +19,7 @@ mod picture;
 mod popup;
 mod progress;
 mod scroll;
+mod segmented;
 mod spin;
 mod split;
 mod splitter;

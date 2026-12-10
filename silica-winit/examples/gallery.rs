@@ -237,6 +237,20 @@ fn build_gui(gui: &mut Gui) -> NodeId {
                 )
                 .build(gui),
         )
+        .child(
+            Gui::row()
+                .cross_align(Align::Start)
+                .gap(MetricRole::SPACING_UNRELATED)
+                // A narrow control's segments are as small as icon buttons, for short labels: a desktop's workspaces.
+                .child(
+                    SegmentedControl::builder("Workspace", [(1, "1"), (2, "2"), (3, "3"), (4, "4")])
+                        .narrow(true)
+                        .build(gui, move |mut context, number| {
+                            label.set_text(context.gui(), &format!("Workspace {number}"));
+                        }),
+                )
+                .build(gui),
+        )
         .child(progress)
         // A tab bar always comes with its panel, which holds the content. Here all four tabs share it, and the handler
         // is told which tab is selected; the `settings` example gives each tab its own page instead.
