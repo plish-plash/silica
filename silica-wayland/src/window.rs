@@ -189,6 +189,8 @@ pub(crate) struct AppWindow {
     pub fit_content: (bool, bool),
     /// How a layer surface is placed.
     pub layer_options: Option<LayerOptions>,
+    /// Whether the surface shows what is behind it where nothing is drawn: a layer surface made transparent.
+    transparent: bool,
     /// Whether the user can resize an ordinary window.
     pub resizable: bool,
     /// Whether the compositor chose the size of an ordinary window in its last configure.
@@ -260,6 +262,7 @@ impl AppWindow {
             toplevel_state: ToplevelState::default(),
             fit_content: (false, false),
             layer_options: None,
+            transparent: false,
             resizable: true,
             sized_by_compositor: false,
             scale,
@@ -469,6 +472,12 @@ impl AppWindow {
             },
         )
     }
+    /// Makes the surface transparent where nothing is drawn, or opaque, filled with the background color, if it can't
+    /// be transparent.
+    pub fn set_transparent(&mut self, gpu: &GpuContext, transparent: bool) {
+        self.transparent = self.target.set_transparent(gpu.device(), transparent);
+        self.gui.request_redraw();
+    }
     /// Draws a frame on the window's surface and each placed popup's, and gives assistive technology the new tree.
     /// Returns whether the window's frame was presented; if not, it should be drawn again soon.
     pub fn draw(&mut self, gpu: &mut GpuContext) -> bool {
@@ -476,7 +485,11 @@ impl AppWindow {
         let (gui, resources) = (&self.gui, &self.resources);
         let background = gui.background_color();
         // The resize border is transparent; the frame inside it draws the window's background.
-        let clear = if self.resize_border > 0 { Rgba::NONE } else { background };
+        let clear = if self.resize_border > 0 || self.transparent {
+            Rgba::NONE
+        } else {
+            background
+        };
         let presented = self
             .target
             .present(gpu.gpu(), clear, |pass| gui.render(resources, pass), || {});

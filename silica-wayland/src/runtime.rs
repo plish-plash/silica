@@ -1076,16 +1076,19 @@ impl<A: App> Wayland<A> {
         window.layer_options = Some(options.clone());
         let size = window.fitted_size();
         window.logical_size = size;
+        if let Some(window) = self.windows.iter_mut().find(|window| window.id == id) {
+            window.set_transparent(&self.gpu, options.transparent);
+        }
         options.apply(&layer, size);
         // The first commit, without a buffer, asks for the first configure.
         layer.commit();
         Some(id)
     }
     /// Changes a layer surface's placement: its size, exclusive zone or keyboard interactivity (for example, a launcher
-    /// that takes the keyboard only while it is open). The layer and namespace can't change. Does nothing for other
-    /// windows or closed ones.
+    /// that takes the keyboard only while it is open), or whether it is transparent. The layer and namespace can't
+    /// change. Does nothing for other windows or closed ones.
     pub fn update_layer_surface(&mut self, id: WindowId, options: &LayerOptions) {
-        let Some(window) = self.window_mut(id) else {
+        let Some(window) = self.windows.iter_mut().find(|window| window.id == id) else {
             return;
         };
         let Role::Layer(layer) = &window.role else {
@@ -1095,6 +1098,7 @@ impl<A: App> Wayland<A> {
         window.wants_keyboard = options.keyboard != KeyboardInteractivity::None;
         window.fit_content = options.fit_content();
         window.layer_options = Some(options.clone());
+        window.set_transparent(&self.gpu, options.transparent);
         window.logical_size = (
             if window.fit_content.0 { 0 } else { options.size.0 },
             if window.fit_content.1 { 0 } else { options.size.1 },

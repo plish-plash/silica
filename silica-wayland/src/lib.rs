@@ -223,11 +223,17 @@ pub struct LayerOptions {
     pub keyboard: KeyboardInteractivity,
     /// A name that compositors match their rules on (Niri's `layer-rule`s), such as `quartz-panel`.
     pub namespace: String,
+    /// Whether the surface shows what is behind it wherever its GUI draws nothing, rather than the theme's background
+    /// color: for a surface of separate parts, such as a stack of notification bubbles, whose root has no surface
+    /// role and whose parts each have one (such as [`SurfaceRole::POPUP`](silica_gui::SurfaceRole::POPUP)). The
+    /// transparent parts still take pointer input. Where the GPU can't make the surface transparent (wgpu's GL
+    /// backend), it is filled with the background color.
+    pub transparent: bool,
 }
 
 impl LayerOptions {
     /// A surface on `layer` with the given namespace, anchored nowhere (centered), sized to fit its GUI, taking no
-    /// keyboard input.
+    /// keyboard input, and opaque.
     pub fn new(layer: Layer, namespace: impl Into<String>) -> Self {
         LayerOptions {
             layer,
@@ -237,6 +243,7 @@ impl LayerOptions {
             margin: (0, 0, 0, 0),
             keyboard: KeyboardInteractivity::None,
             namespace: namespace.into(),
+            transparent: false,
         }
     }
 }
