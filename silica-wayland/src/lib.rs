@@ -149,8 +149,9 @@ pub fn run_shell<A: ShellApp>(themes: impl Into<Themes>, app: A) {
 /// told about outputs, about shell surfaces the compositor closed and about the session lock. Run it with
 /// [`run_shell`]. Its shell surfaces come from [`WaylandExt::wayland`].
 pub trait ShellApp: App {
-    /// An output (a monitor) was connected. Also called for each output present when the app starts, before
-    /// [`App::start`]. The default does nothing.
+    /// An output (a monitor) was connected, once its details have arrived, so [`Wayland::output_info`] has them. Also
+    /// called before [`App::start`] for each output present then whose details have arrived, and later for the
+    /// others. The default does nothing.
     fn output_added(&mut self, context: &mut AppContext<Self>, output: &WlOutput) {
         let _ = (context, output);
     }

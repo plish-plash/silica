@@ -205,7 +205,8 @@ pub(crate) fn run<A: App>(themes: Themes, app: A, hooks: Hooks<A>) {
         unsafe { std::env::remove_var("XDG_ACTIVATION_TOKEN") };
     }
     let conn = Connection::connect_to_env().expect("not running under a Wayland compositor");
-    let (globals, event_queue) = registry_queue_init::<Runtime<A>>(&conn).expect("failed to read the Wayland registry");
+    let (globals, mut event_queue) =
+        registry_queue_init::<Runtime<A>>(&conn).expect("failed to read the Wayland registry");
     let qh = event_queue.handle();
     let mut event_loop: EventLoop<'static, Runtime<A>> = EventLoop::try_new().expect("failed to create the event loop");
     let loop_handle = event_loop.handle();
@@ -289,21 +290,26 @@ pub(crate) fn run<A: App>(themes: Themes, app: A, hooks: Hooks<A>) {
         announced_outputs: Vec::new(),
     };
 
+    // Learn the outputs and seats before starting the app: the first roundtrip binds them, and the second gets their
+    // details. They are roundtrips of the queue rather than the connection, which dispatch the events they read:
+    // events read but left in the queue would wait until something else woke the loop.
+    for _ in 0..2 {
+        event_queue
+            .roundtrip(&mut runtime)
+            .expect("failed to dispatch Wayland events");
+    }
     WaylandSource::new(conn.clone(), event_queue)
         .insert(loop_handle)
         .expect("failed to add the Wayland source");
-    // Learn the outputs and seats before starting the app.
-    let _ = conn.roundtrip();
     event_loop
         .dispatch(Duration::ZERO, &mut runtime)
-        .expect("failed to dispatch Wayland events");
-    let _ = conn.roundtrip();
-    event_loop
-        .dispatch(Duration::from_millis(10), &mut runtime)
-        .expect("failed to dispatch Wayland events");
+        .expect("failed to dispatch events");
 
+    // Outputs whose details haven't arrived yet are announced when they do, by `new_output`.
     for output in runtime.state.outputs() {
-        runtime.output_added(output);
+        if runtime.state.output_info(&output).is_some() {
+            runtime.output_added(output);
+        }
     }
     runtime.started = true;
     runtime.call(|app, context| app.start(context));
@@ -343,8 +349,8 @@ impl<A: App> Runtime<A> {
         f(&mut self.app, &mut AppContext::new(&mut self.state));
         self.update();
     }
-    /// Tells the app about `output`, unless it was told already: smithay-client-toolkit reports outputs when their
-    /// details arrive, which may be after the app started with the outputs it knew of.
+    /// Tells the app about `output`, unless it was told already. smithay-client-toolkit reports outputs when their
+    /// details arrive, so an output whose details hadn't arrived when the app started is announced then.
     pub(crate) fn output_added(&mut self, output: WlOutput) {
         if !self.announced_outputs.contains(&output) {
             self.announced_outputs.push(output.clone());
