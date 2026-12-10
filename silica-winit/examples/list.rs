@@ -13,8 +13,7 @@
 //! - lay out a list as a grid, which fits as many items to a row as the width allows (resize the window);
 //! - change the items through the list's handle, which keeps the selection on the same items;
 //! - put an app-wide command in the app action bar, and commands on the selected items in the list's selection action
-//!   bar, enabled while something is selected, which are also the list's context menu (right-click a row, or press the
-//!   Menu key or Shift+F10), and show a command whose icon is clear enough as the icon alone;
+//!   bar, enabled while something is selected, and show a command whose icon is clear enough as the icon alone;
 //! - activate an item with a double-click or Enter;
 //! - drag the selected planets into the notes, which inserts their names where they are dropped, with Copy (Ctrl+C) and
 //!   paste as the keyboard's way to do the same;
@@ -90,8 +89,8 @@ fn build_gui(gui: &mut Gui) -> NodeId {
         });
     gui.set_app_actions([add]);
     // Removing acts on the selected items, so it goes in the list's selection action bar, above the list, which
-    // enables it only while something is selected. The list's context menu offers it too. It is destructive, so its
-    // command has the delete role, and its button is red (but not its menu item).
+    // enables it only while something is selected. It is destructive, so its command has the delete role, and its
+    // button is red.
     let remove = Command::builder("Remove")
         .icon(IconRole::EDIT_DELETE)
         .role(CommandRole::DELETE)

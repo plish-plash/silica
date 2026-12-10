@@ -6,9 +6,10 @@
 //!   `AppContext`.
 //! - New Window (Ctrl+N) is a command in the app action bar, in the title bar or along the top of the window. So is Add
 //!   Files (Ctrl+O), which asks for files in the desktop's file dialog, through its portal.
-//! - Delete (Delete) is a selection action of the file list, above it, and the list's context menu: right-click a file,
-//!   or press the Menu key or Shift+F10. Like the dropdown list, the menu can extend past the window. It asks for
-//!   confirmation in a `Dialog`, which the backend shows in a modal window. (It only takes them off the list.)
+//! - Delete (Delete) is a selection action of the file list, above it, and in the context menu the app gives the list:
+//!   right-click a file, or press the Menu key or Shift+F10. Like the dropdown list, the menu can extend past the
+//!   window. It asks for confirmation in a `Dialog`, which the backend shows in a modal window. (It only takes them off
+//!   the list.)
 //! - Drag files out of the list to a file manager, a text editor or another window, or drop files onto it from a file
 //!   manager. Copy (Ctrl+C), a selection action, puts their paths on the clipboard, and Add Files is the keyboard's way
 //!   to add files.

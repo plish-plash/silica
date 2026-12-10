@@ -445,9 +445,10 @@ impl<T: 'static, M: 'static> WidgetId<ListView<T, M>> {
     /// act on nothing. They are this list's: another control or list that enables them would disagree with it. The
     /// commands of a bar this replaces are enabled again.
     ///
-    /// The same commands are the list's context menu ([`Gui::set_context_menu`]), opened over the rows: the secondary
-    /// button selects the row under the pointer first, unless it is already selected, and the Menu key or Shift+F10
-    /// opens the menu below the current row.
+    /// They aren't its context menu, which would repeat the bar beside it. An app can give the list one with
+    /// [`Gui::set_context_menu`] on its handle: the secondary button selects the row under the pointer first, unless it
+    /// is already selected, so that the menu acts on it, and the Menu key or Shift+F10 opens the menu below the current
+    /// row.
     ///
     /// It is a setter rather than a builder method so that the commands' handlers can use the list's handle, which
     /// exists only once the list is built.
@@ -467,10 +468,6 @@ impl<T: 'static, M: 'static> WidgetId<ListView<T, M>> {
         }
         for command in old_commands {
             command.set_enabled(gui, true);
-        }
-        let frame = gui.get_widget(*self).map(|list| list.frame);
-        if let Some(frame) = frame {
-            gui.set_context_menu(frame, commands.iter().copied());
         }
         if commands.is_empty() {
             return;
@@ -680,8 +677,8 @@ impl Widget for ListRow {
                 context.request_redraw();
                 InputAction::Block
             }
-            // The secondary button, which opens the context menu, acts on the selection: a row outside it is
-            // selected alone first, and a row in it keeps the selection as it is.
+            // The secondary button, which opens a context menu the app gave the list, acts on the selection: a row
+            // outside it is selected alone first, and a row in it keeps the selection as it is.
             InputKind::PointerDown {
                 button: PointerButton::Secondary,
                 ..

@@ -151,8 +151,7 @@ impl Demo {
         .min_height(50)
         .build(gui, |_, _| {});
         // Deleting acts on the selected files, so it is a selection action, shown above the list and enabled while
-        // something is selected. The list also offers it as its context menu: right-click a file, or press the Menu key
-        // or Shift+F10. It is destructive, so its command has the delete role, and its button is red.
+        // something is selected. It is destructive, so its command has the delete role, and its button is red.
         let delete = Command::builder("Delete")
             .icon(IconRole::EDIT_DELETE)
             .role(CommandRole::DELETE)
@@ -172,6 +171,10 @@ impl Demo {
                 gui.clipboard().set_text(&text);
             });
         files.set_selection_actions(gui, [copy, delete]);
+        // A list has no context menu of its own, since it would repeat the selection action bar beside it, but an app
+        // can give it one. This one shows that context menus extend past the window: right-click a file near the
+        // window's edge, or press the Menu key or Shift+F10. The secondary button selects the file first.
+        gui.set_context_menu(files, [copy, delete]);
         files.set_drag(gui, copy, |paths| {
             DragData::new()
                 .with_files(paths.iter().map(|path| path.to_path_buf()))

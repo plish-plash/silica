@@ -1,4 +1,4 @@
-//! Context menus: opening them with the secondary button, the Menu key and assistive technology, and a list's.
+//! Context menus: opening them with the secondary button, the Menu key and assistive technology, and one on a list.
 
 use std::{cell::RefCell, rc::Rc};
 
@@ -144,7 +144,7 @@ fn assistive_technology_can_open_the_menu() {
 }
 
 #[test]
-fn a_lists_selection_actions_are_its_context_menu() {
+fn a_lists_context_menu_acts_on_the_row_under_the_pointer() {
     let mut gui = test_gui();
     let ([remove], log) = commands(&mut gui, ["Remove"]);
     let list = ListView::multiple_builder("Items", |gui: &mut Gui, name: &String| {
@@ -153,6 +153,9 @@ fn a_lists_selection_actions_are_its_context_menu() {
     .items(["A", "B", "C"].map(String::from))
     .build(&mut gui, |_, _| {});
     list.set_selection_actions(&mut gui, [remove]);
+    // The selection actions aren't the list's context menu, which would repeat them, until the app makes them one.
+    assert!(gui.context_menu_owner(gui.get_widget(list).unwrap().row(0)).is_none());
+    gui.set_context_menu(list, [remove]);
     gui.modify_style(list, |style| {
         style.min_size = Size::new(200, 200);
         style.max_size = Size::new(200, 200).into();
