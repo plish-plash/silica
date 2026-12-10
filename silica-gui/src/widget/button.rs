@@ -324,14 +324,7 @@ impl<K> ButtonBuilder<K> {
             let label = Button::create_label(gui, &text);
             if self.icon.is_some() {
                 gui.modify_style(label, |style| style.grow = false);
-                // The padding goes around the icon and the label together, rather than only the label, so that the
-                // icon keeps its distance from the edge when the label is too long to center them with space around.
-                gui.set_metric_style(label, MetricStyle::new());
-                let metric_style = gui
-                    .metric_style(widget)
-                    .padding(MetricRole::BUTTON_PADDING)
-                    .gap(MetricRole::SPACING_RELATED);
-                gui.set_metric_style(widget, metric_style);
+                pad_around_children(gui, widget.into(), &[label.into()]);
             }
             gui.add_child(widget, label);
         }
@@ -489,6 +482,7 @@ impl ButtonBuilder<CommandButton> {
         let label = Button::label_builder(&name).build(gui);
         hide_from_accessibility(gui, label);
         gui.add_child(item, label);
+        let mut labels = vec![label.into()];
         if let Some(shortcut) = shortcut {
             let label = Button::label_builder(&shortcut.to_string())
                 .color(ColorRole::FOREGROUND_DIM)
@@ -496,6 +490,10 @@ impl ButtonBuilder<CommandButton> {
                 .build(gui);
             hide_from_accessibility(gui, label);
             gui.add_child(item, label);
+            labels.push(label.into());
+        }
+        if icon.is_some() || reserve_icon {
+            pad_around_children(gui, item.into(), &labels);
         }
         command.add_control(gui, item);
         item
@@ -513,6 +511,20 @@ impl ButtonBuilder<CommandButton> {
             .to_string();
         (command, name)
     }
+}
+
+/// Moves the padding of `button`'s `labels` ([`MetricRole::BUTTON_PADDING`]) to the button, around all its children,
+/// spaced apart by [`MetricRole::SPACING_RELATED`], for a button with an icon before its labels: the icon keeps its
+/// distance from the button's edge even when the labels are too long to leave space around them.
+fn pad_around_children(gui: &mut Gui, button: NodeId, labels: &[NodeId]) {
+    for label in labels {
+        gui.set_metric_style(*label, MetricStyle::new());
+    }
+    let metric_style = gui
+        .metric_style(button)
+        .padding(MetricRole::BUTTON_PADDING)
+        .gap(MetricRole::SPACING_RELATED);
+    gui.set_metric_style(button, metric_style);
 }
 
 /// Hides `label` from assistive technology, which reads what it shows from its control instead.
@@ -786,10 +798,10 @@ impl<K: 'static> Button<K> {
         let y = content.origin.y + (content.height() - side) / 2;
         PhysicalRect::new(PhysicalPoint::new(content.origin.x, y), PhysicalSize::splat(side))
     }
-    /// Where the pointer is over the button: its content box, or for a check box, the box and its label, but not the
+    /// Where the pointer is over the button: its border box, or for a check box, the box and its label, but not the
     /// space after the label when the check box is stretched.
     fn hit_rect(&self, area: &Area) -> PhysicalRect {
-        let mut rect = area.content_rect;
+        let mut rect = area.border_rect();
         if self.kind == ButtonKind::CheckBox {
             rect.size.width = rect.size.width.min(area.children_size.width);
         }
@@ -875,7 +887,8 @@ impl<K: 'static> Widget for Button<K> {
         }
     }
     fn draw(&mut self, context: &mut DrawContext) {
-        let mut rect = context.area().content_rect;
+        // The border box, around the padding of a button with an icon and a label.
+        let mut rect = context.area().border_rect();
         let scale = context.scale();
         // Tabs and segments look different when on: a selected segment has the selection color, and the active tab
         // joins the panel below it, so its look extends over the panel's top border. A check box shows a check mark.

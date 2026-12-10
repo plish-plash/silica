@@ -154,9 +154,13 @@ fn owned_commands_are_deleted_with_their_owner() {
 #[test]
 fn an_icon_keeps_its_distance_from_the_edge_beside_a_long_label() {
     let mut gui = test_gui();
-    let command = Command::builder("Save the document under another name, in another folder")
-        .icon(IconRole::DOCUMENT_SAVE)
-        .build(&mut gui, |_| {});
+    let runs = Rc::new(Cell::new(0));
+    let command = {
+        let runs = runs.clone();
+        Command::builder("Save the document under another name, in another folder")
+            .icon(IconRole::DOCUMENT_SAVE)
+            .build(&mut gui, move |_| runs.set(runs.get() + 1))
+    };
     let button = Button::command_builder(command).build(&mut gui);
     column_gui(&mut gui, &[button.into()]);
     let icon = gui.children(button)[0];
@@ -166,4 +170,10 @@ fn an_icon_keeps_its_distance_from_the_edge_beside_a_long_label() {
     let left = gui.theme().metric_sides(MetricRole::BUTTON_PADDING).unwrap().sides[3];
     assert!(left > 0.0);
     assert!(icon_rect.origin.x - button_area.background_rect.origin.x >= left as i32);
+    // The padding is part of the button: drawn, and clicked.
+    let edge = button_area.border_rect().origin + PhysicalSize::new(1, button_area.border_rect().height() / 2);
+    send(&mut gui, InputEvent::MouseMotion(edge));
+    send(&mut gui, press());
+    send(&mut gui, release());
+    assert_eq!(runs.get(), 1);
 }
