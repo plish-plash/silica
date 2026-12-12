@@ -7,7 +7,8 @@
 //!
 //! # How layout works
 //!
-//! Layout runs in two passes over integer physical pixels, and visits each node once in each:
+//! Layout runs in two passes over integer physical pixels, and visits each node once in each (but see
+//! [`Style::shrink`]):
 //!
 //! 1. [`measure`] runs bottom-up. It first converts the node's [`Style`], whose sizes are in grid units, and its own
 //!    lengths, in logical pixels, to physical pixels (see [`Units`]). Each node is offered some space as
@@ -24,6 +25,10 @@
 //! - In a [`Layout::Box`] or [`Layout::Grid`], the children that don't [grow](Style::grow) are measured first, each in
 //!   the whole space less the gaps. The children that grow then share what is left equally. So the order of the
 //!   children decides only where they are placed.
+//! - In a [`Layout::Box`] whose children don't fit along its main axis, the children that may [shrink](Style::shrink)
+//!   make room before the ones that grow are measured: first children are [dropped](Shrink::Drop), then children are
+//!   [squeezed](Shrink::Squeeze) and measured again in less space. These are the only nodes measured more than once in
+//!   a pass.
 //! - A child is never given less than its measured size, and never more than its [`Style::max_size`]. A child that is
 //!   held back by its maximum size is placed in the space it was given by its parent's alignment.
 //! - Content that doesn't fit overflows its parent's content box. The parent's [`Area::overflowed`] is set, so the
@@ -382,6 +387,32 @@ pub enum Visibility {
     Collapsed,
 }
 
+/// How a node makes room in a [`Layout::Box`] whose children don't fit along its main axis, as [`Style::shrink`].
+///
+/// When the children that don't [grow](Style::grow) are wider (or taller) together than the box's content box, the
+/// box first drops children marked [`Drop`](Self::Drop), lowest priority first, until the rest fit. If they still
+/// don't fit, it squeezes the children marked [`Squeeze`](Self::Squeeze): the longest are measured again in less
+/// space, so that they end up about as long as each other, while shorter ones keep their size. Whatever still doesn't
+/// fit overflows, as without shrinking. Space that is unbounded along the main axis makes nothing shrink, so a window
+/// sized to its content gets every child at its natural size.
+///
+/// Shrinking only happens in a box's main axis, and only the box's own children shrink: a nested row shrinks its
+/// children only if the space it is offered is too small, which happens if the row is itself a shrinking child.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum Shrink {
+    /// The node keeps its measured size, and overflows the box if it doesn't fit.
+    #[default]
+    No,
+    /// The node may be measured again in less space along the main axis, which it should fit into if it can, by
+    /// ellipsizing its text, for example. The longest of these are squeezed first. It is never squeezed below what its
+    /// measure returns.
+    Squeeze,
+    /// The node is shown whole or not at all: it is dropped if the box doesn't fit, as if it were
+    /// [collapsed](Visibility::Collapsed), and its [`Area::dropped`] and [`Area::hidden`] are set. Children are dropped
+    /// in order of priority, the lowest first, and the last first among equal priorities.
+    Drop(u8),
+}
+
 /// How a node arranges its children.
 ///
 /// In every layout, [`Style::cross_align`] places each child on the cross axis, unless the child overrides it with
@@ -390,9 +421,9 @@ pub enum Visibility {
 pub enum Layout {
     /// Children are placed one after another along [`Style::direction`], separated by [`Node::gap`].
     ///
-    /// - On the main axis, children with [`Style::grow`] share the free space equally. If no child grows,
-    ///   [`Style::main_align`] positions the whole row (`End` or `Center`; `Start` and `Stretch` both pack the children
-    ///   at the start).
+    /// - On the main axis, children with [`Style::grow`] share the free space equally, and children that don't fit make
+    ///   room if they [shrink](Style::shrink). If no child grows, [`Style::main_align`] positions the whole row (`End`
+    ///   or `Center`; `Start` and `Stretch` both pack the children at the start).
     /// - On the cross axis, each child is placed in the whole cross size of the content box.
     #[default]
     Box,
@@ -568,6 +599,9 @@ pub struct Style {
     pub max_size: SizeLimit,
     /// Whether the node takes a share of its parent's free space along the parent's main axis (see [`Layout`]).
     pub grow: bool,
+    /// Whether the node makes room when it and its siblings don't fit along its parent's main axis, if the parent is a
+    /// [`Layout::Box`] (see [`Shrink`]). It applies only to nodes that don't [grow](Self::grow).
+    pub shrink: Shrink,
     /// How the node is placed on its parent's cross axis, instead of the parent's [`cross_align`](Self::cross_align).
     /// `None` uses the parent's.
     pub align_self: Option<Align>,
@@ -659,6 +693,7 @@ impl Default for Style {
             min_size: Size::zero(),
             max_size: SizeLimit::UNBOUNDED,
             grow: false,
+            shrink: Shrink::No,
             align_self: None,
             overflow: BoolVector2D { x: false, y: false },
             layout: Layout::default(),
@@ -679,13 +714,17 @@ pub struct Area {
     /// The size the node asked for, including margin, border and padding. Containers use it when laying out their
     /// children.
     pub measured_size: PhysicalSize,
-    /// Whether the node is hidden: because its [`Style::visibility`] isn't [`Visibility::Visible`], or because it was
-    /// given no more space than its margin, border and padding. Hidden nodes and their children are not drawn and
+    /// Whether the node is hidden: because its [`Style::visibility`] isn't [`Visibility::Visible`], because it was
+    /// [dropped](Self::dropped), or because it was given no more space than its margin, border and padding. Hidden nodes and their children are not drawn and
     /// don't receive input.
     ///
     /// When a node is hidden for lack of space or is collapsed, its rectangles keep their values from the previous
     /// layout.
     pub hidden: bool,
+    /// Whether the node's parent dropped it to make room for its other children ([`Shrink::Drop`]). A dropped node
+    /// takes no space and no gaps, like a collapsed one, and is hidden. Its [`measured_size`](Self::measured_size) is
+    /// still its size from before it was dropped.
+    pub dropped: bool,
     /// Whether the children don't fit in the content box, on an axis without [`Style::overflow`]. The parts of the
     /// children outside the content box should be clipped; `silica-gui` does this when drawing and for pointer input.
     pub overflowed: bool,
@@ -718,6 +757,7 @@ impl Default for Area {
             children_size: PhysicalSize::zero(),
             measured_size: PhysicalSize::zero(),
             hidden: false,
+            dropped: false,
             overflowed: false,
             content_rect: PhysicalRect::zero(),
             background_rect: PhysicalRect::zero(),
@@ -824,6 +864,8 @@ pub fn measure<Id: Key, Widget: LayoutWidget>(
     let node = &mut nodes[id];
     node.metrics = Metrics::new(node, units);
     node.area.scale = units.scale;
+    // Only the parent's measure drops a node, after measuring it.
+    node.area.dropped = false;
     if node.style.visibility == Visibility::Collapsed {
         node.area.measured_size = PhysicalSize::zero();
         node.area.children_size = PhysicalSize::zero();
@@ -894,10 +936,10 @@ pub fn layout<Id: Key, Widget: LayoutWidget>(
         widget.layout(&node.area, context);
     }
     let overflow = node.style.layout.layout(nodes, children, id, rect, context);
-    // Collapsed children aren't laid out, so they are marked hidden here.
+    // Collapsed and dropped children aren't laid out, so they are marked hidden here.
     for child_id in children.get(id).into_iter().flatten() {
         let child = &mut nodes[*child_id];
-        if child.style.visibility == Visibility::Collapsed {
+        if child.style.visibility == Visibility::Collapsed || child.area.dropped {
             child.area.hidden = true;
         }
     }

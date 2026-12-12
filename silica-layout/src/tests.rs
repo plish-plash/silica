@@ -16,13 +16,21 @@ struct Fixed {
     available: Option<PhysicalSizeLimit>,
     /// The content rect of the last `layout` call.
     laid_out: Option<PhysicalRect>,
+    /// If set, the widget fits in less width than `size`, down to this, like a label that ellipsizes.
+    shrinks_to: Option<i32>,
+    /// How many times it was measured.
+    measures: usize,
 }
 
 impl LayoutWidget for Fixed {
     type Context = ();
     fn measure(&mut self, available_space: PhysicalSizeLimit, _context: &mut ()) -> PhysicalSize {
         self.available = Some(available_space);
-        self.size
+        self.measures += 1;
+        match (self.shrinks_to, available_space.width.bound()) {
+            (Some(min), Some(width)) => PhysicalSize::new(width.clamp(min, self.size.width), self.size.height),
+            _ => self.size,
+        }
     }
     fn layout(&mut self, area: &Area, _context: &mut ()) {
         self.laid_out = Some(area.content_rect);
@@ -56,6 +64,16 @@ impl Tree {
             ..Default::default()
         };
         self.nodes.insert(Self::node(style, Some(widget)))
+    }
+    /// A leaf `width` wide that shrinks with `shrink`, down to `shrinks_to` wide if it is squeezed.
+    fn shrinking_leaf(&mut self, shrink: Shrink, width: i32, shrinks_to: i32) -> Id {
+        let widget = Fixed {
+            size: PhysicalSize::new(width, 10),
+            shrinks_to: Some(shrinks_to),
+            ..Default::default()
+        };
+        self.nodes
+            .insert(Self::node(style(|s| s.shrink = shrink), Some(widget)))
     }
     fn leaf(&mut self, width: i32, height: i32) -> Id {
         self.leaf_with(TestStyle::default(), width, height)
@@ -505,6 +523,116 @@ fn overflow() {
     // Children are measured with unbounded space on that axis, and laid out past the end of the parent.
     assert_eq!(tree.widget(children[0]).available.unwrap().height, Limit::Unbounded);
     assert_eq!(tree.rect(children[2]), rect(0, 80, 20, 40));
+}
+
+// Shrinking
+
+#[test]
+fn squeeze_shortens_the_longest_children_first() {
+    let mut tree = Tree::default();
+    let a = tree.shrinking_leaf(Shrink::Squeeze, 20, 0);
+    let b = tree.shrinking_leaf(Shrink::Squeeze, 60, 0);
+    let c = tree.shrinking_leaf(Shrink::Squeeze, 50, 0);
+    let root = tree.container(style(|s| s.gap = 5), &[a, b, c]);
+    tree.layout(root, 111, 50);
+    // 130 wide with 10 of gaps, in 111: the 20 keeps its width, and the other two share 81, the first getting the
+    // odd pixel.
+    assert_eq!(tree.rect(a), rect(0, 0, 20, 50));
+    assert_eq!(tree.rect(b), rect(25, 0, 41, 50));
+    assert_eq!(tree.rect(c), rect(71, 0, 40, 50));
+    assert_eq!(tree.area(root).measured_size, PhysicalSize::new(111, 10));
+    assert!(!tree.area(root).overflowed);
+    // Only the squeezed children are measured again.
+    assert_eq!(tree.widget(a).measures, 1);
+    assert_eq!(tree.widget(b).measures, 2);
+}
+
+#[test]
+fn squeezed_children_keep_their_minimum_and_overflow() {
+    let mut tree = Tree::default();
+    let a = tree.leaf(40, 10);
+    let b = tree.shrinking_leaf(Shrink::Squeeze, 60, 30);
+    let root = tree.container(TestStyle::default(), &[a, b]);
+    tree.layout(root, 60, 50);
+    // Squeezed to 20, but it can't be less than 30.
+    assert_eq!(tree.rect(b), rect(40, 0, 30, 50));
+    assert!(tree.area(root).overflowed);
+}
+
+#[test]
+fn nothing_shrinks_in_unbounded_space_or_when_it_fits() {
+    let mut tree = Tree::default();
+    let a = tree.shrinking_leaf(Shrink::Squeeze, 60, 0);
+    let b = tree.shrinking_leaf(Shrink::Drop(0), 60, 0);
+    let root = tree.container(TestStyle::default(), &[a, b]);
+    let size = measure(
+        &mut tree.nodes,
+        &tree.children,
+        root,
+        PhysicalSizeLimit::UNBOUNDED,
+        Units::identity(),
+        &mut (),
+    );
+    assert_eq!(size, PhysicalSize::new(120, 10));
+    tree.layout(root, 120, 50);
+    assert_eq!(tree.rect(a), rect(0, 0, 60, 50));
+    assert!(!tree.area(b).dropped);
+}
+
+#[test]
+fn drop_removes_the_lowest_priorities_first() {
+    // Breadcrumbs: the root and the current item are kept longest, then those nearest the current item.
+    let mut tree = Tree::default();
+    let items: Vec<_> = [2, 0, 0, 1, 2]
+        .into_iter()
+        .map(|priority| tree.shrinking_leaf(Shrink::Drop(priority), 20, 20))
+        .collect();
+    let root = tree.container(style(|s| s.gap = 5), &items);
+    tree.layout(root, 80, 50);
+    // 120 wide with gaps: dropping two makes it 70. Among equal priorities, the last goes first.
+    let dropped: Vec<bool> = items.iter().map(|item| tree.area(*item).dropped).collect();
+    assert_eq!(dropped, [false, true, true, false, false]);
+    assert!(tree.area(items[1]).hidden);
+    assert_eq!(tree.widget(items[1]).laid_out, None);
+    assert_eq!(tree.rect(items[0]), rect(0, 0, 20, 50));
+    assert_eq!(tree.rect(items[3]), rect(25, 0, 20, 50));
+    assert_eq!(tree.rect(items[4]), rect(50, 0, 20, 50));
+    assert_eq!(tree.area(root).measured_size, PhysicalSize::new(70, 10));
+    assert!(!tree.area(root).overflowed);
+    // Given room again, they come back.
+    tree.layout(root, 120, 50);
+    assert!(
+        items
+            .iter()
+            .all(|item| !tree.area(*item).dropped && !tree.area(*item).hidden)
+    );
+    assert_eq!(tree.rect(items[4]), rect(100, 0, 20, 50));
+}
+
+#[test]
+fn drop_comes_before_squeeze() {
+    let mut tree = Tree::default();
+    let squeezed = tree.shrinking_leaf(Shrink::Squeeze, 60, 0);
+    let dropped = tree.shrinking_leaf(Shrink::Drop(0), 30, 30);
+    let root = tree.container(TestStyle::default(), &[squeezed, dropped]);
+    tree.layout(root, 70, 50);
+    assert!(tree.area(dropped).dropped);
+    assert_eq!(tree.rect(squeezed), rect(0, 0, 60, 50));
+    // Dropping isn't enough: the rest squeezes too.
+    tree.layout(root, 50, 50);
+    assert!(tree.area(dropped).dropped);
+    assert_eq!(tree.rect(squeezed), rect(0, 0, 50, 50));
+}
+
+#[test]
+fn growing_children_get_what_is_left_after_shrinking() {
+    let mut tree = Tree::default();
+    let a = tree.shrinking_leaf(Shrink::Squeeze, 80, 0);
+    let grow = tree.leaf_with(style(|s| s.grow = true), 0, 10);
+    let root = tree.container(TestStyle::default(), &[a, grow]);
+    tree.layout(root, 50, 50);
+    assert_eq!(tree.rect(a), rect(0, 0, 50, 50));
+    assert_eq!(tree.widget(grow).available.unwrap().width, Limit::Max(0));
 }
 
 // Hidden nodes

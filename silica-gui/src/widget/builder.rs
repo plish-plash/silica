@@ -20,6 +20,13 @@ pub trait Builder: Sized {
         self.node_builder().style.grow = true;
         self
     }
+    /// Lets the node make room when it and its siblings don't fit along their parent's main axis, as [`Style::shrink`]:
+    /// [`Shrink::Squeeze`] for a node that fits in less space, by ellipsizing its text (a desktop panel's window
+    /// buttons), or [`Shrink::Drop`] for one that is shown whole or not at all.
+    fn shrink(mut self, shrink: Shrink) -> Self {
+        self.node_builder().style.shrink = shrink;
+        self
+    }
     /// Places the node on its parent's cross axis with `align`, instead of the parent's cross alignment, as
     /// [`Style::align_self`].
     fn align_self(mut self, align: Align) -> Self {

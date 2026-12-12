@@ -59,6 +59,17 @@ fn participating<Id: Key, Widget>(
     })
 }
 
+/// The children of `id` that are laid out: those that take part in layout and weren't dropped by the last measure.
+fn placed<Id: Key, Widget>(
+    nodes: &SlotMap<Id, Node<Id, Widget>>,
+    children: &SecondaryMap<Id, Vec<Id>>,
+    id: Id,
+) -> Vec<Id> {
+    let mut child_ids = participating(nodes, children, id);
+    child_ids.retain(|child_id| !nodes[*child_id].area.dropped);
+    child_ids
+}
+
 /// The total size of `count` gaps of `gap` pixels between children, which is zero if there are no children.
 fn gaps(gap: i32, count: usize) -> i32 {
     gap * (count as i32 - 1).max(0)
@@ -149,21 +160,14 @@ impl BoxLayout {
         let child_ids = participating(nodes, children, id);
         let style = &nodes[id].style;
         let horizontal = style.direction.horizontal();
-        let gaps = gaps(nodes[id].metrics.gap, child_ids.len());
-        let main_space = available_space.axis(horizontal).shrink(gaps);
+        let gap = nodes[id].metrics.gap;
+        let main_space = available_space.axis(horizontal).shrink(gaps(gap, child_ids.len()));
         let (growing, fixed): (Vec<Id>, Vec<Id>) = child_ids
             .iter()
             .copied()
             .partition(|child_id| nodes[*child_id].style.grow);
-        let mut used = 0;
-        let mut cross_size = 0;
-        let mut add = |child_size: PhysicalSize| {
-            used += length(child_size, horizontal);
-            cross_size = cross_size.max(length(child_size, !horizontal));
-        };
-        let mut fixed_used = 0;
-        for child_id in fixed {
-            let child_size = measure(
+        for child_id in fixed.iter().copied() {
+            measure(
                 nodes,
                 children,
                 child_id,
@@ -171,9 +175,36 @@ impl BoxLayout {
                 units,
                 context,
             );
+        }
+        Self::shrink(
+            nodes,
+            children,
+            child_ids.len(),
+            &fixed,
+            available_space,
+            horizontal,
+            gap,
+            units,
+            context,
+        );
+        let child_ids: Vec<Id> = child_ids
+            .into_iter()
+            .filter(|child_id| !nodes[*child_id].area.dropped)
+            .collect();
+        let gaps = gaps(gap, child_ids.len());
+        let mut used = 0;
+        let mut cross_size = 0;
+        let mut add = |child_size: PhysicalSize| {
+            used += length(child_size, horizontal);
+            cross_size = cross_size.max(length(child_size, !horizontal));
+        };
+        let mut fixed_used = 0;
+        for child_id in fixed.iter().filter(|child_id| !nodes[**child_id].area.dropped) {
+            let child_size = nodes[*child_id].area.measured_size;
             fixed_used += length(child_size, horizontal);
             add(child_size);
         }
+        let main_space = available_space.axis(horizontal).shrink(gaps);
         let mut grow_limit = GrowLimit::new(main_space.shrink(fixed_used), growing.len() as i32);
         for child_id in growing {
             let limit = grow_limit.next();
@@ -193,6 +224,92 @@ impl BoxLayout {
             PhysicalSize::new(cross_size, main_size)
         }
     }
+    /// Makes room along the main axis if the measured children that don't grow, `fixed`, don't fit in the space
+    /// `available_space` offers with the gaps between all `count` children: drops children, then measures the
+    /// longest squeezable ones again in less space (see [`Shrink`]).
+    #[allow(clippy::too_many_arguments)]
+    fn shrink<Id: Key, Widget: LayoutWidget>(
+        nodes: &mut SlotMap<Id, Node<Id, Widget>>,
+        children: &SecondaryMap<Id, Vec<Id>>,
+        mut count: usize,
+        fixed: &[Id],
+        available_space: PhysicalSizeLimit,
+        horizontal: bool,
+        gap: i32,
+        units: Units,
+        context: &mut Widget::Context,
+    ) {
+        let Some(space) = available_space.axis(horizontal).bound() else {
+            return;
+        };
+        let child_length = |nodes: &SlotMap<Id, Node<Id, Widget>>, child_id: Id| {
+            length(nodes[child_id].area.measured_size, horizontal)
+        };
+        let used: i32 = fixed.iter().map(|child_id| child_length(nodes, *child_id)).sum();
+        let mut over = used + gaps(gap, count) - space;
+        if over <= 0 {
+            return;
+        }
+        // Drop the lowest priorities first, and the last first among equal ones.
+        let mut droppable: Vec<(u8, usize, Id)> = fixed
+            .iter()
+            .enumerate()
+            .filter_map(|(index, child_id)| match nodes[*child_id].style.shrink {
+                Shrink::Drop(priority) => Some((priority, index, *child_id)),
+                _ => None,
+            })
+            .collect();
+        droppable.sort_by_key(|(priority, index, _)| (*priority, std::cmp::Reverse(*index)));
+        for (_, _, child_id) in droppable {
+            if over <= 0 {
+                return;
+            }
+            over -= child_length(nodes, child_id) + if count > 1 { gap } else { 0 };
+            count -= 1;
+            nodes[child_id].area.dropped = true;
+        }
+        if over <= 0 {
+            return;
+        }
+        // Squeeze the longest children to a common length, leaving those shorter than it as they are.
+        let mut squeezable: Vec<Id> = fixed
+            .iter()
+            .copied()
+            .filter(|child_id| nodes[*child_id].style.shrink == Shrink::Squeeze)
+            .collect();
+        squeezable.sort_by_key(|child_id| child_length(nodes, *child_id));
+        let mut budget = (squeezable
+            .iter()
+            .map(|child_id| child_length(nodes, *child_id))
+            .sum::<i32>()
+            - over)
+            .max(0);
+        let mut first_squeezed = squeezable.len();
+        for (index, child_id) in squeezable.iter().enumerate() {
+            let remaining = (squeezable.len() - index) as i32;
+            if child_length(nodes, *child_id) * remaining > budget {
+                first_squeezed = index;
+                break;
+            }
+            budget -= child_length(nodes, *child_id);
+        }
+        let squeezed = &squeezable[first_squeezed..];
+        if squeezed.is_empty() {
+            return;
+        }
+        // Measured again in their order in the box, so that leftover pixels go to the first, as when growing.
+        let mut share = GrowSpace::new(budget, squeezed.len() as i32);
+        for child_id in fixed.iter().copied().filter(|child_id| squeezed.contains(child_id)) {
+            measure(
+                nodes,
+                children,
+                child_id,
+                available_space.with_axis(horizontal, Limit::Max(share.next())),
+                units,
+                context,
+            );
+        }
+    }
     pub fn layout<Id: Key, Widget: LayoutWidget>(
         nodes: &mut SlotMap<Id, Node<Id, Widget>>,
         children: &SecondaryMap<Id, Vec<Id>>,
@@ -200,7 +317,7 @@ impl BoxLayout {
         mut rect: PhysicalRect,
         context: &mut Widget::Context,
     ) -> BoolVector2D {
-        let child_ids = participating(nodes, children, id);
+        let child_ids = placed(nodes, children, id);
         let style = &nodes[id].style;
         let direction = style.direction;
         let horizontal = direction.horizontal();
@@ -280,7 +397,7 @@ impl StackLayout {
         let main_align = style.main_align;
         let cross_align = style.cross_align;
         let mut overflow = BoolVector2D { x: false, y: false };
-        for child_id in participating(nodes, children, id) {
+        for child_id in placed(nodes, children, id) {
             let child = &nodes[child_id];
             let align = if child.style.grow { Align::Stretch } else { main_align };
             let main_placement = Placement {
@@ -433,7 +550,7 @@ impl GridLayout {
         columns: Columns,
         context: &mut Widget::Context,
     ) -> BoolVector2D {
-        let child_ids = participating(nodes, children, id);
+        let child_ids = placed(nodes, children, id);
         if child_ids.is_empty() {
             return BoolVector2D { x: false, y: false };
         }
