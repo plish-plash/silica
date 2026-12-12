@@ -225,8 +225,8 @@ impl BoxLayout {
         }
     }
     /// Makes room along the main axis if the measured children that don't grow, `fixed`, don't fit in the space
-    /// `available_space` offers with the gaps between all `count` children: drops children, then measures the
-    /// longest squeezable ones again in less space (see [`Shrink`]).
+    /// `available_space` offers with the gaps between all `count` children: drops children, showing the drop
+    /// indicators if it does, then measures the longest squeezable ones again in less space (see [`Shrink`]).
     #[allow(clippy::too_many_arguments)]
     fn shrink<Id: Key, Widget: LayoutWidget>(
         nodes: &mut SlotMap<Id, Node<Id, Widget>>,
@@ -239,6 +239,15 @@ impl BoxLayout {
         units: Units,
         context: &mut Widget::Context,
     ) {
+        // Indicators are left out until something is dropped.
+        let (indicators, fixed): (Vec<Id>, Vec<Id>) = fixed
+            .iter()
+            .partition(|child_id| nodes[**child_id].style.shrink == Shrink::DropIndicator);
+        for child_id in &indicators {
+            nodes[*child_id].area.dropped = true;
+        }
+        count -= indicators.len();
+        let fixed = &fixed[..];
         let Some(space) = available_space.axis(horizontal).bound() else {
             return;
         };
@@ -260,6 +269,13 @@ impl BoxLayout {
             })
             .collect();
         droppable.sort_by_key(|(priority, index, _)| (*priority, std::cmp::Reverse(*index)));
+        if !droppable.is_empty() {
+            for child_id in indicators {
+                nodes[child_id].area.dropped = false;
+                over += child_length(nodes, child_id) + if count > 0 { gap } else { 0 };
+                count += 1;
+            }
+        }
         for (_, _, child_id) in droppable {
             if over <= 0 {
                 return;

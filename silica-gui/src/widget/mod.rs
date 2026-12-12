@@ -1,4 +1,5 @@
 mod action_bar;
+mod breadcrumbs;
 mod builder;
 mod button;
 mod dropdown;
@@ -21,8 +22,9 @@ mod text;
 mod titlebar;
 
 pub use self::{
-    action_bar::*, builder::*, button::*, dropdown::*, form::*, group::*, label::*, list::*, picture::*, progress::*,
-    scroll::*, segmented::*, slider::*, spin::*, split::*, splitter::*, tabs::*, text::*, titlebar::*,
+    action_bar::*, breadcrumbs::*, builder::*, button::*, dropdown::*, form::*, group::*, label::*, list::*,
+    picture::*, progress::*, scroll::*, segmented::*, slider::*, spin::*, split::*, splitter::*, tabs::*, text::*,
+    titlebar::*,
 };
 pub(crate) use self::{exclusive::*, menu::*};
 use crate::*;
@@ -54,7 +56,8 @@ pub trait Widget: Upcast + 'static {
     /// [`context.scale()`](LayoutContext::scale). Text is shaped at its physical size, so the text that is measured is
     /// the text that is drawn.
     ///
-    /// - It is called once per layout pass, and must return the same result for the same input.
+    /// - It is called once per layout pass, or more if its node or one around it is [squeezed](Shrink::Squeeze), and
+    ///   must return the same result for the same input.
     /// - An axis may be [`Limit::Unbounded`], and the widget must still return a finite size for it.
     /// - The final area may be larger or smaller than the size returned here.
     ///

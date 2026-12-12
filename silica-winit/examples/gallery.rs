@@ -1,6 +1,7 @@
 //! A showcase of every built-in widget: push buttons, buttons of commands with roles, a split button, text fields, a
-//! spin box, a dropdown, segmented controls, a progress bar, tabs, a check box and a slider. Each one reports what
-//! happened in the label at the top. The split button's Save As asks where to save in the platform's file dialog.
+//! spin box, a dropdown, segmented controls, breadcrumbs, a progress bar, tabs, a check box and a slider. Each one
+//! reports what happened in the label at the top. The split button's Save As asks where to save in the platform's file
+//! dialog.
 //!
 //! Run it with:
 //!
@@ -248,6 +249,28 @@ fn build_gui(gui: &mut Gui) -> NodeId {
                         .build(gui, move |mut context, number| {
                             label.set_text(context.gui(), &format!("Workspace {number}"));
                         }),
+                )
+                // Breadcrumbs: a path, whose items after the first are dropped into a menu when the window is too
+                // narrow for them. Going back to an item removes the ones after it.
+                .child(
+                    Breadcrumbs::builder(
+                        "Location",
+                        [
+                            "Computer",
+                            "home",
+                            "ada",
+                            "projects",
+                            "silica",
+                            "silica-gui",
+                            "src",
+                            "widget",
+                        ]
+                        .map(|folder| (folder, folder)),
+                    )
+                    .grow()
+                    .build(gui, move |mut context, folder| {
+                        label.set_text(context.gui(), &format!("Went to {folder}"));
+                    }),
                 )
                 .build(gui),
         )

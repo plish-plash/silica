@@ -578,6 +578,17 @@ impl ButtonBuilder<Segment> {
     {
         self.build_toggled(gui, on_toggled)
     }
+    /// Creates the segment on its own, calling `on_clicked` each time it is activated without turning it on or off,
+    /// for breadcrumbs. A segment that is on is the current item for assistive technology.
+    pub(crate) fn build_action<F>(self, gui: &mut Gui, on_clicked: F) -> WidgetId<Button<Segment>>
+    where
+        F: Fn(EventContext<Button<Segment>>) + 'static,
+    {
+        let toggled = self.toggled;
+        let segment = self.build_push(gui, on_clicked);
+        segment.set_on(gui, toggled);
+        segment
+    }
 }
 impl ButtonBuilder<Stepper> {
     /// Creates the button, which calls `on_clicked` each time it is activated.
@@ -707,6 +718,13 @@ impl Button {
     /// control.
     pub(crate) fn segment_builder(label: &str, joined: Sides) -> ButtonBuilder<Segment> {
         let mut builder = ButtonBuilder::new(ButtonKind::Segment, Some(label), None);
+        builder.joined = joined;
+        builder
+    }
+    /// A builder for a segment showing an ellipsis, named `name`, joined to its neighbors on the `joined` sides, for
+    /// what doesn't fit beside it.
+    pub(crate) fn ellipsis_segment_builder(name: &str, joined: Sides) -> ButtonBuilder<Segment> {
+        let mut builder = ButtonBuilder::new(ButtonKind::Segment, Some("…"), Some(name));
         builder.joined = joined;
         builder
     }
@@ -964,6 +982,10 @@ impl<K: 'static> Widget for Button<K> {
         match &self.on_clicked {
             ButtonEvent::Toggle(_) | ButtonEvent::Exclusive(..) if role == Role::Tab => node.set_selected(self.toggled),
             ButtonEvent::Toggle(_) | ButtonEvent::Exclusive(..) => node.set_toggled(Toggled::from(self.toggled)),
+            // A breadcrumb: the one that is on is where the user is.
+            ButtonEvent::Normal(_) if self.kind == ButtonKind::Segment && self.toggled => {
+                node.set_aria_current(accessibility::accesskit::AriaCurrent::Location)
+            }
             _ => {}
         }
         if let Some(shortcut) = self.shortcut {

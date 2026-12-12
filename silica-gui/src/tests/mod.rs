@@ -2,6 +2,7 @@
 
 mod accessibility;
 mod action_bar;
+mod breadcrumbs;
 mod command;
 mod context_menu;
 mod default_button;

@@ -610,6 +610,53 @@ fn drop_removes_the_lowest_priorities_first() {
 }
 
 #[test]
+fn a_drop_indicator_shows_only_while_children_are_dropped() {
+    // Breadcrumbs: the first and last items stay, and an indicator after the first stands for those dropped.
+    let mut tree = Tree::default();
+    let first = tree.leaf(20, 10);
+    let indicator = tree.shrinking_leaf(Shrink::DropIndicator, 10, 10);
+    let middle: Vec<_> = (1..=3)
+        .map(|priority| tree.shrinking_leaf(Shrink::Drop(priority), 20, 20))
+        .collect();
+    let last = tree.leaf(20, 10);
+    let children: Vec<_> = [first, indicator]
+        .into_iter()
+        .chain(middle.iter().copied())
+        .chain([last])
+        .collect();
+    let root = tree.container(style(|s| s.gap = 5), &children);
+    // Everything but the indicator fits: 120 wide with gaps.
+    tree.layout(root, 120, 50);
+    assert!(tree.area(indicator).dropped && tree.area(indicator).hidden);
+    assert!(middle.iter().all(|item| !tree.area(*item).dropped));
+    assert_eq!(tree.rect(middle[0]), rect(25, 0, 20, 50));
+    // One pixel less: the indicator takes 15, so one item is dropped to make room for it.
+    tree.layout(root, 119, 50);
+    assert!(!tree.area(indicator).dropped && !tree.area(indicator).hidden);
+    let dropped: Vec<bool> = middle.iter().map(|item| tree.area(*item).dropped).collect();
+    assert_eq!(dropped, [true, false, false]);
+    assert_eq!(tree.rect(indicator), rect(25, 0, 10, 50));
+    assert_eq!(tree.rect(middle[1]), rect(40, 0, 20, 50));
+    assert_eq!(tree.rect(last), rect(90, 0, 20, 50));
+    // Narrower: two dropped, the nearest the first item first.
+    tree.layout(root, 90, 50);
+    let dropped: Vec<bool> = middle.iter().map(|item| tree.area(*item).dropped).collect();
+    assert_eq!(dropped, [true, true, false]);
+    assert_eq!(tree.rect(middle[2]), rect(40, 0, 20, 50));
+    assert_eq!(tree.rect(last), rect(65, 0, 20, 50));
+    // In unbounded space, nothing is dropped, so the indicator isn't shown.
+    measure(
+        &mut tree.nodes,
+        &tree.children,
+        root,
+        PhysicalSizeLimit::UNBOUNDED,
+        Units::identity(),
+        &mut (),
+    );
+    assert!(tree.area(indicator).dropped);
+}
+
+#[test]
 fn drop_comes_before_squeeze() {
     let mut tree = Tree::default();
     let squeezed = tree.shrinking_leaf(Shrink::Squeeze, 60, 0);

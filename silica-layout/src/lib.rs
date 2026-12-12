@@ -411,6 +411,10 @@ pub enum Shrink {
     /// [collapsed](Visibility::Collapsed), and its [`Area::dropped`] and [`Area::hidden`] are set. Children are dropped
     /// in order of priority, the lowest first, and the last first among equal priorities.
     Drop(u8),
+    /// The node is shown only while the box drops some of its other children, and dropped otherwise: a button that
+    /// shows the dropped children in a menu, for example. When the box has to drop children, it makes room for this
+    /// node first, so the children dropped are those that don't fit beside it.
+    DropIndicator,
 }
 
 /// How a node arranges its children.
@@ -776,7 +780,8 @@ pub trait LayoutWidget {
     type Context: ?Sized;
     /// Returns the size of the widget's content in physical pixels, given the space available for the content box.
     ///
-    /// - It is called once per layout pass, and must return the same result for the same input.
+    /// - It is called once per layout pass, or more if its node or one around it is [squeezed](Shrink::Squeeze), and
+    ///   must return the same result for the same input.
     /// - An axis may be [`Limit::Unbounded`], and the widget must still return a finite size for it.
     /// - The final [`Area`] may be larger or smaller than the size returned here.
     fn measure(&mut self, available_space: PhysicalSizeLimit, context: &mut Self::Context) -> PhysicalSize;
