@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use parley::{Alignment, AlignmentOptions, FontStyle, FontWeight, Layout, LineHeight, StyleProperty};
+use parley::{Alignment, AlignmentOptions, Cluster, FontStyle, FontWeight, Layout, LineHeight, StyleProperty};
 use silica_theme::TextBrush;
 
 use crate::{ColorRole, Font, FontSystem, PhysicalSize, ScaleFactor, ToPhysical};
@@ -27,6 +27,18 @@ impl From<TextAlign> for Alignment {
             TextAlign::End => Alignment::End,
         }
     }
+}
+
+/// What a [`TextLayout`] does with text wider than the width it is laid out in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TextOverflow {
+    /// Breaks it into lines at that width.
+    #[default]
+    Wrap,
+    /// Keeps it on one line, and shows as much of its start as fits followed by an ellipsis (…), for text whose width
+    /// comes from outside, such as a tab's or a squeezed button's (see [`Shrink::Squeeze`](crate::Shrink::Squeeze)).
+    /// Newlines still start new lines, so this is for text without them.
+    Ellipsis,
 }
 
 /// How a span of rich text differs from the text around it (see [`Label::set_rich_text`](crate::Label::set_rich_text)).
@@ -82,11 +94,23 @@ pub struct TextLayout {
     text: String,
     spans: Vec<(Range<usize>, SpanStyle)>,
     align: TextAlign,
+    overflow: TextOverflow,
     layout: Layout<TextBrush>,
     /// `None` when the text must be shaped again.
     shaped: Option<Shaped>,
+    /// The font system the text was last shaped with, to shorten it in [`break_lines`](Self::break_lines).
+    font_system: Option<FontSystem>,
     /// The width the lines were last broken at.
     width: Option<Option<i32>>,
+    /// With [`TextOverflow::Ellipsis`], the width of the whole text on one line and of an ellipsis alone, found
+    /// when it is shaped.
+    natural_width: f32,
+    ellipsis_width: f32,
+    /// With [`TextOverflow::Ellipsis`], the shortened text and the width it was shortened for, kept while the whole
+    /// text is shown, since a squeezed label is measured at its whole width and then its shortened one in each pass.
+    shortened: Option<(i32, Layout<TextBrush>)>,
+    /// Whether [`shortened`](Self::shortened) is what is shown.
+    shows_shortened: bool,
 }
 
 impl TextLayout {
@@ -96,9 +120,15 @@ impl TextLayout {
             text: text.to_string(),
             spans: Vec::new(),
             align: TextAlign::Start,
+            overflow: TextOverflow::Wrap,
             layout: Layout::new(),
             shaped: None,
+            font_system: None,
             width: None,
+            natural_width: 0.0,
+            ellipsis_width: 0.0,
+            shortened: None,
+            shows_shortened: false,
         }
     }
     /// The text, without its spans' styles.
@@ -126,6 +156,17 @@ impl TextLayout {
     pub fn set_align(&mut self, align: TextAlign) {
         self.align = align;
         self.width = None;
+        self.shortened = None;
+    }
+    /// Sets what happens to text wider than the width it is laid out in. The default is [`TextOverflow::Wrap`].
+    pub fn set_overflow(&mut self, overflow: TextOverflow) {
+        self.overflow = overflow;
+        self.shaped = None;
+    }
+    /// Whether the text is shown shortened, ending in an ellipsis, after the last layout (see
+    /// [`TextOverflow::Ellipsis`]).
+    pub fn is_shortened(&self) -> bool {
+        self.shows_shortened
     }
     /// Shapes the text again on the next [`layout`](Self::layout), for a widget whose theme changed.
     pub fn invalidate(&mut self) {
@@ -134,6 +175,9 @@ impl TextLayout {
     /// Shapes the text in `font` at `scale` if it hasn't been, breaks it into lines no wider than `max_width` physical
     /// pixels (`None` for no limit, so that only newlines break lines), and aligns them within that width (or the
     /// widest line). Returns the size of the text, rounded up: the widest line by the height of the lines.
+    ///
+    /// With [`TextOverflow::Ellipsis`], text wider than `max_width` is shortened to fit instead (see
+    /// [`break_lines`](Self::break_lines)).
     pub fn layout(
         &mut self,
         font_system: &FontSystem,
@@ -143,45 +187,114 @@ impl TextLayout {
     ) -> PhysicalSize {
         let shaped = Shaped { font, scale };
         if self.shaped != Some(shaped) {
-            let (mut fonts, mut layouts) = font_system.contexts();
-            let mut builder = layouts.ranged_builder(&mut fonts, &self.text, scale.get(), true);
-            builder.push_default(StyleProperty::FontFamily(font_system.family().clone()));
-            builder.push_default(StyleProperty::FontSize(font.size));
-            builder.push_default(StyleProperty::LineHeight(LineHeight::Absolute(font.line_height)));
-            builder.push_default(StyleProperty::FontWeight(FontWeight::new(font.weight as f32)));
-            builder.push_default(StyleProperty::Locale(font_system.locale()));
-            for (range, style) in &self.spans {
-                if let Some(weight) = style.weight {
-                    builder.push(StyleProperty::FontWeight(FontWeight::new(weight as f32)), range.clone());
-                }
-                if style.italic {
-                    builder.push(StyleProperty::FontStyle(FontStyle::Italic), range.clone());
-                }
-                if let Some(color) = style.color {
-                    builder.push(StyleProperty::Brush(Some(color)), range.clone());
-                }
-            }
-            builder.build_into(&mut self.layout, &self.text);
+            build(font_system, shaped, &self.text, &self.spans, &mut self.layout);
             self.shaped = Some(shaped);
+            self.font_system = Some(font_system.clone());
             self.width = None;
+            self.shortened = None;
+            self.shows_shortened = false;
+            if self.overflow == TextOverflow::Ellipsis {
+                self.layout.break_all_lines(None);
+                self.natural_width = self.layout.width();
+                let mut ellipsis = Layout::new();
+                build(font_system, shaped, ELLIPSIS, &[], &mut ellipsis);
+                ellipsis.break_all_lines(None);
+                self.ellipsis_width = ellipsis.width();
+            }
         }
         self.break_lines(max_width)
     }
     /// Breaks the text into lines no wider than `max_width` again, in the font and scale of the last
     /// [`layout`](Self::layout), such as at a widget's final width. Does nothing before the text is laid out. Returns
     /// the size of the text.
+    ///
+    /// With [`TextOverflow::Ellipsis`], text wider than `max_width` is shortened instead: as much of its start as fits
+    /// with an ellipsis after it, or the ellipsis alone if nothing fits. The size returned is then at least
+    /// `max_width` wide, all the width the text was offered, though what is drawn may be a little narrower.
     pub fn break_lines(&mut self, max_width: Option<i32>) -> PhysicalSize {
-        if self.shaped.is_some() && self.width != Some(max_width) {
-            self.layout
-                .set_alignment(self.align.into(), AlignmentOptions::default());
-            self.layout.break_all_lines(max_width.map(|width| width as f32));
-            self.width = Some(max_width);
+        if self.shaped.is_none() {
+            return self.size();
         }
-        self.size()
+        let shorten = self.overflow == TextOverflow::Ellipsis
+            && max_width.is_some_and(|width| self.natural_width.ceil() as i32 > width);
+        match max_width {
+            Some(width) if shorten => {
+                if self.shortened.as_ref().is_none_or(|(shortened, _)| *shortened != width) {
+                    let layout = self.shorten(width);
+                    self.shortened = Some((width, layout));
+                }
+                self.shows_shortened = true;
+                let size = self.size();
+                PhysicalSize::new(size.width.max(width), size.height)
+            }
+            _ => {
+                self.shows_shortened = false;
+                if self.width != Some(max_width) {
+                    self.layout
+                        .set_alignment(self.align.into(), AlignmentOptions::default());
+                    self.layout.break_all_lines(max_width.map(|width| width as f32));
+                    self.width = Some(max_width);
+                }
+                self.size()
+            }
+        }
     }
-    /// The size of the text at the last [`layout`](Self::layout), rounded up.
+    /// The longest start of the text that fits in `width` with an ellipsis after it, laid out and aligned in `width`.
+    /// The text must have been shaped, and broken into lines at no width or at one it fits in.
+    fn shorten(&self, width: i32) -> Layout<TextBrush> {
+        let (Some(shaped), Some(font_system)) = (self.shaped, &self.font_system) else {
+            return Layout::new();
+        };
+        // The cut is found from the advances of the clusters of the text as shaped whole, which is one shaping. The
+        // shortened text is shaped again, and may come out a little wider where the cut changes shaping (kerning
+        // across it, or Arabic joining), so a character at a time is taken off while it doesn't fit.
+        let room = width as f32 - self.ellipsis_width;
+        let mut end = 0;
+        let mut used = 0.0;
+        let mut cluster = Cluster::from_byte_index(&self.layout, 0);
+        while let Some(current) = cluster {
+            if current.is_hard_line_break() {
+                break;
+            }
+            used += current.advance();
+            if used > room {
+                break;
+            }
+            end = current.text_range().end;
+            cluster = current.next_logical();
+        }
+        let mut layout = Layout::new();
+        loop {
+            let start = self.text[..end].trim_end();
+            let text = format!("{start}{ELLIPSIS}");
+            let spans: Vec<(Range<usize>, SpanStyle)> = self
+                .spans
+                .iter()
+                .filter(|(range, _)| range.start < start.len())
+                .map(|(range, style)| (range.start..range.end.min(start.len()), *style))
+                .collect();
+            build(font_system, shaped, &text, &spans, &mut layout);
+            layout.break_all_lines(None);
+            if layout.width().ceil() as i32 <= width || start.is_empty() {
+                break;
+            }
+            end = start.char_indices().next_back().map_or(0, |(index, _)| index);
+        }
+        layout.set_alignment(self.align.into(), AlignmentOptions::default());
+        layout.break_all_lines(Some(width as f32));
+        layout
+    }
+    /// What is shown: the text, or the shortened text.
+    fn shown(&self) -> &Layout<TextBrush> {
+        match &self.shortened {
+            Some((_, shortened)) if self.shows_shortened => shortened,
+            _ => &self.layout,
+        }
+    }
+    /// The size of the text as shown at the last [`layout`](Self::layout), rounded up.
     pub fn size(&self) -> PhysicalSize {
-        PhysicalSize::new(self.layout.width().ceil() as i32, self.layout.height().ceil() as i32)
+        let layout = self.shown();
+        PhysicalSize::new(layout.width().ceil() as i32, layout.height().ceil() as i32)
     }
     /// The height of a line in the font the text was last laid out in, in physical pixels.
     pub fn line_height(&self) -> i32 {
@@ -191,6 +304,39 @@ impl TextLayout {
     }
     /// The parley layout, to draw.
     pub(crate) fn parley(&self) -> &Layout<TextBrush> {
-        &self.layout
+        self.shown()
     }
+}
+
+/// What shortened text ends in.
+const ELLIPSIS: &str = "…";
+
+/// Shapes `text`, with `spans` styled, in the font and scale of `shaped`, into `layout`.
+fn build(
+    font_system: &FontSystem,
+    shaped: Shaped,
+    text: &str,
+    spans: &[(Range<usize>, SpanStyle)],
+    layout: &mut Layout<TextBrush>,
+) {
+    let Shaped { font, scale } = shaped;
+    let (mut fonts, mut layouts) = font_system.contexts();
+    let mut builder = layouts.ranged_builder(&mut fonts, text, scale.get(), true);
+    builder.push_default(StyleProperty::FontFamily(font_system.family().clone()));
+    builder.push_default(StyleProperty::FontSize(font.size));
+    builder.push_default(StyleProperty::LineHeight(LineHeight::Absolute(font.line_height)));
+    builder.push_default(StyleProperty::FontWeight(FontWeight::new(font.weight as f32)));
+    builder.push_default(StyleProperty::Locale(font_system.locale()));
+    for (range, style) in spans {
+        if let Some(weight) = style.weight {
+            builder.push(StyleProperty::FontWeight(FontWeight::new(weight as f32)), range.clone());
+        }
+        if style.italic {
+            builder.push(StyleProperty::FontStyle(FontStyle::Italic), range.clone());
+        }
+        if let Some(color) = style.color {
+            builder.push(StyleProperty::Brush(Some(color)), range.clone());
+        }
+    }
+    builder.build_into(layout, text);
 }

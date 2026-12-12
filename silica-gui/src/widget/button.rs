@@ -323,7 +323,11 @@ impl<K> ButtonBuilder<K> {
         } else if let Some(text) = self.label {
             let label = Button::create_label(gui, &text);
             if self.icon.is_some() {
-                gui.modify_style(label, |style| style.grow = false);
+                // Measured with the icon rather than after it, so it is squeezed to make room for it.
+                gui.modify_style(label, |style| {
+                    style.grow = false;
+                    style.shrink = Shrink::Squeeze;
+                });
                 pad_around_children(gui, widget.into(), &[label.into()]);
             }
             gui.add_child(widget, label);
@@ -651,9 +655,10 @@ impl Button {
     /// A button's minimum size: [`MetricRole::BUTTON_MIN_WIDTH`] by [`MetricRole::CONTROL_HEIGHT`].
     pub(super) const METRIC_STYLE: MetricStyle =
         MetricStyle::min_size(MetricRole::BUTTON_MIN_WIDTH, MetricRole::CONTROL_HEIGHT);
-    /// The metrics of a label in a button: grows to fill it, with [`MetricRole::BUTTON_PADDING`] around it.
+    /// The metrics of a label in a button: grows to fill it, with [`MetricRole::BUTTON_PADDING`] around it, and ends
+    /// in an ellipsis rather than wrapping, so that a button made narrower than its label keeps one line.
     pub(super) fn label_builder(text: &str) -> LabelBuilder<'_> {
-        Label::builder(text).grow().metric_style(MetricStyle {
+        Label::builder(text).grow().ellipsize().metric_style(MetricStyle {
             margin: Some(MetricRole::BUTTON_PADDING),
             ..Default::default()
         })
@@ -662,7 +667,9 @@ impl Button {
         Self::label_builder(text).align(TextAlign::Center).build(gui)
     }
 
-    /// A builder for a push button with a centered text `label`, which is also its accessible name.
+    /// A builder for a push button with a centered text `label`, which is also its accessible name. The label ends in
+    /// an ellipsis if the button is narrower than it, as when the button is [squeezed](Shrink::Squeeze) in a row,
+    /// such as a desktop panel's buttons for its windows.
     pub fn builder(label: &str) -> ButtonBuilder<PushButton> {
         ButtonBuilder::new(ButtonKind::Button, Some(label), None)
     }
@@ -692,8 +699,9 @@ impl Button {
         builder
     }
     /// A builder for a tab with a text `label`, for a tab view.
+    /// Tabs are squeezed, their labels ending in an ellipsis, when the tab bar is too narrow for them.
     pub(crate) fn tab_builder(label: &str) -> ButtonBuilder<Tab> {
-        ButtonBuilder::new(ButtonKind::Tab, Some(label), None)
+        ButtonBuilder::new(ButtonKind::Tab, Some(label), None).shrink(Shrink::Squeeze)
     }
     /// A builder for a segment with a text `label`, joined to its neighbors on the `joined` sides, for a segmented
     /// control.

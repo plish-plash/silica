@@ -15,6 +15,7 @@ pub struct LabelBuilder<'a> {
     font: FontRole,
     color: Option<ColorRole>,
     align: TextAlign,
+    overflow: TextOverflow,
 }
 
 impl<'a> LabelBuilder<'a> {
@@ -25,6 +26,7 @@ impl<'a> LabelBuilder<'a> {
             font: FontRole::BODY,
             color: None,
             align: TextAlign::Start,
+            overflow: TextOverflow::Wrap,
         }
     }
     /// Sets the font role of the text, such as [`FontRole::TITLE`], which gives its size, line height and weight. The
@@ -43,9 +45,18 @@ impl<'a> LabelBuilder<'a> {
         self.align = align;
         self
     }
+    /// Keeps the text on one line, ending in an ellipsis (…) where it is wider than the label, rather than wrapping
+    /// (see [`TextOverflow::Ellipsis`]): for text whose width comes from outside, such as a name in a row that may be
+    /// [squeezed](Shrink::Squeeze). The label is then measured no wider than the space it is offered, unless even
+    /// the ellipsis doesn't fit. The full text stays its accessible name.
+    pub fn ellipsize(mut self) -> Self {
+        self.overflow = TextOverflow::Ellipsis;
+        self
+    }
     /// Creates the label node.
     pub fn build(self, gui: &mut Gui) -> WidgetId<Label> {
         let mut label = Label::new(gui.font_system(), self.font, self.align, self.text);
+        label.text.set_overflow(self.overflow);
         label.color = self.color;
         self.node.build_widget(gui, label)
     }
@@ -59,7 +70,8 @@ impl Builder for LabelBuilder<'_> {
 /// Text, measured and drawn with the theme's fonts in the foreground color where it is drawn (unless it has a color
 /// role): the theme's foreground, or what a widget around it set, such as a disabled button's dimmed color.
 ///
-/// The text wraps to the width its node is given. The label's measured size is the size of its text.
+/// The text wraps to the width its node is given, or with [`LabelBuilder::ellipsize`], ends in an ellipsis where it
+/// doesn't fit. The label's measured size is the size of its text.
 ///
 /// Create one with [`Label::builder`].
 pub struct Label {
@@ -97,9 +109,15 @@ impl Label {
         self.text.size()
     }
 
-    /// The text, without the styles of its spans. Lines are separated by newlines.
+    /// The text, without the styles of its spans. Lines are separated by newlines. This is the whole text, even
+    /// where it is [shortened](Self::is_shortened).
     pub fn text(&self) -> String {
         self.text.text().to_string()
+    }
+    /// Whether the text is shown shortened, ending in an ellipsis, since the last layout (see
+    /// [`LabelBuilder::ellipsize`]).
+    pub fn is_shortened(&self) -> bool {
+        self.text.is_shortened()
     }
     /// Replaces the text with plain text.
     ///

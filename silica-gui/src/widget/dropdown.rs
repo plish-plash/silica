@@ -6,6 +6,9 @@ use crate::*;
 ///
 /// `T` is the app's own option type. The handler receives the option the user picked. Create one with
 /// [`DropdownButton::builder`].
+///
+/// In a row too narrow for it, a dropdown is [squeezed](Shrink::Squeeze) before the controls around it, and its
+/// label ends in an ellipsis: the whole option is in the menu.
 pub struct DropdownButton<T> {
     state: ButtonState,
     /// Opens the menu below the dropdown.
@@ -69,7 +72,10 @@ impl<T: Clone + 'static> DropdownButton<T> {
             .unzip();
         DropdownButtonBuilder {
             node: NodeBuilder::new()
-                .style(Button::style())
+                .style(Style {
+                    shrink: Shrink::Squeeze,
+                    ..Button::style()
+                })
                 .metric_style(Button::METRIC_STYLE)
                 .name(name),
             options,

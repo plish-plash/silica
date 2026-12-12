@@ -292,50 +292,23 @@ struct TitleText {
     /// The title bar's border box, which the title is centered on.
     bounds: Rc<Cell<PhysicalRect>>,
     font_system: FontSystem,
-    /// The whole title.
+    /// The title, which ends in an ellipsis where it doesn't fit.
     text: TextLayout,
-    /// The font and scale the title was last measured in.
-    shaped: Option<(Font, ScaleFactor)>,
-    /// What is shown when the whole title doesn't fit: as much of it as fits with an ellipsis, and the width it was
-    /// shortened for.
-    shortened: Option<(i32, TextLayout)>,
 }
 
 impl TitleText {
     fn new(font_system: &FontSystem, title: &str, bounds: Rc<Cell<PhysicalRect>>) -> Self {
+        let mut text = TextLayout::new(title);
+        text.set_overflow(TextOverflow::Ellipsis);
         TitleText {
             bounds,
             font_system: font_system.clone(),
-            text: TextLayout::new(title),
-            shaped: None,
-            shortened: None,
+            text,
         }
     }
     /// Shows the title, `title`, in place of the one shown.
     fn set_text(&mut self, title: &str) {
         self.text.set_text(title);
-        self.shortened = None;
-    }
-    /// The longest start of the title that fits in `width` with an ellipsis after it, laid out.
-    fn shorten(&self, width: i32, font: Font, scale: ScaleFactor) -> TextLayout {
-        let title = self.text.text();
-        let ends: Vec<usize> = title.char_indices().map(|(index, _)| index).collect();
-        let layout = |count: usize| {
-            let mut text = TextLayout::new(&format!("{}…", title[..ends[count]].trim_end()));
-            let size = text.layout(&self.font_system, font, scale, None);
-            (text, size.width <= width)
-        };
-        // The most characters that fit: at least none, so that the ellipsis shows something was cut.
-        let (mut fits, mut too_many) = (0, ends.len());
-        while too_many - fits > 1 {
-            let middle = (fits + too_many) / 2;
-            if layout(middle).1 {
-                fits = middle;
-            } else {
-                too_many = middle;
-            }
-        }
-        layout(fits).0
     }
 }
 
@@ -350,30 +323,18 @@ impl Widget for TitleText {
     fn theme_changed(&mut self, theme: &Theme) {
         self.font_system = theme.font_system().clone();
         self.text.invalidate();
-        self.shortened = None;
     }
     fn measure(&mut self, _available_space: PhysicalSizeLimit, context: &mut LayoutContext) -> PhysicalSize {
         let font = crate::theme::font(context.theme(), FontRole::HEADING);
         let size = self.text.layout(&self.font_system, font, context.scale(), None);
-        if self.shaped != Some((font, context.scale())) {
-            self.shaped = Some((font, context.scale()));
-            self.shortened = None;
-        }
         PhysicalSize::new(0, size.height)
     }
     fn layout(&mut self, area: &Area, _context: &mut LayoutContext) {
-        let width = area.content_rect.width();
-        if self.text.size().width <= width {
-            self.shortened = None;
-        } else if self.shortened.as_ref().is_none_or(|(shortened, _)| *shortened != width)
-            && let Some((font, scale)) = self.shaped
-        {
-            self.shortened = Some((width, self.shorten(width, font, scale)));
-        }
+        self.text.break_lines(Some(area.content_rect.width()));
     }
     fn draw(&mut self, context: &mut DrawContext) {
         let rect = context.area().content_rect;
-        let text = self.shortened.as_ref().map_or(&self.text, |(_, shortened)| shortened);
+        let text = &self.text;
         let x = title_x(self.bounds.get(), rect, text.size().width);
         let origin = PhysicalPoint::new(x, rect.min_y() + (rect.height() - text.size().height) / 2);
         let renderer = context.renderer();

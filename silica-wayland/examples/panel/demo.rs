@@ -25,6 +25,14 @@ struct Panel {
     notifications: u32,
 }
 
+/// The titles of the windows the panel shows a button for: stand-ins for the windows a real panel would list (with
+/// `wlr-foreign-toplevel-management`, for example).
+const WINDOWS: [&str; 3] = [
+    "Terminal",
+    "Quarterly report, final draft (2).odt — LibreOffice Writer",
+    "silica/silica-layout/src/layout.rs — Text Editor",
+];
+
 /// The time of day in UTC, as `HH:MM:SS`.
 fn clock() -> String {
     let seconds = SystemTime::now()
@@ -62,12 +70,18 @@ impl Panel {
             let quit = Button::builder("Quit").build(gui, |mut context| context.app::<Panel>().send(Message::Quit));
             let label = Label::builder(&clock()).build(gui);
             clock_label = Some(label);
-            let spacer = Gui::row().grow().build(gui);
+            // A button for each window, in the space the rest leaves. The buttons are squeezed to share it when there
+            // isn't room for every title, the longest first.
+            let windows = Gui::row()
+                .grow()
+                .gap(MetricRole::SPACING_RELATED)
+                .children(WINDOWS.map(|title| Button::builder(title).shrink(Shrink::Squeeze).build(gui, |_| {}).into()))
+                .build(gui);
             Gui::row()
                 .cross_align(Align::Center)
                 .gap(MetricRole::SPACING_RELATED)
                 .padding(MetricRole::PANEL_PADDING)
-                .children([workspace.into(), spacer, label.into(), notify.into(), quit.into()])
+                .children([workspace.into(), windows, label.into(), notify.into(), quit.into()])
                 .build(gui)
         });
         if let (Some(panel), Some(label)) = (panel, clock_label) {

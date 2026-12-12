@@ -10,7 +10,8 @@ use crate::*;
 /// next tab.
 ///
 /// The tabs sit directly on the panel, and are drawn after it, so the active tab's look covers the panel's top border
-/// beneath it (see [`VisualRole::BUTTON_TAB`]).
+/// beneath it (see [`VisualRole::BUTTON_TAB`]). When the tab view is too narrow for them, the longest tabs are
+/// [squeezed](Shrink::Squeeze), their labels ending in an ellipsis.
 pub struct TabView {
     tabs: Vec<WidgetId<Button<Tab>>>,
     /// The page of each tab, if the tab view switches pages itself. Empty if the tabs share one content.
