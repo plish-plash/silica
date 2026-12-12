@@ -1,6 +1,6 @@
 # Silica Design
 
-This document describes what silica is for, the principles it enforces, and the visual design language its themes follow. How the parts work, and the decision log for both documents, are in [ARCHITECTURE.md](ARCHITECTURE.md). Both describe the **intended design**: where the code doesn't match it yet, a **Current state** note says so and names the [ROADMAP](ROADMAP.md) phase that will close the gap.
+This document describes what silica is for, the principles it enforces, and the visual design language its themes follow. How the parts work, and the decision log for both documents, are in [ARCHITECTURE.md](ARCHITECTURE.md), and the work that remains is in [ROADMAP.md](ROADMAP.md).
 
 ## Purpose
 
@@ -184,10 +184,3 @@ A theme defines a short type scale, as font roles with a size, a line height and
 - **One atlas, made for high-resolution screens.** A theme's atlas says how many of its pixels make a logical pixel, and the built-in themes use 2. At 100% the images are drawn at half size, which looks the same as art made for 100%; at 150% and 200% they stay sharp.
 - **Icons are templates too,** drawn in the text color, so they dim with the button they are on. The built-in icons are drawn on a 16-unit canvas with 1.5-unit strokes and round ends, filling a square `icon.size` wide (16), and named as in the freedesktop icon naming specification. On a Linux desktop, the user's icon theme comes first, and the theme's icons are the fallback; an app adds icons of its own with a theme extension. Images that are content, such as photos, aren't icons: they keep their own colors.
 - **An atlas tool** (`tools/atlas`) builds template atlases from a few SVG sources, and recolors them for every visual and theme from a palette that is perceptually even (Oklch). Silica's built-in themes use it, and any theme may, but it isn't required: a theme can ship an atlas made any other way.
-
-> **Current state:** the built-in themes follow this section.
-
-### Open questions
-
-
-High contrast themes are left for later.

@@ -10,8 +10,7 @@ use crate::*;
 /// rounded to the spin box's decimals and clamped to its range, and anything else is replaced by the value before.
 /// The handler is called with each committed value that differs from the one before, not for every key typed.
 ///
-/// Create one with [`SpinBox::builder`]. The buttons don't repeat while they are held yet: hosts have no timers
-/// (ROADMAP Phase 7).
+/// The buttons step when pressed, and repeat while they are held. Create one with [`SpinBox::builder`].
 pub struct SpinBox {
     value: f64,
     min: f64,

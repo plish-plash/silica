@@ -6,7 +6,7 @@
 //! methods), the cursor, the system clipboard (and on Linux the primary selection) and accessibility (through
 //! AccessKit). A window opened without a size is fitted to its GUI. It has no platform-specific code of its own, so it
 //! runs wherever winit does, with one window: popups, such as menus and dropdown lists, stay inside it. Apps that
-//! should feel native on Linux use `silica-wayland` instead (ROADMAP Phase 7.3).
+//! should feel native on Linux use `silica-wayland` instead.
 //!
 //! Drags stay inside the window, since winit can't start the platform's drags. Files dropped from other apps (on X11,
 //! Windows and macOS: winit reports none on Wayland) go to the window's one drop target for files, since winit doesn't

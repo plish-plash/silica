@@ -37,7 +37,7 @@
 //! another window or app, as text, files (`text/uri-list`) or, between the app's own windows, the app's own values, and
 //! text and files dragged from other apps can be dropped on a GUI.
 //!
-//! Not done yet (ROADMAP Phase 7.3): input from more than one seat.
+//! Not done yet (ROADMAP, Applications and backends): input from more than one seat.
 //!
 //! On platforms without Wayland, the crate is empty.
 //!
@@ -221,7 +221,7 @@ pub struct LayerOptions {
     pub margin: (i32, i32, i32, i32),
     /// Whether the surface takes the keyboard focus: `Exclusive` for a launcher, `None` for a panel.
     pub keyboard: KeyboardInteractivity,
-    /// A name that compositors match their rules on (Niri's `layer-rule`s), such as `quartz-panel`.
+    /// A name that compositors match their rules on (Niri's `layer-rule`s), such as `myapp-panel`.
     pub namespace: String,
     /// Whether the surface shows what is behind it wherever its GUI draws nothing, rather than the theme's background
     /// color: for a surface of separate parts, such as a stack of notification bubbles, whose root has no surface

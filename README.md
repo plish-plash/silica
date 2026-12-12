@@ -1,34 +1,96 @@
-# silica
+# Silica
 
-Silica is a small retained-mode GUI library in Rust for native desktop apps, built on wgpu, winit and parley. It can also be embedded in a game engine. It deliberately covers less than toolkits like Qt or GTK: its goal is to **enforce good UI practice at the cost of generality**. Layout is box-based with no absolute positioning, appearance comes from the theme rather than from individual widgets, and widgets follow desktop conventions so applications built with it behave consistently.
+Silica is a small retained-mode GUI library in Rust for native desktop apps, built on wgpu and parley. It runs on Windows, macOS and Linux, has a native Wayland backend for apps that belong on the Linux desktop, and can be embedded in a host that owns the window and the render loop, such as a game engine.
 
-- [DESIGN.md](DESIGN.md): the principles and the visual design language.
-- [ARCHITECTURE.md](ARCHITECTURE.md): how the parts work, and the decision log.
-- [ROADMAP.md](ROADMAP.md): the phased plan.
+## Good practice, enforced
+
+Most toolkits make every kind of interface possible and leave good design to the app. Silica covers less than Qt or GTK, and in exchange it **enforces good UI practice at the cost of generality**: where there is a well-established right way to build an interface, the right way is the easy one, and the alternatives are hard or impossible. Mistakes are caught by the compiler where possible, when a theme loads otherwise, and never while the UI is running.
+
+- **Meaning, not appearance.** UI code names what things are (`button.delete`, `panel`, `font.heading`, `spacing.related`), and the theme decides how they look. There are no colors, borders or pixel lengths in layouts, so every app follows the theme, light or dark, and stays on its grid. Apps that need roles of their own add them with a theme extension, checked when the app starts.
+- **Accessible and keyboard-operable by construction.** Every control's accessible name is a required parameter of its builder, and a form shows that name as the control's label, so it is written once. Every widget can be focused and used from the keyboard, and exposed to screen readers through AccessKit. A drag is never the only way to do something: drag sources and drop targets name the command that does the same.
+- **Desktop conventions built in.** Buttons activate on release, Escape closes popups and dialogs, Enter triggers the default button, and a destructive action can't be the default. A check box's label is part of it, a choice of a few options is a segmented control, and toggled is never shown by looking pressed.
+- **No menu bar.** Actions are commands, defined once with a name, icon, shortcut and enabled state, and offered where their objects are: in a list's selection action bar, in a short app action bar in the title bar, in split buttons for variations of one action, and in context menus that repeat what is offered elsewhere.
+- **Layout by constraints.** Rows, columns, stacks and grids, with no absolute positioning. Layout runs in whole physical pixels, so edges stay sharp at every display scale, and rows that don't fit shrink in ways the app chooses (squeezing tabs, dropping breadcrumbs into a menu).
+- **Deferred, typed events.** Widgets never call app code while input is dispatched: typed handlers are queued and run afterwards, with access to the whole GUI and the app's state. The app holds typed handles to widgets, never references.
+
+The reasoning behind each rule, and the visual design language the built-in themes follow, are in [DESIGN.md](DESIGN.md).
+
+## A small example
+
+```rust
+use silica_app::WindowOptions;
+use silica_gui::*;
+
+#[derive(Default)]
+struct Profile {
+    name: String,
+    public: bool,
+}
+
+fn main() {
+    silica_winit::run(WindowOptions::new("Profile"), Themes::built_in(), Profile::default(), |gui| {
+        // Controls take their name as a parameter: the form shows it as the label, and screen readers read it.
+        let name = TextField::builder("Display name")
+            .build(gui, |mut context, text| context.app::<Profile>().name = text);
+        // A check box's label is part of it: clicking the label toggles it.
+        let public = Button::checkbox_builder("Show my profile to everyone")
+            .build(gui, |mut context, on| context.app::<Profile>().public = on);
+        // An action is a command, defined once; its buttons, menu items and shortcut follow it.
+        let save = Command::builder("Save")
+            .shortcut(Shortcut::new(Modifiers::COMMAND, Key::S))
+            .build(gui, |mut context| println!("Saved {}", context.app::<Profile>().name));
+        let save = Button::command_builder(save).build(gui);
+        gui.set_default_button(Some(save));
+        let form = Form::builder().row(name).unlabeled(public).unlabeled(save).build(gui);
+        // Spacing is a theme metric named by what it separates, never a number of pixels.
+        Gui::column().padding(MetricRole::WINDOW_PADDING).child(form).build(gui)
+    });
+}
+```
+
+The window is sized to fit its content, follows the system's light or dark preference, and the whole form works from the keyboard and with a screen reader.
+
+## Crates
+
+| Crate | What it is |
+|---|---|
+| `silica-gui` | The widget tree, layout, input, focus, events, accessibility, rendering and the built-in widgets. Embedded hosts use it directly. |
+| `silica-theme` | Themes as data: typed roles, the theme file format, extensions, and the built-in light and dark themes. |
+| `silica-app` | The API desktop apps are written against, shared by both backends. |
+| `silica-winit` | The cross-platform backend, on winit: one window, with popups and dialogs inside it. |
+| `silica-wayland` | The native Linux backend: several windows, menus and dropdowns that extend past the window, dialogs and file dialogs, drag and drop with other apps, client-side decorations, the user's icon theme, and layer-shell and session-lock surfaces for panels and lock screens. |
+| `silica-layout`, `silica-wgpu`, `silica-asset`, `silica-color` | The layout engine, GPU helpers, asset loading and colors underneath. |
+
+The crates `silica-gui` depends on never read from the system (theme directories, desktop settings, system fonts) unless the host opts in with a cargo feature, so an embedded app stays self-contained. The core crates also build for the web, although no web host is provided.
 
 ## Running the examples
 
-Run the examples with:
-
 ```sh
-cargo run -p silica-winit --example gallery   # widget showcase
-cargo run -p silica-winit --example text      # scroll area with long text
-cargo run -p silica-winit --example list      # list views, as rows and as a grid
-cargo run -p silica-winit --example icons     # the built-in icons on buttons, and a picture
-cargo run -p silica-winit --example settings  # a small preferences window
-cargo run -p silica-winit --example embed     # a host with its own loop and scene, embedding the GUI
+cargo run -p silica-winit --example gallery         # widget showcase
+cargo run -p silica-winit --example settings        # a small preferences window
+cargo run -p silica-winit --example list            # list views as rows and as a grid, in splitters, with drag and drop
+cargo run -p silica-winit --example text            # a scroll area with long text; open or drop a text file to show it
+cargo run -p silica-winit --example icons           # the built-in icons on buttons, and pictures
+cargo run -p silica-winit --example messages        # an app with messages from another thread
+cargo run -p silica-winit --example embed           # a host with its own loop and scene, embedding the GUI
 cargo run -p silica-winit --example custom_widget   # how to write a widget of your own, step by step
-cargo run -p silica-winit --example messages  # an app with messages from another thread
 ```
 
-On Linux, the native Wayland backend has examples of its own:
+On Linux, the Wayland backend has examples of its own:
 
 ```sh
-cargo run -p silica-wayland --example windows # several windows, a dropdown list past the window, a context menu, a modal dialog
-cargo run -p silica-wayland --example panel   # a layer-shell panel on each output, with a notification bubble
+cargo run -p silica-wayland --example windows   # several windows, menus past the window, dialogs, file dialogs, drag and drop
+cargo run -p silica-wayland --example panel     # a layer-shell panel on each output, with a notification bubble
 ```
 
-The API documentation is generated with `cargo doc --workspace --no-deps --open`. The theme file format is described in the docs of `silica_theme::Theme` ([source](silica-theme/src/format.md)).
+Set `SILICA_THEME=light` or `SILICA_THEME=dark` to run any example in one theme only.
+
+## Documentation
+
+- [DESIGN.md](DESIGN.md): what silica is for, the principles it enforces, and the visual design language.
+- [ARCHITECTURE.md](ARCHITECTURE.md): how the parts work, the contracts for widgets and hosts, and the decision log.
+- [ROADMAP.md](ROADMAP.md): the work done so far, and what remains.
+- The API documentation: `cargo doc --workspace --no-deps --open`. The theme file format is in the docs of `silica_theme::Theme` ([source](silica-theme/src/format.md)).
 
 ## Development
 
@@ -39,3 +101,5 @@ cargo +nightly fmt
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
+
+[tools/headless](tools/headless/README.md) runs the examples in a headless sway, to drive them with real input and take screenshots without touching the desktop session.

@@ -4,11 +4,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-Silica is a small retained-mode GUI library in Rust (a Cargo workspace) for native desktop apps, built on wgpu, winit and parley. It can also be embedded in a game engine. Its defining goal is to **enforce good UI practice at the cost of generality**. Before changing APIs, read [DESIGN.md](DESIGN.md), which has the principles and the visual design language, [ARCHITECTURE.md](ARCHITECTURE.md), which has the target design of each part and the decision log, and [ROADMAP.md](ROADMAP.md), which has the phased plan. DESIGN.md and ARCHITECTURE.md describe the *intended* design; their "Current state" notes say where the code still differs.
+Silica is a small retained-mode GUI library in Rust (a Cargo workspace) for native desktop apps, built on wgpu, winit and parley. It can also be embedded in a game engine. Its defining goal is to **enforce good UI practice at the cost of generality**. Before changing APIs, read [DESIGN.md](DESIGN.md), which has the principles and the visual design language, [ARCHITECTURE.md](ARCHITECTURE.md), which has the design of each part and the decision log, and [ROADMAP.md](ROADMAP.md), which has a short history and the open items by category. DESIGN.md and ARCHITECTURE.md describe the design as it is; work that remains goes in ROADMAP.md, not in notes in those two.
 
 Two goals constrain the design: silica should eventually work as a Linux desktop toolkit that follows the user's system theme, and an embedded app (a game) must stay self-contained. So the crates an embedded host uses (`silica-gui` and everything below it) must never read from the system (theme directories, desktop settings, system fonts) unless the host opts in with a cargo feature, and never require it. The backends aren't bound by this: `silica-wayland` is for apps that belong to the Linux desktop and can read from it freely (the settings portal, for example), and `silica-winit` can use anything winit offers.
 
-The game engine that uses silica (`silica-game`, with `silica-env`) lives in its own repository and depends on silica as a git dependency pinned to a commit. Nothing in this workspace should depend on it or contain game-specific code. Embedding support is tested here through silica's own examples (ROADMAP Phase 4.7).
+Nothing in this workspace should contain code for one app, such as a game engine that embeds silica. Embedding support is tested here through silica's own examples (`embed`).
 
 ## Commands
 
@@ -70,7 +70,7 @@ Key ideas that span several files:
 ## Conventions
 
 - Dependency versions and shared package metadata (version, edition, license) live in the workspace `Cargo.toml`. Crates refer to them with `workspace = true`, and each crate enables the features it uses itself (for example `bytemuck = { workspace = true, features = ["derive"] }`), never relying on another crate to enable them.
-- Every crate has `#![warn(missing_docs)]`, and CI denies warnings, so every new public item needs a doc comment. Doc comments say what an item means and its contract (panics, units, what `None` means), and point to the ROADMAP phase where behavior is known to be wrong or temporary.
+- Every crate has `#![warn(missing_docs)]`, and CI denies warnings, so every new public item needs a doc comment. Doc comments say what an item means and its contract (panics, units, what `None` means), and point to the ROADMAP category (`ROADMAP, Performance`) where behavior is known to be wrong or temporary.
 - The theme format is documented in `silica-theme/src/format.md`, which rustdoc includes in the docs of `Theme`. Update it whenever the config structs in `silica-theme/src/lib.rs` change.
 - Rust edition 2024, maximum line width 120. Imports are grouped as std, external, then crate, and merged per crate (enforced by `cargo +nightly fmt`).
 - Built-in widgets use only `Gui`'s public API (`children`, `reveal`, `set_focus_from_keyboard`, ...), never its private fields, so that anything they do, a custom widget in another crate can do too. The custom widget guide is `silica-winit/examples/custom_widget.rs`: keep it in step with the `Widget` trait and the rules in ARCHITECTURE.md, Custom widgets. Each widget, or closely related group, has its own file in `silica-gui/src/widget/`.

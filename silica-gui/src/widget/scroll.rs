@@ -95,8 +95,6 @@ pub struct ScrollArea {
 
 impl ScrollArea {
     /// How far one line of a mouse wheel scrolls, in logical pixels.
-    ///
-    /// Phase 5 may move this into the theme's metrics.
     pub const LINE_HEIGHT: f32 = 48.0;
 
     /// A builder for a scroll area without scrollbars yet: add one or both.

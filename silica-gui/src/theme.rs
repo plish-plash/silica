@@ -14,8 +14,7 @@ use crate::{
 };
 
 /// The color of `role` in `theme`, or transparent, with a warning, if the theme defines neither it nor a role it falls
-/// back to. Built-in roles are always defined; an app's own roles are checked when themes support role sets (ROADMAP
-/// Phase 5).
+/// back to. Built-in roles are always defined, and an app's own roles are checked by its role set, if it declares one.
 pub(crate) fn role_color(theme: &Theme, role: ColorRole) -> Rgba {
     theme.color(role).unwrap_or_else(|| {
         log::warn!("the theme has no color for {role:?}");

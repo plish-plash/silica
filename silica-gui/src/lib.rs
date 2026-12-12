@@ -540,7 +540,7 @@ impl Gui {
     /// [`get_widget_mut`](Self::get_widget_mut)).
     ///
     /// The whole tree is laid out again for now. Naming the node lets a later version lay out only what changed
-    /// (ROADMAP Phase 6).
+    /// (ROADMAP, Performance).
     pub fn request_layout(&mut self, node: impl Into<NodeId>) {
         let _ = node.into();
         self.needs_layout = true;

@@ -1107,7 +1107,7 @@ impl Gui {
     /// Enter triggers it when nothing used the key first: a focused list, multi-line text field or other button uses
     /// Enter itself, but a single-line text field without an [`on_submit`](TextFieldBuilder::on_submit) handler
     /// doesn't, so Enter in a form triggers its default button. Like any key, it doesn't reach a default button below
-    /// a modal popup, or a disabled one. Phase 7's dialogs will each have a default button of their own.
+    /// a modal popup, or a disabled one. A dialog makes its confirming button the default while it is shown.
     ///
     /// Only a push button can be the default, so a check box doesn't compile:
     ///
