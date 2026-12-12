@@ -75,6 +75,7 @@ Behind the `system` feature of `silica-theme`, or in `silica-wayland`, so embedd
 
 - [ ] Timers in the shared app API (`AppContext`), for apps rather than widgets. Only `silica-wayland` has them (`Wayland::add_timer`); the `messages` example ticks its stopwatch from a thread.
 - [ ] Remember window size and position between runs.
+- [ ] `silica-wayland`: move to zbus 6 once `accesskit_unix` does, so that apps don't build two versions of zbus. zbus 6 has no blocking API, so the settings portal (`portal.rs`) and the file chooser (`file_chooser.rs`) move to its async API, run with `zbus::block_on` on the threads they already have; their signal streams need a small `poll_fn` helper for `next`, since zbus re-exports `futures_core` but not `StreamExt`. Its features are `default-rt` and `proxy`, and `zvariant`'s types are at the crate root (`OwnedVariant`, `Variant`, `OwnedObjectPath`).
 - [ ] `silica-wayland`: input from more than one seat. Input from every seat reaches the GUIs, but grabs, selections and activation tokens use the latest seat's.
 - [ ] `silica-wayland`: outputs connected while the session is locked get no lock surface.
 - [ ] `silica-wayland`: the transparent parts of a transparent layer surface still take pointer input; give the surface an input region of its drawn parts.
