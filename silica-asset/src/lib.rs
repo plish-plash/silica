@@ -9,6 +9,10 @@
 //! `silica-color` in the workspace, and renders SVGs with `resvg`. `silica-gui` uses it to load themes (see
 //! `silica_theme::Theme::load`).
 //!
+//! **This crate is part of silica's implementation.** Depend on `silica-gui` (or `silica-theme`), which re-export what
+//! apps and hosts need from it, rather than on this crate: its API changes with silica's, without a stability promise
+//! of its own.
+//!
 //! # Cargo features
 //!
 //! - `zip`: `ArchiveSource`, which loads assets from a zip archive. Off by default.

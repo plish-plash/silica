@@ -4,9 +4,11 @@ This document describes how silica's parts work: the crates, the core concepts, 
 
 ## Crates
 
+`silica-layout`, `silica-wgpu` and `silica-asset` are internal: apps reach what they need from them through `silica-gui`'s re-exports (and `silica-theme`'s, for asset sources and images), and they have no stability promise of their own.
+
 | Crate | Responsibility | Depends on | Builds for wasm |
 |---|---|---|---|
-| `silica-color` | Linear `Rgba` and gamma-encoded `Rgba8Gamma` colors. | – | yes |
+| `silica-color` | Linear `Rgba` and gamma-encoded `Rgba8Gamma` colors, which deserialize from hex strings, integers or byte arrays. Public, and usable on its own. | – | yes |
 | `silica-layout` | Generic layout engine: layout `Style`, `Area`, box/stack/grid layouts. Knows nothing about colors or drawing. | – | yes |
 | `silica-wgpu` | Typed buffers, nine-slice drawing, textures, and presenting to a window surface (`SurfaceTarget`). | color | yes |
 | `silica-asset` | Loading assets that apps bundle: sources (directory, memory, subdirectory, and zip archives behind a cargo feature) and decoding (YAML, and `Image`s: PNG bitmaps and SVGs). No GPU types. | color | yes |

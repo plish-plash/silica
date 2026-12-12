@@ -4,6 +4,10 @@
 //! This crate depends only on `silica-color`, and knows nothing about widgets or layout. `silica-gui` uses it to
 //! render. It re-exports [`wgpu`] so dependents use the same version.
 //!
+//! **This crate is part of silica's implementation.** Depend on `silica-gui`, which re-exports what hosts need from it
+//! in `silica_gui::render`, rather than on this crate: its API changes with silica's, without a stability promise of
+//! its own.
+//!
 //! - [`Gpu`] borrows the host's wgpu device and queue. Silica never creates a device: the host owns it.
 //! - [`Buffer`] and [`ResizableBuffer`] are vertex buffers typed by their element.
 //! - [`Texture`] pairs a wgpu texture with the bind group that samples it, created from a [`TextureConfig`].

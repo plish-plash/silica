@@ -4,6 +4,11 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
+rust-version.workspace = true
+description = "The native Wayland backend of the silica GUI library, with popups past the window and layer-shell surfaces"
+readme = "../README.md"
+keywords = ["gui", "wayland", "linux", "layer-shell", "desktop"]
+categories = ["gui", "os::linux-apis"]
 
 # Wayland exists only on Linux and the BSDs. Elsewhere the crate is empty, so that the workspace still builds.
 [target.'cfg(any(target_os = "linux", target_os = "freebsd", target_os = "dragonfly", target_os = "netbsd", target_os = "openbsd"))'.dependencies]

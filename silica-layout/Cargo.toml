@@ -4,6 +4,9 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
+rust-version.workspace = true
+description = "The layout engine of the silica GUI library (internal: use silica-gui)"
+categories = ["gui"]
 
 [dependencies]
 euclid.workspace = true

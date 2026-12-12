@@ -12,7 +12,8 @@ use parley::{Layout, PositionedLayoutItem};
 use silica_asset::{Bitmap, Image};
 use silica_layout::{PhysicalPoint, PhysicalRect, PhysicalVector, ScaleFactor};
 use silica_theme::{PartColors, TextBrush};
-use silica_wgpu::{Gpu, ResizableBuffer, TargetSize, Texture, TextureConfig, UvRect, draw::DrawQuad, wgpu};
+pub use silica_wgpu::{Gpu, TargetSize, Texture, TextureConfig, Uv, UvRect, wgpu};
+use silica_wgpu::{ResizableBuffer, draw::DrawQuad};
 
 use crate::{
     ColorRole, Physical, Rgba, TextLayout, Theme,

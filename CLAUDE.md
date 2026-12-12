@@ -52,7 +52,7 @@ How the crates depend on each other:
 - `silica-app` (the backend-neutral app API) depends only on `silica-gui`, and `silica-winit` (the winit backend) and `silica-wayland` (the Wayland backend, which builds only on Linux and the BSDs and is empty elsewhere) each on `silica-app`, `silica-gui` and `silica-wgpu`.
 - `tools/atlas` (`silica-atlas`) is a command-line tool, not a library: it rasterizes the atlas's SVGs with `resvg`, which `silica-asset` also uses for SVG images.
 
- `silica-gui` re-exports `silica_color::*` and `silica_layout::*`, so examples only need `use silica_gui::*`.
+ `silica-gui` re-exports `silica_color::*` and `silica_layout::*`, the asset sources and image types (which `silica-theme` re-exports from `silica-asset`, since its API takes them), and in `silica_gui::render` the GPU types hosts pass in (`Gpu`, `TargetSize`, `wgpu`), so examples only need `use silica_gui::*` and apps never depend on the internal crates (`silica-layout`, `silica-wgpu`, `silica-asset`), whose crate docs say they are internal. `silica-color` is public and meant to be usable on its own.
 
 Key ideas that span several files:
 
@@ -69,7 +69,7 @@ Key ideas that span several files:
 
 ## Conventions
 
-- Dependency versions and shared package metadata (version, edition, license) live in the workspace `Cargo.toml`. Crates refer to them with `workspace = true`, and each crate enables the features it uses itself (for example `bytemuck = { workspace = true, features = ["derive"] }`), never relying on another crate to enable them.
+- Dependency versions and shared package metadata (version, edition, license, repository, rust-version) live in the workspace `Cargo.toml`; the workspace's own crates are listed there with both `path` and `version`, so they can be published. Each published crate has its own `description`, `keywords` and `categories` (internal crates' descriptions say to use `silica-gui`), a `LICENSE` symlink to the root one, and the root `README.md` as its `readme` (`silica-color` has its own). Crates refer to them with `workspace = true`, and each crate enables the features it uses itself (for example `bytemuck = { workspace = true, features = ["derive"] }`), never relying on another crate to enable them.
 - Every crate has `#![warn(missing_docs)]`, and CI denies warnings, so every new public item needs a doc comment. Doc comments say what an item means and its contract (panics, units, what `None` means), and point to the ROADMAP category (`ROADMAP, Performance`) where behavior is known to be wrong or temporary.
 - The theme format is documented in `silica-theme/src/format.md`, which rustdoc includes in the docs of `Theme`. Update it whenever the config structs in `silica-theme/src/lib.rs` change.
 - Rust edition 2024, maximum line width 120. Imports are grouped as std, external, then crate, and merged per crate (enforced by `cargo +nightly fmt`).

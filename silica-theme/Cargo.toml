@@ -4,6 +4,11 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
+rust-version.workspace = true
+description = "Themes for the silica GUI library: typed roles, the theme file format, extensions, and built-in light and dark themes"
+readme = "../README.md"
+keywords = ["gui", "theme", "silica"]
+categories = ["gui"]
 
 [dependencies]
 silica-asset.workspace = true
@@ -22,6 +27,8 @@ sys-locale.workspace = true
 fontique = { workspace = true, optional = true, features = ["system", "fontconfig-dlopen"] }
 
 [features]
+# Loading assets from zip archives (`ArchiveSource`).
+zip = ["silica-asset/zip"]
 # Lets the host load system fonts, for themes that name them and for characters the theme's fonts lack. Embedded apps
 # leave it off, so that silica can't touch system fonts.
 system = ["parley/system", "dep:fontique"]

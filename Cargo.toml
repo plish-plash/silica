@@ -7,16 +7,18 @@ version = "0.1.0"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/plish-plash/silica"
+# parley and fontique need 1.96.
+rust-version = "1.96"
 
 # Versions only. Each crate enables the features it uses itself, so that it builds on its own (CI checks this).
 [workspace.dependencies]
-silica-app = { path = "silica-app" }
-silica-asset = { path = "silica-asset" }
-silica-color = { path = "silica-color" }
-silica-gui = { path = "silica-gui" }
-silica-layout = { path = "silica-layout" }
-silica-theme = { path = "silica-theme" }
-silica-wgpu = { path = "silica-wgpu" }
+silica-app = { path = "silica-app", version = "0.1.0" }
+silica-asset = { path = "silica-asset", version = "0.1.0" }
+silica-color = { path = "silica-color", version = "0.1.0" }
+silica-gui = { path = "silica-gui", version = "0.1.0" }
+silica-layout = { path = "silica-layout", version = "0.1.0" }
+silica-theme = { path = "silica-theme", version = "0.1.0" }
+silica-wgpu = { path = "silica-wgpu", version = "0.1.0" }
 
 accesskit = "0.25"
 accesskit_unix = { version = "0.24", default-features = false }

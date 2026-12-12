@@ -5,8 +5,9 @@
 //! runs the events that widgets queue, and renders the GUI with its own wgpu device (see [Embedding](#embedding)).
 //! The desktop backends (`silica-winit`) are ready-made hosts for apps written against `silica-app`, and a game engine
 //! can be a host too. This crate re-exports
-//! `silica-color` and `silica-layout`, so `use silica_gui::*` is all an app usually needs. See DESIGN.md in the
-//! repository for the principles behind the API.
+//! what apps need from the crates below it (colors, layout styles, asset sources and images, and the theme's roles), so
+//! `use silica_gui::*` is all an app usually needs, and hosts find the GPU types they pass in [`render`]. See DESIGN.md
+//! in the repository for the principles behind the API.
 //!
 //! # Concepts
 //!
@@ -50,13 +51,9 @@
 //!     // Enter presses it, and the theme draws it as the default button.
 //!     gui.set_default_button(Some(save));
 //!     // The theme spaces the layout, by what each space separates.
-//!     NodeBuilder::new()
-//!         .modify_style(|style| style.direction = Direction::Column)
-//!         .metric_style(
-//!             MetricStyle::new()
-//!                 .gap(MetricRole::SPACING_RELATED)
-//!                 .padding(MetricRole::WINDOW_PADDING),
-//!         )
+//!     Gui::column()
+//!         .gap(MetricRole::SPACING_RELATED)
+//!         .padding(MetricRole::WINDOW_PADDING)
 //!         .child(status)
 //!         .child(save)
 //!         .build(gui)
@@ -77,9 +74,9 @@
 //! **Setting up:**
 //!
 //! 1. Create a [`Gui`] with a theme. A built-in theme ([`Theme::light`]) needs no files; to bundle a theme of your own
-//!    without files, load it from a `silica_asset::MemorySource`.
-//! 2. Create [`GuiResources`](render::GuiResources) with the borrowed device and queue ([`silica_wgpu::Gpu`]) and the
-//!    format of the target the GUI is drawn into. The format may be sRGB or not.
+//!    without files, load it from a [`MemorySource`].
+//! 2. Create [`GuiResources`](render::GuiResources) with the borrowed device and queue ([`render::Gpu`]) and the format
+//!    of the target the GUI is drawn into. The format may be sRGB or not.
 //! 3. Tell the `Gui` the area it covers ([`Gui::set_area`]) and the scale factor ([`Gui::set_scale_factor`]), and the
 //!    resources the target's size ([`GuiResources::resize`](render::GuiResources::resize)), now and whenever they
 //!    change.
@@ -166,7 +163,9 @@ mod icon_provider;
 mod input;
 mod metric_style;
 mod popup;
-/// Drawing: the renderer passed to [`Widget::draw`], and the GPU resources it uses.
+/// Drawing: the renderer passed to [`Widget::draw`], the GPU resources it uses, and the GPU types a host passes in
+/// (the borrowed device and queue, [`Gpu`], and [`wgpu`] itself, so that the host uses the
+/// same version).
 pub mod render;
 mod shortcut;
 #[cfg(test)]
@@ -181,12 +180,19 @@ mod window;
 
 use std::{any::Any, marker::PhantomData, rc::Rc};
 
-/// Images: what a [`Picture`] shows and an [`Icon`] draws, from decoded pixels or SVGs.
-pub use silica_asset::{Bitmap, BitmapSize, Image, ImageSize, Svg, SvgError};
 pub use silica_color::*;
 pub use silica_layout::*;
 /// Theme data, re-exported for its value types, such as [`Look`](silica_theme::Look).
 pub use silica_theme;
+/// Loading from zip archives, with the `zip` cargo feature.
+#[cfg(feature = "zip")]
+pub use silica_theme::ArchiveSource;
+/// Where themes, extensions and images are loaded from, and images: what a [`Picture`] shows and an [`Icon`]
+/// draws, from decoded pixels or SVGs.
+pub use silica_theme::{
+    AssetError, AssetSource, Bitmap, BitmapSize, DirectorySource, Image, ImageSize, MemorySource, SubdirectorySource,
+    Svg, SvgError, load_bitmap, load_image, load_svg,
+};
 pub use silica_theme::{
     ColorRole, CommandRole, Extension, ExtensionError, Font, FontRole, FontSystem, IconRole, Interaction, Metric,
     MetricRole, MissingRoles, PartColors, RoleSet, SurfaceRole, SystemFonts, Theme, Themes, Variant, VariantMismatch,

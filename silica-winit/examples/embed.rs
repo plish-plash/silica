@@ -19,8 +19,10 @@
 
 use std::{sync::Arc, time::Instant};
 
-use silica_gui::{render::GuiResources, *};
-use silica_wgpu::{Gpu, TargetSize, wgpu};
+use silica_gui::{
+    render::{Gpu, GuiResources, TargetSize, wgpu},
+    *,
+};
 use silica_winit::{input_events, winit_cursor};
 use winit::{
     application::ApplicationHandler,

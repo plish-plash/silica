@@ -5,6 +5,9 @@
 //! [`Area`] (the outputs), and may hold a widget that implements [`LayoutWidget`] to report its own size.
 //! `silica-gui` uses it with `Box<dyn Widget>` as the widget type and re-exports everything here.
 //!
+//! **This crate is part of silica's implementation.** Depend on `silica-gui`, which re-exports what apps and hosts need
+//! from it, rather than on this crate: its API changes with silica's, without a stability promise of its own.
+//!
 //! # How layout works
 //!
 //! Layout runs in two passes over integer physical pixels, and visits each node once in each (but see

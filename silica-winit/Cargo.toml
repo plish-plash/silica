@@ -4,6 +4,11 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
+rust-version.workspace = true
+description = "The cross-platform desktop backend of the silica GUI library, on winit"
+readme = "../README.md"
+keywords = ["gui", "winit", "desktop", "silica"]
+categories = ["gui"]
 
 [dependencies]
 silica-app.workspace = true

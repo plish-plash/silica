@@ -59,7 +59,8 @@ The window is sized to fit its content, follows the system's light or dark prefe
 | `silica-app` | The API desktop apps are written against, shared by both backends. |
 | `silica-winit` | The cross-platform backend, on winit: one window, with popups and dialogs inside it. |
 | `silica-wayland` | The native Linux backend: several windows, menus and dropdowns that extend past the window, dialogs and file dialogs, drag and drop with other apps, client-side decorations, the user's icon theme, and layer-shell and session-lock surfaces for panels and lock screens. |
-| `silica-layout`, `silica-wgpu`, `silica-asset`, `silica-color` | The layout engine, GPU helpers, asset loading and colors underneath. |
+| `silica-color` | Linear and gamma-encoded color types with flexible deserialization, usable on their own. |
+| `silica-layout`, `silica-wgpu`, `silica-asset` | Internal: the layout engine, GPU helpers and asset loading underneath. `silica-gui` re-exports what apps and hosts need from them. |
 
 The crates `silica-gui` depends on never read from the system (theme directories, desktop settings, system fonts) unless the host opts in with a cargo feature, so an embedded app stays self-contained. The core crates also build for the web, although no web host is provided.
 

@@ -11,7 +11,8 @@
 //!
 //! This crate has no GPU types, so a theme can be loaded (and a `silica_gui::Gui` built with it) without a wgpu
 //! device, for example in tests. `silica-gui` uploads the atlas when it first renders and draws the roles. It depends
-//! on `silica-asset` (for loading) and `silica-color`.
+//! on `silica-asset` (for loading) and `silica-color`, and re-exports the asset sources and image types its API takes,
+//! so that apps don't depend on `silica-asset` themselves.
 //!
 //! The theme format is described in the docs of [`Theme`]. The light and dark themes are built in ([`Theme::light`],
 //! [`Theme::dark`]): they are embedded in the program, so apps need no theme files and nothing is read from the system.
@@ -24,14 +25,13 @@
 //! # Example
 //!
 //! ```no_run
-//! use silica_asset::DirectorySource;
-//! use silica_theme::{ColorRole, Theme};
+//! use silica_theme::{ColorRole, DirectorySource, Theme};
 //!
 //! let built_in = Theme::light();
 //! println!("background: {:?}", built_in.color(ColorRole::BACKGROUND));
 //! // A theme of the app's own, from a directory.
 //! let custom = Theme::load(&mut DirectorySource::new("assets/theme".into()))?;
-//! # Ok::<(), silica_asset::AssetError>(())
+//! # Ok::<(), silica_theme::AssetError>(())
 //! ```
 
 #![warn(missing_docs)]
@@ -51,7 +51,15 @@ use euclid::SideOffsets2D;
 /// The text layout library whose contexts [`FontSystem`] holds.
 pub use parley;
 use serde::{Deserialize, Deserializer, de::Error as _};
-use silica_asset::{AssetError, AssetSource, Bitmap, Image, MemorySource};
+/// Loading from zip archives, with the `zip` cargo feature.
+#[cfg(feature = "zip")]
+pub use silica_asset::ArchiveSource;
+/// Where themes, extensions and images are loaded from, and the images that icons and pictures show (from
+/// `silica-asset`).
+pub use silica_asset::{
+    AssetError, AssetSource, Bitmap, BitmapSize, DirectorySource, Image, ImageSize, MemorySource, SubdirectorySource,
+    Svg, SvgError, load_bitmap, load_image, load_svg,
+};
 use silica_color::Rgba;
 
 pub use crate::{

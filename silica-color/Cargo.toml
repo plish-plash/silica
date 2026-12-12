@@ -4,6 +4,11 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
+rust-version.workspace = true
+description = "Linear and gamma-encoded RGBA colors that deserialize from hex strings, integers or byte arrays, and can be passed to shaders"
+readme = "README.md"
+keywords = ["color", "rgba", "srgb", "serde", "gamma"]
+categories = ["graphics", "rendering"]
 
 [dependencies]
 bytemuck = { workspace = true, features = ["derive"] }
